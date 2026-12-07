@@ -10,6 +10,7 @@ import { AUFRICHTEN_V } from '../kern/aufrichten.js';
 import { liesNachrichten, liesLage, liesEkg } from '../speicher/rekorder.js';
 import { ekgStreifen } from './ekg-streifen.js';
 import { MASSSTAEBE, ganzSeiten, ganzZeilen, ekgDerAufzeichnung } from '../kern/ekg.js';
+import { haltungsVerlauf, lageDerAufzeichnung } from '../kern/lage.js';
 import { zeichneGanzSeite, ganzMass, ganzBildGroesse } from './ekg-ganz.js';
 import { baueBericht, berichtAlsText } from '../bericht.js';
 import { baueZeitraumBericht, imZeitraum, zeitraumBeginn, eigenerZeitraum, tagText, hineinreichend } from '../bericht-zeitraum.js';
@@ -46,6 +47,17 @@ const papierStand = (mitEkg) => (istGemischt(mitEkg) ? 'gemischt' : istQuer(mitE
 // am Handy sah man sonst nur die ersten Spalten und musste seitlich wischen.
 const breit = (tabelle) => tabelle.kopf.length > 4;
 
+// Band „Haltung laut Lagesensor“ auf derselben Zeitachse wie eine Kurve darüber (Rand links wie die Kurve: 36 px) – unter der
+// Kurve an einer Marke und unter jeder Stunden-Zeile. Abschnitte werden auf von…bis zugeschnitten; ohne Abschnitt: null.
+function haltungBand(abschnitte, von, bis) {
+    const drin = abschnitte.filter((h) => h.bis > von && h.von < bis).map((h) => ({ von: Math.max(h.von, von), bis: Math.min(h.bis, bis), haltung: h.haltung }));
+    if (!drin.length) return null;
+    return el('div', { class: 'haltung-band', role: 'img', 'aria-label': drin.map((h) => `${uhrzeit(h.von, true)}–${uhrzeit(h.bis, true)} ${t('lage.' + h.haltung)}`).join(', ') },
+        el('span', { class: 'haltung-name klein', text: t('bericht.marken.haltung') }),
+        el('div', { class: 'haltung-innen' }, drin.map((h) => el('span', { class: `haltung-stueck ${h.haltung}`,
+            style: `left:${(100 * (h.von - von) / (bis - von)).toFixed(2)}%;width:${(100 * (h.bis - h.von) / (bis - von)).toFixed(2)}%`, text: t('lage.' + h.haltung) }))));
+}
+
 // Ein Abschnitt des Berichts als Knoten: Zeilen, Tabelle, EKG-Streifen, Absätze.
 function abschnittKnoten(a, ekg = [], quer = false, mass = MASSSTAEBE.ueblich) {
     return el('section', a.streifen?.some((s) => !s.ohneEkg) ? { class: 'bricht mit-streifen' } : a.streifen ? { class: 'bricht' } : a.verfahren ? { class: 'bricht verfahren' } : a.tabelle?.zeilen.length > 12 ? { class: 'bricht' } : {},
@@ -63,11 +75,7 @@ function abschnittKnoten(a, ekg = [], quer = false, mass = MASSSTAEBE.ueblich) {
             // Pulskurve um die Marke: Platzhalter, die Kurve zeichnet zeichne() hinein, sobald der Platz feststeht.
             st.kurve && el('div', { class: 'marke-kurve-teil' }, el('div', { class: 'marke-kurve-name klein', text: st.kurve.titel }),
                 el('div', { class: 'streifen stunde marke-kurve', 'data-von': String(st.kurve.von), 'data-bis': String(st.kurve.bis), 'data-name': st.kurve.titel }),
-                // Band „Haltung laut Lagesensor“ auf derselben Zeitachse wie die Kurve (Rand links wie die Kurve: 36 px)
-                st.kurve.haltung?.length > 0 && el('div', { class: 'haltung-band', role: 'img', 'aria-label': st.kurve.haltung.map((h) => `${uhrzeit(h.von, true)}–${uhrzeit(h.bis, true)} ${t('lage.' + h.haltung)}`).join(', ') },
-                    el('span', { class: 'haltung-name klein', text: t('bericht.marken.haltung') }),
-                    el('div', { class: 'haltung-innen' }, st.kurve.haltung.map((h) => el('span', { class: `haltung-stueck ${h.haltung}`,
-                        style: `left:${(100 * (h.von - st.kurve.von) / (st.kurve.bis - st.kurve.von)).toFixed(2)}%;width:${(100 * (h.bis - h.von) / (st.kurve.bis - st.kurve.von)).toFixed(2)}%`, text: t('lage.' + h.haltung) }))))),
+                haltungBand(st.kurve.haltung ?? [], st.kurve.von, st.kurve.bis)),
             !st.ohneEkg && el('div', { class: 'ekg-zeilen' }, ekgStreifen(ekg, st.von, st.bis, { name: st.titel, zeitText: (ms) => uhrzeit(ms, true), zeileMs: quer ? mass.zeileQuerMs : mass.zeileMs, mmJeS: mass.mmJeS, mmJeMv: mass.mmJeMv })))),
         a.verfahren ? el('div', { class: 'verfahren-text' }, (a.text ?? []).map((absatz) => el('p', { class: 'lauf klein', text: absatz })))
             : a.text?.map((absatz) => el('p', { class: 'lauf klein', text: absatz })));
@@ -283,6 +291,7 @@ export function ansichtBericht(id) {
             const punkte = nachrichten.filter((n) => n.puls > 0).map((n) => ({ t: n.t, w: n.puls }));
             const ende = kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn, spanne = Math.max(60_000, ende - kopf.beginn), raster = zeitRaster(spanne);
             const streifen = el('div', { class: 'streifen verlauf' });
+            const haltungen = lage.length ? haltungsVerlauf(lageDerAufzeichnung(lage, kopf.beginn, ende)) : [];
             // Lange Aufzeichnungen zusätzlich je Uhrstunde eine Zeile mit gleichem Raster und gleicher Skala – auf der Übersicht wären
             // 20 Stunden nur noch ein Band (Nutzer 07.12.2026). Eine Zeile = 60 Minuten, feine Linie alle 5, kräftige alle 15 Minuten.
             const stunden = [];
@@ -300,7 +309,8 @@ export function ansichtBericht(id) {
                         el('div', { class: 'streifen-fuss', style: 'padding-left:44px' }, el('span', { text: uhrzeit(kopf.beginn) }), el('span', { text: uhrzeit(kopf.beginn + spanne) }))),
                     a.stundenNach && stunden.length > 0 && el('section', { class: 'kurve-stunden' }, el('h2', { class: 'unter', text: t('bericht.kurve.stunden') }),
                         el('p', { class: 'lauf klein', text: t('bericht.kurve.stunden.text') }),
-                        stunden.map((s) => el('div', { class: 'stunde-zeile' }, el('div', { class: 'stunde-name klein', text: `${uhrzeit(s.von)}–${uhrzeit(s.bis)}` }), s.knoten))),
+                        haltungen.length > 0 && el('p', { class: 'lauf klein', text: t('bericht.kurve.stunden.haltung') }),
+                        stunden.map((s) => el('div', { class: 'stunde-zeile' }, el('div', { class: 'stunde-name klein', text: `${uhrzeit(s.von)}–${uhrzeit(s.bis)}` }), s.knoten, haltungBand(haltungen, s.von, s.bis)))),
                 ]));
             if (punkte.length > 1) {
                 const spur = new Spur(streifen, { fensterMs: spanne, zeitFein: raster.fein, zeitKraeftig: raster.kraeftig, wertFein: 5, wertKraeftig: 10, mindestSpanne: 40, lueckeMs: Infinity,
