@@ -20,9 +20,9 @@ const zahl = (wert) => (typeof wert === 'number' && Number.isFinite(wert) ? wert
 const zahlOderNull = (objekt, feld) => zahl(objekt?.[feld]);
 
 const saeubereDatei = (roh) => (roh && typeof roh === 'object' ? {
-    name: text(roh.name, 80), einheit: roh.einheit === 's' ? 's' : 'ms', einheitAus: roh.einheitAus === 'kopf' ? 'kopf' : 'median',
+    name: text(roh.name, 80), einheit: roh.einheit === 's' ? 's' : 'ms', einheitAus: ['kopf', 'fit'].includes(roh.einheitAus) ? roh.einheitAus : 'median',
     spalte: typeof roh.spalte === 'string' ? roh.spalte.slice(0, 80) : null, ausgelassen: Math.max(0, Math.round(zahl(roh.ausgelassen) ?? 0)),
-    beginnAus: ['name', 'aenderung', 'eingabe'].includes(roh.beginnAus) ? roh.beginnAus : 'eingabe',
+    beginnAus: ['name', 'aenderung', 'eingabe', 'fit'].includes(roh.beginnAus) ? roh.beginnAus : 'eingabe',
 } : null);
 
 /** Prüft und säubert den Kopf einer Aufzeichnung aus einer Sicherung. Gibt null zurück, wenn er unbrauchbar ist. */

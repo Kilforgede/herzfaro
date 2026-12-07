@@ -4,7 +4,7 @@
 import { el, fuelle } from './dom.js';
 import { t, zahl, dauerLang } from '../texte/index.js';
 import { app } from '../app.js';
-import { liesSchlagabstaende, alsNachrichten, startAusDateiname } from '../kern/fremddatei.js';
+import { liesFremddatei, alsNachrichten, startAusDateiname } from '../kern/fremddatei.js';
 import { legeAusDateiAn } from '../speicher/rekorder.js';
 
 const HOECHSTENS_BYTES = 20_000_000;
@@ -25,12 +25,13 @@ export function abschnittFremdimport({ hauptknopf = false } = {}) {
     const schliesseFormular = () => { formular.hidden = true; fuelle(formular); wahlReihe.hidden = false; };
 
     const zeigeFormular = (datei, gelesen) => {
-        let beginn = startAusDateiname(datei.name), beginnAus = 'name';
+        let beginn = gelesen.beginn ?? null, beginnAus = 'fit';
+        if (beginn === null) { beginn = startAusDateiname(datei.name); beginnAus = 'name'; }
         if (beginn === null) { beginn = Math.round((datei.lastModified || Date.now()) - gelesen.dauerMs); beginnAus = 'aenderung'; }
         const feldBeginn = el('input', { type: 'datetime-local', step: 1, value: alsFeldwert(beginn), required: true });
         const feldArt = el('input', { type: 'text', maxlength: 80, autocomplete: 'off', placeholder: t('fremd.art.beispiel') });
         const einheit = t(gelesen.einheit === 's' ? 'fremd.einheit.s' : 'fremd.einheit.ms')
-            + ' – ' + t(gelesen.einheitAus === 'kopf' ? 'fremd.einheitAus.kopf' : 'fremd.einheitAus.median');
+            + ' – ' + t('fremd.einheitAus.' + gelesen.einheitAus);
         const anlegen = el('button', { class: 'knopf', type: 'submit', text: t('fremd.anlegen') });
         const form = el('form', { beiSubmit: async (e) => {
             e.preventDefault();
@@ -61,7 +62,7 @@ export function abschnittFremdimport({ hauptknopf = false } = {}) {
                 gelesen.ausgelassen ? t('fremd.ausgelassen', { n: zahl(gelesen.ausgelassen) }) : null,
             ].filter(Boolean).join(' · ') }),
             el('label', { class: 'feld', style: 'margin-top:14px' }, el('span', { text: t('fremd.beginn') }), feldBeginn),
-            el('p', { class: 'lauf leise klein', style: 'margin-top:6px', text: t(beginnAus === 'name' ? 'fremd.beginn.name' : 'fremd.beginn.aenderung') }),
+            el('p', { class: 'lauf leise klein', style: 'margin-top:6px', text: t('fremd.beginn.' + beginnAus) }),
             el('label', { class: 'feld', style: 'margin-top:14px' }, el('span', { text: t('fremd.art') }), feldArt),
             el('div', { class: 'knopfreihe', style: 'margin-top:16px' }, anlegen,
                 el('button', { class: 'knopf still', type: 'button', text: t('fremd.abbrechen'), beiClick: () => { schliesseFormular(); melde(''); } })));
@@ -70,7 +71,7 @@ export function abschnittFremdimport({ hauptknopf = false } = {}) {
         melde('');
     };
 
-    const dateiWahl = el('input', { type: 'file', hidden: true, accept: '.txt,.csv,.tsv,.rr,.hrm,text/plain,text/csv,text/tab-separated-values' });
+    const dateiWahl = el('input', { type: 'file', hidden: true, accept: '.txt,.csv,.tsv,.rr,.hrm,.fit,text/plain,text/csv,text/tab-separated-values' });
     dateiWahl.addEventListener('change', async () => {
         const datei = dateiWahl.files?.[0];
         dateiWahl.value = '';
@@ -78,10 +79,10 @@ export function abschnittFremdimport({ hauptknopf = false } = {}) {
         schliesseFormular();
         if (datei.size > HOECHSTENS_BYTES) return melde(t('fremd.fehler.zu-viele'));
         try {
-            zeigeFormular(datei, liesSchlagabstaende(await datei.text()));
+            zeigeFormular(datei, liesFremddatei(new Uint8Array(await datei.arrayBuffer())));
         } catch (fehler) {
             const art = fehler?.art;
-            melde(['leer', 'keine-spalte', 'zu-wenige', 'unplausibel', 'zu-viele'].includes(art) ? t('fremd.fehler.' + art) : t('fremd.fehler.sonst', { grund: String(fehler?.message || fehler) }));
+            melde(['leer', 'keine-spalte', 'zu-wenige', 'unplausibel', 'zu-viele', 'fit-beschaedigt', 'fit-ohne-abstaende'].includes(art) ? t('fremd.fehler.' + art) : t('fremd.fehler.sonst', { grund: String(fehler?.message || fehler) }));
         }
     });
 

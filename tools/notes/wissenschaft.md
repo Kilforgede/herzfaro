@@ -66,7 +66,21 @@ Ohne Startzeit im Namen schlägt die App wie CardioTrace den Speicherzeitpunkt d
 Anlegen, der Bericht sagt, woher der Beginn stammt. Die Abstände werden auf 1/1024 s gerundet und zu Nachrichten im Sekundentakt
 nachgebildet, damit dieselben Rechenwege gelten wie beim Gurt (Abweichung der Schlagzeitpunkte im Test unter 3 ms). **Offen:** Das
 CSV-Format von Polar Flow ist nirgends beschrieben ([Polar-Hilfe](https://support.polar.com/uk-en/rr-data-export) nennt nur „CSV“) –
-erst mit einer echten Datei prüfen; Garmin FIT (Nachricht `hrv`) braucht den Leser des FIT SDK und dessen Lizenz geprüft.
+erst mit einer echten Datei prüfen.
+
+**Umgesetzt: Garmin FIT (07.12.2026, `app/js/kern/fit.js`).** Eigener kleiner Leser statt des FIT SDK (dessen Lizenz ist die „FIT
+Protocol License“, nicht GPL; übernommen werden nur die Angaben des Formats, kein Code). Aufbau nach der Formatbeschreibung
+([Garmin, „FIT Protocol“](https://developer.garmin.com/fit/protocol/)) **[P]**: Kopf ab 12 Byte mit Datenlänge und Kennung „.FIT“,
+Datensatz-Kopf (Definition/Daten, lokale Nummer 0–15, verkürzter Zeitstempel mit 5-Bit-Versatz und Überlauf), Definition mit
+Byte-Reihenfolge, globaler Nummer und Feldern (Nummer, Größe, Basistyp), Entwicklerfelder werden übersprungen, CRC-16 am Ende
+(Tabelle aus der Beschreibung), aneinandergehängte Dateien. Nachrichten und Felder nach dem Profil im SDK
+([src/profile.js, Profil 21.223](https://github.com/garmin/fit-javascript-sdk/blob/main/src/profile.js)) **[P]**: `hrv` (78), Feld 0
+`time` – uint16, Liste, Faktor 1000, Einheit s, der Rohwert ist also Millisekunden; `beat_intervals` (290), Feld 253 `timestamp`, Feld 0
+`timestamp_ms`, Feld 1 `time` in ms; Beginn aus `session` (18) Feld 2 `start_time`, sonst erster Zeitstempel einer `record` (20), sonst
+`file_id` (0) Feld 4 `time_created`; Zeiten unter 0x10000000 sind Gerätezeit seit dem Einschalten und gelten nicht. Nullpunkt
+31.12.1989 00:00 UTC (`FIT_EPOCH_MS = 631065600000`, [src/utils.js](https://github.com/garmin/fit-javascript-sdk/blob/main/src/utils.js)) **[P]**.
+Ungültige Einträge (0xFFFF, 0) und Werte über 60 s werden ausgelassen und gezählt; danach gelten dieselben Prüfungen wie bei
+Textdateien. **Offen:** mit einer echten Datei einer Garmin-Uhr prüfen (die Tests nutzen nach der Beschreibung gebaute Dateien).
 
 ### Speicher und Export als Text-Code
 

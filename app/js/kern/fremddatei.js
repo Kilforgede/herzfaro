@@ -10,6 +10,7 @@
 // Gurt aus). Ausgelassen werden nur Zeilen ohne Zahl und Werte, die kein Schlagabstand sein können (≤ 0 oder über 60 s).
 // Elite HRV schreibt die Startzeit nur in den Dateinamen („2015-05-12 07-48-32“); andere Dateien haben keine.
 import { msZuRr } from './hr-messung.js';
+import { istFit, liesFit } from './fit.js';
 
 export const MIN_WERTE = 10;
 export const PLAUSIBEL_MS = [250, 2000];
@@ -68,6 +69,32 @@ export function startAusDateiname(name) {
     return Number.isNaN(datum.getTime()) ? null : datum.getTime();
 }
 
+/** Gemeinsame Prüfung für alle Dateiarten: genug Werte, nicht zu viele, überwiegend im Bereich von Schlagabständen. */
+export function pruefeAbstaende(abstaendeMs) {
+    if (abstaendeMs.length > HOECHSTENS_WERTE) throw new LeseFehler('zu-viele');
+    if (abstaendeMs.length < MIN_WERTE) throw new LeseFehler('zu-wenige');
+    const plausibel = abstaendeMs.filter((ms) => ms >= PLAUSIBEL_MS[0] && ms <= PLAUSIBEL_MS[1]).length;
+    if (plausibel * 2 < abstaendeMs.length) throw new LeseFehler('unplausibel');
+}
+
+/**
+ * Liest eine Datei beliebiger unterstützter Art: Garmin FIT (binär, kern/fit.js) oder Text.
+ * @param {Uint8Array} bytes
+ * @returns wie liesSchlagabstaende, dazu bei FIT: format 'fit', nachricht, beginn (ms oder null), beginnAus
+ */
+export function liesFremddatei(bytes) {
+    if (!istFit(bytes)) return { format: 'text', ...liesSchlagabstaende(new TextDecoder().decode(bytes)) };
+    const fit = liesFit(bytes);
+    const abstaendeMs = fit.abstaendeMs.filter((ms) => ms <= HOECHSTENS_MS);
+    pruefeAbstaende(abstaendeMs);
+    return {
+        format: 'fit', abstaendeMs, einheit: 'ms', einheitAus: 'fit', spalte: null,
+        ausgelassen: fit.ausgelassen + fit.abstaendeMs.length - abstaendeMs.length,
+        dauerMs: abstaendeMs.reduce((a, b) => a + b, 0),
+        nachricht: fit.nachricht, beginn: fit.beginn, beginnAus: fit.beginnAus,
+    };
+}
+
 /**
  * Liest die Schlagabstände einer Textdatei.
  * @param {string} text  Inhalt der Datei
@@ -118,10 +145,7 @@ export function liesSchlagabstaende(text) {
         const ms = wert * faktor;
         if (ms > 0 && ms <= HOECHSTENS_MS) abstaendeMs.push(ms); else ausgelassen++;
     }
-    if (abstaendeMs.length > HOECHSTENS_WERTE) throw new LeseFehler('zu-viele');
-    if (abstaendeMs.length < MIN_WERTE) throw new LeseFehler('zu-wenige');
-    const plausibel = abstaendeMs.filter((ms) => ms >= PLAUSIBEL_MS[0] && ms <= PLAUSIBEL_MS[1]).length;
-    if (plausibel * 2 < abstaendeMs.length) throw new LeseFehler('unplausibel');
+    pruefeAbstaende(abstaendeMs);
 
     return {
         abstaendeMs, einheit, einheitAus,
