@@ -107,5 +107,26 @@ if (!tests.length) {
     if (!gut) console.log(ausgabe.split('\n').slice(-60).join('\n'));
 }
 
+// Tests der Verbindungslogik der Android-App (JUnit, Verbindung.java) – nur, wo ein JDK liegt (Pfad wie in AGENTS.md beim Bauen);
+// sonst ehrlich als übersprungen melden. Offline, damit die Prüfung nichts aus dem Netz lädt.
+const jdk = process.env.JAVA_HOME || path.join(process.env.HOME || '', 'Android', 'jdk17');
+const gradlew = path.join(ROOT, 'android', 'gradlew');
+const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT || fs.existsSync(path.join(ROOT, 'android', 'local.properties'));
+if (process.env.PRUEF_OHNE_JAVA || !fs.existsSync(gradlew) || !fs.existsSync(path.join(jdk, 'bin', 'java')) || !sdk) {
+    console.log('HINW Tests der Android-Verbindungslogik übersprungen (' + (sdk ? 'kein JDK unter ' + jdk : 'kein Android-SDK eingerichtet') + ')');
+} else {
+    let gut = true, ausgabe = '';
+    try { execFileSync(gradlew, ['--offline', '-q', ':app:testDebugUnitTest'], { cwd: path.join(ROOT, 'android'), env: { ...process.env, JAVA_HOME: jdk }, encoding: 'utf8', stdio: 'pipe' }); }
+    catch (e) { gut = false; ausgabe = String(e.stdout || '') + String(e.stderr || ''); }
+    const ergebnisse = path.join(ROOT, 'android', 'app', 'build', 'test-results', 'testDebugUnitTest');
+    let n = 0, f = 0;
+    if (fs.existsSync(ergebnisse)) for (const d of fs.readdirSync(ergebnisse).filter((x) => x.endsWith('.xml'))) {
+        const kopf = /<testsuite[^>]*>/.exec(fs.readFileSync(path.join(ergebnisse, d), 'utf8'))?.[0] ?? '';
+        n += Number(/tests="(\d+)"/.exec(kopf)?.[1] ?? 0); f += Number(/failures="(\d+)"/.exec(kopf)?.[1] ?? 0) + Number(/errors="(\d+)"/.exec(kopf)?.[1] ?? 0);
+    }
+    ok(gut && f === 0, `Tests der Android-Verbindungslogik – ${n} Tests, fehlgeschlagen ${f}`);
+    if (!gut) console.log(ausgabe.split('\n').slice(-40).join('\n'));
+}
+
 console.log(fehler ? `\n${fehler} Prüfung(en) fehlgeschlagen.` : '\nAlles in Ordnung.');
 process.exit(fehler ? 1 : 0);
