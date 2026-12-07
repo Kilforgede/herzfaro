@@ -246,6 +246,8 @@ details.erklaert > p { margin-top: 6px; }
 .marken-liste.ohne-nummer > li { grid-template-columns: auto 1fr; }
 /* Marke mit EKG: die ganze Zeile ist ein Knopf zum EKG an dieser Stelle */
 .marken-liste > li > .marke-knopf { grid-column: 2 / 4; display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: baseline; min-height: var(--ziel); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.marken-liste > li > .marke-auf { grid-column: 1 / 4; }
+.marke-auf .streifen.stunde { margin-left: calc(-1 * var(--rand)); margin-right: calc(-1 * var(--rand)); }
 .marken-liste .text .dazu { display: block; color: var(--tinte-3); font-size: 15px; margin-top: 2px; }
 .marken-liste.ohne-nummer > li::before { content: none; display: none; }
 .marken-liste .zeit { color: var(--tinte-2); }

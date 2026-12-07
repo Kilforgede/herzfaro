@@ -6,8 +6,8 @@ import { Spur } from './spur.js';
 import { app } from '../app.js';
 import { liesNachrichten, liesLage } from '../speicher/rekorder.js';
 import { haltungsAbschnitte, meditationsProtokoll, kurztestProtokoll, ablaufProtokoll, text3015 } from '../bericht.js';
-import { lageDerAufzeichnung } from '../kern/lage.js';
-import { verdichte, zeitRaster } from '../kern/skala.js';
+import { lageDerAufzeichnung, haltungsVerlauf } from '../kern/lage.js';
+import { verdichte, zeitRaster, wertebereich } from '../kern/skala.js';
 import { STILLE_MS, bildeSchlaege } from '../kern/schlagreihe.js';
 import { klassifiziere, abschnitte, zeitKennzahlen, guete, KLASSE, ABSCHNITT_MS } from '../kern/kennzahlen.js';
 import { blattAendern, blattLoeschen, markenZeit } from './blatt.js';
@@ -260,6 +260,7 @@ function abschnittSchwankung(nachrichten, beginn, spanne, rasterZeit) {
 export function ansichtDetail(id) {
     const rumpf = el('div', {}, el('p', { class: 'block leise', text: t('detail.laedt') }));
     let gilt = true, spur = null, schwankung = null, betrachter = null;
+    const markenSpuren = new Map();          // aufgeklappte Marken: Feld → Kurve
 
     (async () => {
         const kopf = await app.lager.liesAufzeichnung(id);
@@ -292,6 +293,31 @@ export function ansichtDetail(id) {
         const gurt = kopf.uebung ? t('uebung.geraet') : kopf.quelleArt === 'datei' ? t('fremd.geraet', { name: kopf.datei?.name || kopf.geraet?.name || '' })
             : [kopf.geraet?.hersteller, kopf.geraet?.modell].filter(Boolean).join(' ') || kopf.geraet?.name;
 
+        // Aufgeklappte Marke (Nutzer 08.12.2026: „einige Zeit vor und nach dem Marker alle Daten als Graphen“).
+        const MARKE_UM_MS = 5 * 60_000;
+        let haltungen = null, markenBereich;
+        const oeffneMarke = (feld, m, i) => {
+            if (haltungen === null) haltungen = haltungsVerlauf(lageIn);
+            if (markenBereich === undefined) {
+                let min = Infinity, max = -Infinity;
+                for (const p of punkte) { if (p.w < min) min = p.w; if (p.w > max) max = p.w; }
+                markenBereich = punkte.length > 1 ? wertebereich(min, max, { schritt: 20, mindestSpanne: 40 }) : null;
+            }
+            const von = m.t - MARKE_UM_MS, bis = m.t + MARKE_UM_MS, teil = punkte.filter((p) => p.t >= von - STILLE_MS && p.t <= bis);
+            const platz = el('div', { class: 'streifen stunde' });
+            const h = haltungen.filter((x) => x.bis > von && x.von < bis);
+            fuelle(feld, el('p', { class: 'leise klein', text: t('bericht.marken.kurve', { von: uhrzeit(von), bis: uhrzeit(bis) }) }),
+                teil.length > 1 && markenBereich ? platz : el('p', { class: 'leise', text: t('marken.keinPuls') }),
+                h.length > 0 && el('p', { class: 'leise klein', style: 'margin-top:6px', text: t('marken.haltung', { liste: h.map((x) => `${t('lage.' + x.haltung)} ${uhrzeit(Math.max(x.von, von))}–${uhrzeit(Math.min(x.bis, bis))}`).join(' · ') }) }),
+                betrachter && el('button', { class: 'knopf still', type: 'button', style: 'margin-top:10px', text: t('marken.ekgZeigen'), beiClick: () => betrachter.zeige(m.t) }));
+            if (!(teil.length > 1 && markenBereich)) return;
+            const spur = new Spur(platz, { fensterMs: bis - von, zeitFein: 60_000, zeitKraeftig: 5 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich: markenBereich,
+                lueckeMs: Infinity, endpunkt: false, randLinks: 36, name: t('bericht.marken.kurve', { von: uhrzeit(von), bis: uhrzeit(bis) }), achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
+            const dicht = verdichte(teil, { von, bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });
+            spur.setze(dicht.punkte, bis, { luecken: dicht.luecken, marken: kopf.marken.map((x, j) => ({ ...x, nr: j + 1 })).filter((x) => x.t >= von && x.t <= bis) });
+            markenSpuren.set(feld, spur);
+        };
+        const schliesseMarke = (feld) => { markenSpuren.get(feld)?.entferne(); markenSpuren.delete(feld); fuelle(feld); };
         fuelle(rumpf,
             el('section', { class: 'block' },
                 el('button', { class: 'textknopf', type: 'button', text: t('detail.zurueck'), beiClick: () => app.zeige('verlauf') }),
@@ -368,7 +394,14 @@ export function ansichtDetail(id) {
                         const w = (x) => (x === null ? '–' : zahl(Math.round(x)));
                         const inhalt = [el('span', { class: 'zeit', text: markenZeit(kopf.marken[i]) }),
                             el('span', { class: 'text' }, m.text, el('small', { class: 'dazu', text: t('marken.puls', { davor: w(m.davor), um: w(m.um), danach: w(m.danach) }) }))];
-                        return el('li', {}, betrachter ? el('button', { class: 'marke-knopf', type: 'button', 'aria-label': t('marken.zumEkg', { text: m.text }), beiClick: () => betrachter.zeige(m.t) }, inhalt) : inhalt);
+                        // Ein Tipp klappt die Marke auf: Pulskurve 5 min davor bis 5 min danach, Haltung, Knopf zum EKG (wie im Bericht).
+                        const feld = el('div', { class: 'marke-auf', hidden: true });
+                        const knopf = el('button', { class: 'marke-knopf', type: 'button', 'aria-expanded': 'false', beiClick: () => {
+                            const auf = feld.hidden;
+                            feld.hidden = !auf; knopf.setAttribute('aria-expanded', String(auf));
+                            if (auf) oeffneMarke(feld, m, i); else schliesseMarke(feld);
+                        } }, inhalt);
+                        return el('li', {}, knopf, feld);
                     }))
                     : el('p', { class: 'leise', style: 'margin-top:6px', text: t('detail.keineMarken') })),
             betrachter?.knoten,
@@ -392,5 +425,5 @@ export function ansichtDetail(id) {
         schwankung?.zeichne();
     })();
 
-    return { knoten: [rumpf], entferne: () => { gilt = false; spur?.entferne(); schwankung?.entferne(); betrachter?.entferne(); } };
+    return { knoten: [rumpf], entferne: () => { gilt = false; spur?.entferne(); schwankung?.entferne(); betrachter?.entferne(); for (const s of markenSpuren.values()) s.entferne(); } };
 }
