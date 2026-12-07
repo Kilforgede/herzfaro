@@ -1,0 +1,103 @@
+// Prüft die Brücke zur Android-App: navigator.bluetooth, nachgebildet über eine Attrappe der nativen Seite – und dass
+// geraet/bluetooth.js damit UNVERÄNDERT läuft (Verbinden, Puls mit Schlagabständen, Akku, Abriss).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { baueBluetooth, volleUuid, zuBase64, ausBase64 } from '../app/js/geraet/android-bruecke.js';
+import { BluetoothGurt } from '../app/js/geraet/bluetooth.js';
+
+const HR = volleUuid('heart_rate'), HRM = volleUuid('heart_rate_measurement');
+const AKKU = volleUuid('battery_service'), AKKU_STAND = volleUuid('battery_level');
+const warteKurz = () => new Promise((ok) => setTimeout(ok, 0));
+
+// Attrappe der nativen Seite: ein Gurt mit Puls-Dienst und Akku, ohne Geräteangaben und ohne Polar-Zusatz.
+function attrappe({ waehleFehler = null } = {}) {
+    const aufrufe = [];
+    const dienste = { [HR]: [HRM], [AKKU]: [AKKU_STAND] };
+    let empfang;
+    const bruecke = {
+        verfuegbar: () => true,
+        aufruf(json) {
+            const a = JSON.parse(json);
+            aufrufe.push(a);
+            const antworte = (fehler, ergebnis = null) => setTimeout(() => empfang.antwort(a.id, fehler, ergebnis), 0);
+            switch (a.art) {
+                case 'waehle': return waehleFehler ? antworte(waehleFehler) : antworte(null, { id: 'AA:BB', name: 'Gurt 1' });
+                case 'verbinde': return antworte(null);
+                case 'trenne': return antworte(null);
+                case 'hat': return antworte(dienste[a.dienst] && (a.merkmal === null || dienste[a.dienst].includes(a.merkmal)) ? null : 'NotFoundError');
+                case 'lies': return antworte(null, zuBase64(Uint8Array.of(87)));
+                case 'melde': case 'schreibe': return antworte(null);
+                default: return antworte('NotSupportedError');
+            }
+        },
+    };
+    const gebaut = baueBluetooth(bruecke);
+    empfang = gebaut.empfang;
+    return { ...gebaut, aufrufe };
+}
+
+test('Android-Brücke: Namen werden zu vollen UUIDs, Base64 hin und zurück', () => {
+    assert.equal(volleUuid('heart_rate'), '0000180d-0000-1000-8000-00805f9b34fb');
+    assert.equal(volleUuid(0x2a37), '00002a37-0000-1000-8000-00805f9b34fb');
+    assert.equal(volleUuid('FB005C80-02E7-F387-1CAD-8ACD2D8DF0C8'), 'fb005c80-02e7-f387-1cad-8acd2d8df0c8');
+    const bytes = Uint8Array.from({ length: 70_000 }, (_, i) => i % 256);
+    assert.deepEqual(ausBase64(zuBase64(bytes)), bytes);
+});
+
+test('Android-Brücke: bluetooth.js verbindet, liest Akku und bekommt Puls mit Schlagabständen', async () => {
+    const { bluetooth, empfang, aufrufe } = attrappe();
+    const gurt = new BluetoothGurt({ bluetooth });
+    const messungen = [], zustaende = [];
+    gurt.bei('messung', (m) => messungen.push(m));
+    gurt.bei('zustand', (z) => zustaende.push(z));
+    await gurt.verbinden();
+    assert.equal(zustaende.at(-1), 'verbunden');
+    assert.equal(gurt.geraet.name, 'Gurt 1');
+    assert.equal(gurt.akku, 87);
+    assert.equal(gurt.faehigkeiten.ekg, 'nein');
+    assert.deepEqual(aufrufe.find((a) => a.art === 'waehle').dienste, [HR]);
+    assert.ok(aufrufe.some((a) => a.art === 'melde' && a.merkmal === HRM && a.an === true));
+
+    // Puls 72, ein Schlagabstand 850/1024 s (Merker 0x10: Schlagabstände folgen)
+    for (let i = 0; i < 3; i++) empfang.ereignis({ art: 'wert', dienst: HR, merkmal: HRM, wert: zuBase64(Uint8Array.of(0x10, 72, 850 & 0xff, 850 >> 8)) });
+    await new Promise((ok) => setTimeout(ok, 700));      // der Gurt-Empfang hält den Anfang kurz zurück (kern/nachordnen.js)
+    assert.ok(messungen.length >= 1);
+    assert.equal(messungen[0].puls, 72);
+    assert.deepEqual(messungen[0].rr, [850]);
+    await gurt.trennen();
+});
+
+test('Android-Brücke: Abriss meldet gattserverdisconnected, abgebrochene Wahl NotFoundError', async () => {
+    const { bluetooth, empfang } = attrappe();
+    const geraet = await bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }] });
+    await geraet.gatt.connect();
+    let getrennt = 0;
+    geraet.addEventListener('gattserverdisconnected', () => getrennt++);
+    empfang.ereignis({ art: 'getrennt', id: 'AA:BB' });
+    await warteKurz();
+    assert.equal(getrennt, 1);
+    assert.equal(geraet.gatt.connected, false);
+
+    const abgebrochen = attrappe({ waehleFehler: 'NotFoundError' });
+    await assert.rejects(abgebrochen.bluetooth.requestDevice({ acceptAllDevices: true }), (f) => f.name === 'NotFoundError');
+});
+
+test('Android-Brücke: Ankunftszeit aus der App gilt – ein Stoß nach Pause behält die echten Zeiten', async () => {
+    const { bluetooth, empfang } = attrappe();
+    let uhr = 1_700_000_000_000;
+    const gurt = new BluetoothGurt({ bluetooth, jetzt: () => uhr });
+    const messungen = [];
+    gurt.bei('messung', (m) => messungen.push(m));
+    await gurt.verbinden();
+    // Die Seite war eingefroren: 30 Nachrichten kommen in einem Augenblick an, die App hat sie aber im Sekundentakt empfangen.
+    uhr += 31_000;
+    const beginn = uhr - 30_000;
+    for (let i = 0; i < 30; i++) {
+        empfang.ereignis({ art: 'wert', dienst: HR, merkmal: HRM, t: beginn + i * 1000, wert: zuBase64(Uint8Array.of(0x10, 60, 1024 & 0xff, 1024 >> 8)) });
+    }
+    await new Promise((ok) => setTimeout(ok, 700));
+    gurt.gibNachgeholtesFrei();
+    assert.equal(messungen.length, 30);
+    messungen.forEach((m, i) => assert.equal(m.t, beginn + i * 1000));
+    await gurt.trennen();
+});

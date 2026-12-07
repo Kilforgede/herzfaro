@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="kanal_name">Messen</string>
+    <string name="kanal_text">Wird gezeigt, solange Herzfaro mit einem Sensor verbunden ist.</string>
+    <string name="dienst_titel">Herzfaro ist verbunden</string>
+    <string name="dienst_text">Die Aufzeichnung läuft auch bei ausgeschaltetem Bildschirm weiter.</string>
+    <string name="wahl_titel">Sensor wählen</string>
+    <string name="wahl_sucht">Suche läuft … Gurt anlegen und die Elektroden anfeuchten.</string>
+    <string name="wahl_abbrechen">Abbrechen</string>
+    <string name="ohne_name">(ohne Namen)</string>
+    <string name="keine_app">Keine App gefunden, die das öffnen kann.</string>
+    <string name="standort_aus">Zum Suchen nach Bluetooth-Geräten braucht Android den eingeschalteten Standort (Herzfaro fragt ihn nicht ab). Einschalten, dann noch einmal versuchen.</string>
+</resources>

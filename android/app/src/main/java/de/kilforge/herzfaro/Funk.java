@@ -1,0 +1,265 @@
+package de.kilforge.herzfaro;
+
+import android.annotation.SuppressLint;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothGatt;
+import android.bluetooth.BluetoothGattCallback;
+import android.bluetooth.BluetoothGattCharacteristic;
+import android.bluetooth.BluetoothGattDescriptor;
+import android.bluetooth.BluetoothGattService;
+import android.bluetooth.BluetoothManager;
+import android.bluetooth.BluetoothProfile;
+import android.content.Context;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+
+import java.util.ArrayDeque;
+import java.util.UUID;
+
+/**
+ * Die eine Bluetooth-Verbindung der App (natives GATT). Bildet genau das nach, was die Web-App über Web Bluetooth braucht:
+ * verbinden, Dienst und Merkmal finden, lesen, schreiben, Benachrichtigungen. Android verträgt nur einen Zugriff zugleich –
+ * deshalb laufen alle Zugriffe streng nacheinander durch eine Warteschlange. Lebt im Prozess, solange der MessDienst läuft;
+ * die Oberfläche hängt sich als Hörer an und wieder ab.
+ */
+@SuppressLint("MissingPermission")    // Berechtigungen fragt MainActivity vor dem ersten Zugriff ab
+public final class Funk {
+
+    /** Was die Verbindung meldet. Wird auf dem Hauptfaden aufgerufen. */
+    public interface Hoerer {
+        /** ankunft = Uhrzeit (ms seit 1970), als die Nachricht im Gerät ankam – auch wenn die Seite gerade schläft. */
+        void wert(String dienst, String merkmal, byte[] wert, long ankunft);
+        void getrennt(String geraet);
+    }
+
+    /** Ergebnis eines Zugriffs: fehler = null bei Erfolg, sonst der Name des Fehlers wie in Web Bluetooth (NetworkError, SecurityError …). */
+    public interface Antwort {
+        void fertig(String fehler, byte[] wert);
+    }
+
+    private static final UUID CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
+    private static final long FRIST_MS = 10_000;
+    private static final int MTU = 517;
+
+    private static Funk einzig;
+
+    public static synchronized Funk von(Context ctx) {
+        if (einzig == null) einzig = new Funk(ctx.getApplicationContext());
+        return einzig;
+    }
+
+    private final Context ctx;
+    private final Handler haupt = new Handler(Looper.getMainLooper());
+    private final ArrayDeque<Zugriff> reihe = new ArrayDeque<>();
+    private Zugriff laufend;
+    private BluetoothGatt gatt;
+    private String adresse;
+    private Antwort beimVerbinden;
+    private Hoerer hoerer;
+
+    private Funk(Context ctx) { this.ctx = ctx; }
+
+    public void setzeHoerer(Hoerer h) { hoerer = h; }
+
+    public BluetoothAdapter adapter() {
+        BluetoothManager m = (BluetoothManager) ctx.getSystemService(Context.BLUETOOTH_SERVICE);
+        return m == null ? null : m.getAdapter();
+    }
+
+    public boolean verbunden() { return gatt != null && beimVerbinden == null; }
+
+    public String adresse() { return adresse; }
+
+    // ───────────────────────── Verbinden ─────────────────────────
+
+    public void verbinde(String neueAdresse, Antwort antwort) {
+        haupt.post(() -> {
+            BluetoothAdapter a = adapter();
+            if (a == null || !a.isEnabled()) { antwort.fertig("NetworkError", null); return; }
+            if (gatt != null) schliesse();
+            adresse = neueAdresse;
+            beimVerbinden = antwort;
+            BluetoothDevice geraet = a.getRemoteDevice(neueAdresse);
+            gatt = geraet.connectGatt(ctx, false, rueckruf, BluetoothDevice.TRANSPORT_LE);
+            haupt.postDelayed(() -> {
+                if (beimVerbinden == antwort) { schliesse(); beimVerbinden = null; antwort.fertig("NetworkError", null); }
+            }, 20_000);
+        });
+    }
+
+    public void trenne() {
+        haupt.post(() -> { if (gatt != null) gatt.disconnect(); });
+    }
+
+    private void schliesse() {
+        if (gatt != null) { try { gatt.close(); } catch (Exception ignoriert) { } }
+        gatt = null;
+        Zugriff z = laufend; laufend = null;
+        if (z != null) z.antwort.fertig("NetworkError", null);
+        while (!reihe.isEmpty()) reihe.poll().antwort.fertig("NetworkError", null);
+    }
+
+    /** Gibt es den Dienst (und, wenn merkmal != null, das Merkmal darin)? */
+    public boolean hat(String dienst, String merkmal) {
+        if (gatt == null) return false;
+        BluetoothGattService s = gatt.getService(UUID.fromString(dienst));
+        if (s == null) return false;
+        return merkmal == null || s.getCharacteristic(UUID.fromString(merkmal)) != null;
+    }
+
+    // ───────────────────────── Zugriffe ─────────────────────────
+
+    private static final int LESEN = 1, SCHREIBEN = 2, MELDEN = 3, NICHT_MELDEN = 4;
+
+    private static final class Zugriff {
+        final int art; final String dienst, merkmal; final byte[] wert; final Antwort antwort;
+        Zugriff(int art, String dienst, String merkmal, byte[] wert, Antwort antwort) {
+            this.art = art; this.dienst = dienst; this.merkmal = merkmal; this.wert = wert; this.antwort = antwort;
+        }
+    }
+
+    public void lies(String dienst, String merkmal, Antwort a) { stelleAn(new Zugriff(LESEN, dienst, merkmal, null, a)); }
+    public void schreibe(String dienst, String merkmal, byte[] wert, Antwort a) { stelleAn(new Zugriff(SCHREIBEN, dienst, merkmal, wert, a)); }
+    public void melde(String dienst, String merkmal, boolean an, Antwort a) { stelleAn(new Zugriff(an ? MELDEN : NICHT_MELDEN, dienst, merkmal, null, a)); }
+
+    private void stelleAn(Zugriff z) {
+        haupt.post(() -> {
+            if (gatt == null) { z.antwort.fertig("NetworkError", null); return; }
+            reihe.add(z);
+            naechster();
+        });
+    }
+
+    private void naechster() {
+        if (laufend != null || reihe.isEmpty() || gatt == null) return;
+        Zugriff z = reihe.poll();
+        laufend = z;
+        BluetoothGattService s = gatt.getService(UUID.fromString(z.dienst));
+        BluetoothGattCharacteristic c = s == null ? null : s.getCharacteristic(UUID.fromString(z.merkmal));
+        if (c == null) { fertig(z, "NotFoundError", null); return; }
+        boolean begonnen;
+        switch (z.art) {
+            case LESEN:
+                begonnen = gatt.readCharacteristic(c);
+                break;
+            case SCHREIBEN:
+                if (Build.VERSION.SDK_INT >= 33) {
+                    begonnen = gatt.writeCharacteristic(c, z.wert, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT) == BluetoothGatt.GATT_SUCCESS;
+                } else {
+                    c.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+                    c.setValue(z.wert);
+                    begonnen = gatt.writeCharacteristic(c);
+                }
+                break;
+            default: {
+                boolean an = z.art == MELDEN;
+                gatt.setCharacteristicNotification(c, an);
+                BluetoothGattDescriptor d = c.getDescriptor(CCCD);
+                if (d == null) { fertig(z, an ? "NotSupportedError" : null, null); return; }
+                byte[] wert = !an ? BluetoothGattDescriptor.DISABLE_NOTIFICATION_VALUE
+                        : (c.getProperties() & BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0 ? BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                        : BluetoothGattDescriptor.ENABLE_INDICATION_VALUE;
+                if (Build.VERSION.SDK_INT >= 33) {
+                    begonnen = gatt.writeDescriptor(d, wert) == BluetoothGatt.GATT_SUCCESS;
+                } else {
+                    d.setValue(wert);
+                    begonnen = gatt.writeDescriptor(d);
+                }
+            }
+        }
+        if (!begonnen) { fertig(z, "NetworkError", null); return; }
+        haupt.postDelayed(() -> { if (laufend == z) fertig(z, "NetworkError", null); }, FRIST_MS);
+    }
+
+    private void fertig(Zugriff z, String fehler, byte[] wert) {
+        if (laufend != z) return;
+        laufend = null;
+        z.antwort.fertig(fehler, wert);
+        naechster();
+    }
+
+    private static String fehlerName(int status) {
+        // 5 = unzureichende Anmeldung, 15 = unzureichende Verschlüsselung, 8 = unzureichende Berechtigung: der Gurt lässt nicht zu
+        if (status == 5 || status == 8 || status == 15 || status == BluetoothGatt.GATT_INSUFFICIENT_AUTHENTICATION
+                || status == BluetoothGatt.GATT_INSUFFICIENT_ENCRYPTION) return "SecurityError";
+        if (status == BluetoothGatt.GATT_READ_NOT_PERMITTED || status == BluetoothGatt.GATT_WRITE_NOT_PERMITTED) return "NotAllowedError";
+        return "NetworkError";
+    }
+
+    // ───────────────────────── Rückrufe (Binder-Faden → Hauptfaden) ─────────────────────────
+
+    private final BluetoothGattCallback rueckruf = new BluetoothGattCallback() {
+        @Override
+        public void onConnectionStateChange(BluetoothGatt g, int status, int neu) {
+            haupt.post(() -> {
+                if (g != gatt) return;
+                if (neu == BluetoothProfile.STATE_CONNECTED) {
+                    if (!g.requestMtu(MTU)) g.discoverServices();
+                } else if (neu == BluetoothProfile.STATE_DISCONNECTED) {
+                    String war = adresse;
+                    Antwort warte = beimVerbinden; beimVerbinden = null;
+                    schliesse();
+                    if (warte != null) warte.fertig("NetworkError", null);
+                    else if (hoerer != null) hoerer.getrennt(war);
+                }
+            });
+        }
+
+        @Override
+        public void onMtuChanged(BluetoothGatt g, int mtu, int status) {
+            haupt.post(() -> { if (g == gatt) g.discoverServices(); });
+        }
+
+        @Override
+        public void onServicesDiscovered(BluetoothGatt g, int status) {
+            haupt.post(() -> {
+                if (g != gatt || beimVerbinden == null) return;
+                Antwort a = beimVerbinden; beimVerbinden = null;
+                if (status == BluetoothGatt.GATT_SUCCESS) a.fertig(null, null);
+                else { schliesse(); a.fertig("NetworkError", null); }
+            });
+        }
+
+        @Override
+        public void onCharacteristicRead(BluetoothGatt g, BluetoothGattCharacteristic c, byte[] wert, int status) {
+            haupt.post(() -> { Zugriff z = laufend; if (z != null && z.art == LESEN) fertig(z, status == BluetoothGatt.GATT_SUCCESS ? null : fehlerName(status), wert); });
+        }
+
+        @Override
+        @SuppressWarnings("deprecation")
+        public void onCharacteristicRead(BluetoothGatt g, BluetoothGattCharacteristic c, int status) {
+            if (Build.VERSION.SDK_INT >= 33) return;           // dort kommt die Fassung mit Wert
+            byte[] wert = c.getValue();
+            haupt.post(() -> { Zugriff z = laufend; if (z != null && z.art == LESEN) fertig(z, status == BluetoothGatt.GATT_SUCCESS ? null : fehlerName(status), wert); });
+        }
+
+        @Override
+        public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic c, int status) {
+            haupt.post(() -> { Zugriff z = laufend; if (z != null && z.art == SCHREIBEN) fertig(z, status == BluetoothGatt.GATT_SUCCESS ? null : fehlerName(status), null); });
+        }
+
+        @Override
+        public void onDescriptorWrite(BluetoothGatt g, BluetoothGattDescriptor d, int status) {
+            haupt.post(() -> { Zugriff z = laufend; if (z != null && (z.art == MELDEN || z.art == NICHT_MELDEN)) fertig(z, status == BluetoothGatt.GATT_SUCCESS ? null : fehlerName(status), null); });
+        }
+
+        @Override
+        public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c, byte[] wert) {
+            long ankunft = System.currentTimeMillis();
+            String dienst = c.getService().getUuid().toString(), merkmal = c.getUuid().toString();
+            haupt.post(() -> { if (hoerer != null) hoerer.wert(dienst, merkmal, wert, ankunft); });
+        }
+
+        @Override
+        @SuppressWarnings("deprecation")
+        public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c) {
+            if (Build.VERSION.SDK_INT >= 33) return;
+            byte[] wert = c.getValue() == null ? new byte[0] : c.getValue().clone();
+            long ankunft = System.currentTimeMillis();
+            String dienst = c.getService().getUuid().toString(), merkmal = c.getUuid().toString();
+            haupt.post(() -> { if (hoerer != null) hoerer.wert(dienst, merkmal, wert, ankunft); });
+        }
+    };
+}

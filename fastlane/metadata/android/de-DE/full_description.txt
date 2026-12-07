@@ -1,0 +1,12 @@
+<p>Herzfaro verbindet sich per Bluetooth mit Herzfrequenz-Sensoren – Brustgurte wie der Polar H10 und alle Geräte mit dem genormten Bluetooth-Herzfrequenz-Dienst – und zeichnet Puls und Schlag-zu-Schlag-Abstände auf, beim H10 auch EKG und Lage.</p>
+<ul>
+<li>Aufzeichnungen mit freier Art, Schlagworten und Marken (Beschwerden, Medikament, Lagewechsel …)</li>
+<li>Geführte Messungen wie „Liegen und Stehen“ als Messprotokoll</li>
+<li>Langzeit-Aufzeichnung; misst mit Dauer-Benachrichtigung auch bei ausgeschaltetem Bildschirm weiter</li>
+<li>Sachlicher Messbericht zum Drucken oder als PDF, mit Verfahren und Messgüte</li>
+<li>Schlagabstände aus Dateien anderer Apps einlesen</li>
+<li>Deutsch und Englisch, helle und dunkle Ansicht</li>
+</ul>
+<p><b>Misst und dokumentiert, deutet nicht:</b> keine Schwellen, keine Krankheitsnamen, keine Alarme. Herzfaro ist kein Medizinprodukt.</p>
+<p><b>Daten bleiben auf dem Gerät:</b> Die App hat keine Internet-Berechtigung. Kein Konto, keine Werbung, keine Analyse. Sichern und Umziehen über eine Datei.</p>
+<p>Jedes Rechenverfahren ist mit Quelle im Projekt beschrieben. Dieselbe App gibt es auch im Browser: https://herzfaro.kilforge.de/</p>

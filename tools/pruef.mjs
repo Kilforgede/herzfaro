@@ -1,0 +1,79 @@
+#!/usr/bin/env node
+// Prüfung vor jedem Merge nach main (wenige Sekunden, ohne Gurt und ohne Browser):
+// Projektgerüst, Leitstand-Anbindung, Syntax der Hilfsskripte, keine Aufzeichnungen im Repo,
+// dann – sobald es sie gibt – die Tests der App (tests/*.test.mjs, node --test).
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+let fehler = 0;
+const ok = (bedingung, text) => { console.log((bedingung ? 'OK   ' : 'FEHL ') + text); if (!bedingung) fehler++; };
+const lies = (rel) => { try { return fs.readFileSync(path.join(ROOT, rel), 'utf8'); } catch { return ''; } };
+
+// Im Team-Repo gehören Board, Notizen und Haken dazu; im öffentlichen Repo (tools/oeffentlich.sh) fehlen sie absichtlich.
+const TEAM = fs.existsSync(path.join(ROOT, 'tools', 'agent-board.js'));
+for (const rel of ['app/index.html', 'tools/notes/wissenschaft.md', ...(TEAM ? ['AGENTS.md', 'tools/notes/anforderungen.md', 'tools/notes/plan-herzspur.md',
+    'tools/_leitstand.js', 'tools/agent-worktree.sh', 'tools/terminal-wartet.js', 'tools/claude-statusline.js', '.claude/settings.json', 'changelog.d'] : ['LICENSE', 'README.md'])]) {
+    ok(fs.existsSync(path.join(ROOT, rel)), 'vorhanden: ' + rel);
+}
+
+for (const rel of fs.readdirSync(path.join(ROOT, 'tools')).filter((f) => /\.(js|mjs)$/.test(f))) {
+    let gut = true;
+    try { execFileSync(process.execPath, ['--check', path.join(ROOT, 'tools', rel)], { stdio: 'pipe' }); } catch { gut = false; }
+    ok(gut, 'Syntax: tools/' + rel);
+}
+
+if (TEAM) {
+    let haken = null;
+    try { haken = JSON.parse(lies('.claude/settings.json')); } catch {}
+    ok(!!haken?.hooks?.PreToolUse && !!haken?.hooks?.Stop, '.claude/settings.json: Board-Haken eingetragen');
+}
+
+// Gesundheitsdaten gehören nie ins Git (AGENTS.md, Abschnitt 2): keine versionierten Aufzeichnungen
+let versioniert = [];
+try { versioniert = execFileSync('git', ['ls-files'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean); } catch {}
+const verdacht = versioniert.filter((f) => /(^|\/)aufzeichnungen\//.test(f) || /\.herzspur(\.txt)?$/.test(f));
+ok(verdacht.length === 0, 'keine Aufzeichnungen im Repo' + (verdacht.length ? ' – gefunden: ' + verdacht.slice(0, 5).join(', ') : ''));
+
+// Die App lädt nichts von fremden Adressen (AGENTS.md, Abschnitt 2): in ausgelieferten Dateien keine eingebundenen fremden Quellen
+const ausgeliefert = versioniert.filter((f) => /\.(html|css|js|mjs|webmanifest)$/.test(f) && !/^(tools|tests)\//.test(f));
+const fremd = [];
+for (const rel of ausgeliefert) {
+    const text = lies(rel);
+    for (const m of text.matchAll(/(?:src|href)\s*=\s*["'](https?:)?\/\/[^"']+["']|@import\s+(?:url\()?["']?https?:\/\/|\bimport\s*\(?\s*["']https?:\/\//g)) {
+        if (/<a\s[^>]*$/i.test(text.slice(Math.max(0, m.index - 200), m.index))) continue; // gewöhnliche Verweise (<a href>) sind erlaubt
+        fremd.push(rel + ': ' + m[0].slice(0, 80));
+    }
+}
+ok(fremd.length === 0, 'nichts von fremden Adressen eingebunden (' + ausgeliefert.length + ' Dateien geprüft)' + (fremd.length ? ' – ' + fremd.slice(0, 5).join(' | ') : ''));
+
+// Das Projekt muss im Leitstand eingetragen sein (liegt daneben; fehlt der Ordner, z. B. auf einem anderen Rechner, wird nur gewarnt)
+const eltern = path.dirname(/-worktrees$/.test(path.basename(path.dirname(ROOT))) ? path.dirname(ROOT) : ROOT);
+const cfg = path.join(eltern, 'Leitstand', 'tools', 'projects.json');
+if (!TEAM) {
+    // öffentliches Repo: kein Leitstand
+} else if (fs.existsSync(cfg)) {
+    const eintrag = (JSON.parse(fs.readFileSync(cfg, 'utf8')).projects || []).find((p) => p.id === 'herzspur');
+    ok(eintrag?.dir === 'Herzspur' && eintrag?.worktrees === 'Herzspur-worktrees', 'Leitstand: Projekt „herzspur“ in tools/projects.json');
+} else {
+    console.log('HINW Leitstand nicht gefunden (' + cfg + ') – Eintrag nicht geprüft');
+}
+
+// Tests der App
+const testDir = path.join(ROOT, 'tests');
+const tests = fs.existsSync(testDir) ? fs.readdirSync(testDir).filter((f) => /\.test\.mjs$/.test(f)).map((f) => path.join('tests', f)) : [];
+if (!tests.length) {
+    console.log('HINW noch keine Tests der App (tests/*.test.mjs)');
+} else {
+    let ausgabe = '', gut = true;
+    try { ausgabe = execFileSync(process.execPath, ['--test', ...tests], { cwd: ROOT, encoding: 'utf8', stdio: 'pipe' }); }
+    catch (e) { gut = false; ausgabe = String(e.stdout || '') + String(e.stderr || ''); }
+    const zahl = (name) => new RegExp('^(?:#|ℹ) ' + name + ' (\\d+)', 'm').exec(ausgabe)?.[1] ?? '?';
+    ok(gut, `Tests der App – bestanden ${zahl('pass')}, fehlgeschlagen ${zahl('fail')}`);
+    if (!gut) console.log(ausgabe.split('\n').slice(-60).join('\n'));
+}
+
+console.log(fehler ? `\n${fehler} Prüfung(en) fehlgeschlagen.` : '\nAlles in Ordnung.');
+process.exit(fehler ? 1 : 0);

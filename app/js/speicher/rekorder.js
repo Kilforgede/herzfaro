@@ -1,0 +1,217 @@
+// Der Rekorder nimmt auf, was eine Datenquelle meldet, und legt es stückweise in der Ablage ab.
+// Rohdaten zuerst: gespeichert werden die Nachrichten des Gurts, wie sie ankamen. Alles Berechnete (Schlagreihe, Kennzahlen)
+// entsteht beim Ansehen neu und kann mit besseren Verfahren neu berechnet werden (AGENTS.md).
+// Geht der Browser unerwartet zu, fehlt höchstens das letzte Stück (20 Sekunden); die Aufzeichnung wird beim nächsten Start
+// der App als „unterbrochen“ abgeschlossen (schliesseOffeneAb).
+import { Ereignisse } from '../geraet/ereignisse.js';
+import { packePuls, entpackePuls, packeLage, entpackeLage, packeEkg, entpackeEkg } from '../kern/stuecke.js';
+import { fasseZusammen } from '../kern/schlagreihe.js';
+import { ruheFenster, packeRuhe, VERFAHREN_NR } from '../kern/anspannung.js';
+
+const STUECK_MS = 20_000;
+
+export class Rekorder extends Ereignisse {
+    #lager; #jetzt; #kopf = null; #abmelden = []; #takt = null; #sichert = Promise.resolve();
+    #puffer = { puls: [], lage: [], ekg: [] }; #nr = { puls: 0, lage: 0, ekg: 0 };
+
+    /** @param {{lager:object, jetzt?:()=>number, stueckMs?:number}} o  stueckMs = 0 schaltet den eigenen Takt ab (Tests rufen sichere() selbst) */
+    constructor({ lager, jetzt = () => Date.now(), stueckMs = STUECK_MS }) {
+        super();
+        this.#lager = lager; this.#jetzt = jetzt; this.stueckMs = stueckMs;
+    }
+
+    get laeuft() { return this.#kopf !== null; }
+    get kopf() { return this.#kopf; }
+    get dauerMs() { return this.#kopf ? this.#jetzt() - this.#kopf.beginn : 0; }
+
+    /** Beginnt eine Aufzeichnung an der Quelle. art = freie Bezeichnung („Schlaf“, „Stehen“, …), darf leer sein. */
+    async beginne(quelle, { art = '', schlagworte = [], test = null, meditation = null, langzeit = null } = {}) {
+        if (this.#kopf) throw new Error('laeuft-schon');
+        this.#puffer = { puls: [], lage: [], ekg: [] }; this.#nr = { puls: 0, lage: 0, ekg: 0 };
+        this.#kopf = await this.#lager.neueAufzeichnung({
+            beginn: this.#jetzt(), ende: null, status: 'laeuft', unterbrochen: false,
+            art, schlagworte, notiz: '', marken: [],
+            geraet: { ...quelle.geraet }, quelleArt: quelle.art, uebung: quelle.art === 'uebung',
+            hat: { abstaende: false, lage: false, ekg: false },
+            nachgeliefert: [],    // Zeiträume, deren Nachrichten nachträglich ankamen und eingeordnet wurden (kern/nachordnen.js)
+            zusammenfassung: null,
+            test,                 // Angaben zu einer geführten Messung (kern/stehtest.js) oder null
+            meditation,           // Angaben zu einer geführten Meditation (kern/meditation.js) oder null
+            langzeit,             // Langzeit-Aufzeichnung: { zielMs } oder null
+        });
+        this.#abmelden = [
+            quelle.bei('messung', (m) => { this.#puffer.puls.push({ t: m.t, puls: m.puls, rr: m.rr }); if (m.rr.length && !this.#kopf.hat.abstaende) this.#merke({ abstaende: true }); }),
+            quelle.bei('lage', (b) => { this.#puffer.lage.push(b); if (!this.#kopf.hat.lage) this.#merke({ lage: true }); }),
+            quelle.bei('ekg', (b) => { this.#puffer.ekg.push(b); if (!this.#kopf.hat.ekg) this.#merke({ ekg: true }); }),
+            quelle.bei('nachgeliefert', (n) => {
+                this.#kopf.nachgeliefert = [...(this.#kopf.nachgeliefert ?? []), { von: n.von, bis: n.bis, anzahl: n.anzahl }].slice(-2000);
+                this.#lager.aendereAufzeichnung(this.#kopf.id, { nachgeliefert: this.#kopf.nachgeliefert }).catch(() => {});
+            }),
+            quelle.bei('geraet', (g) => { this.#kopf.geraet = { ...g }; this.#lager.aendereAufzeichnung(this.#kopf.id, { geraet: this.#kopf.geraet }).catch(() => {}); }),
+        ];
+        if (this.stueckMs > 0) this.#takt = setInterval(() => this.sichere(), this.stueckMs);
+        this.melde('stand', this.#kopf);
+        return this.#kopf;
+    }
+
+    #merke(teil) {
+        this.#kopf.hat = { ...this.#kopf.hat, ...teil };
+        this.#lager.aendereAufzeichnung(this.#kopf.id, { hat: this.#kopf.hat }).catch(() => {});
+    }
+
+    /** Schreibt, was sich angesammelt hat, als nächstes Stück in die Ablage. Aufrufe laufen nacheinander. */
+    sichere() {
+        const kopf = this.#kopf;
+        if (!kopf) return this.#sichert;
+        const voll = this.#puffer;
+        this.#puffer = { puls: [], lage: [], ekg: [] };
+        this.#sichert = this.#sichert.then(async () => {
+            try {
+                if (voll.puls.length) await this.#lager.schreibeStueck(kopf.id, 'puls', this.#nr.puls++, packePuls(voll.puls));
+                if (voll.lage.length) await this.#lager.schreibeStueck(kopf.id, 'lage', this.#nr.lage++, packeLage(voll.lage));
+                if (voll.ekg.length) await this.#lager.schreibeStueck(kopf.id, 'ekg', this.#nr.ekg++, packeEkg(voll.ekg));
+            } catch (fehler) {
+                // Ablage voll oder gesperrt: das Stück zurücklegen und melden – weiter aufnehmen, damit beim nächsten Versuch nichts fehlt.
+                this.#puffer = { puls: [...voll.puls, ...this.#puffer.puls], lage: [...voll.lage, ...this.#puffer.lage], ekg: [...voll.ekg, ...this.#puffer.ekg] };
+                this.melde('speicherfehler', fehler);
+            }
+        });
+        return this.#sichert;
+    }
+
+    /** Setzt eine Marke. t darf in der Vergangenheit liegen („das war vor 5 Minuten“), aber nicht vor dem Beginn. */
+    async setzeMarke(text, t = this.#jetzt()) {
+        if (!this.#kopf) throw new Error('keine-aufzeichnung');
+        const marke = { id: 'm' + this.#jetzt().toString(36) + Math.random().toString(36).slice(2, 6), t: Math.max(this.#kopf.beginn, Math.min(t, this.#jetzt())), text: String(text).trim().slice(0, 200), gesetzt: this.#jetzt() };
+        this.#kopf.marken = [...this.#kopf.marken, marke].sort((a, b) => a.t - b.t);
+        await this.#lager.aendereAufzeichnung(this.#kopf.id, { marken: this.#kopf.marken });
+        this.melde('stand', this.#kopf);
+        return marke;
+    }
+
+    async benenne({ art, schlagworte, notiz }) {
+        if (!this.#kopf) throw new Error('keine-aufzeichnung');
+        const teil = {};
+        if (art !== undefined) teil.art = String(art).trim().slice(0, 80);
+        if (schlagworte !== undefined) teil.schlagworte = schlagworte;
+        if (notiz !== undefined) teil.notiz = String(notiz).slice(0, 4000);
+        Object.assign(this.#kopf, teil);
+        await this.#lager.aendereAufzeichnung(this.#kopf.id, teil);
+        this.melde('stand', this.#kopf);
+    }
+
+    /** Schreibt die Angaben zur geführten Messung fort (Zeitpunkte, Blutdruck, Abbruch). */
+    async setzeTest(test) {
+        if (!this.#kopf) throw new Error('keine-aufzeichnung');
+        this.#kopf.test = test;
+        await this.#lager.aendereAufzeichnung(this.#kopf.id, { test });
+    }
+
+    /** Macht die laufende Aufzeichnung zur Langzeit-Aufzeichnung ({ zielMs }, gerechnet ab ihrem Beginn). */
+    async setzeLangzeit(langzeit) {
+        if (!this.#kopf) throw new Error('keine-aufzeichnung');
+        this.#kopf.langzeit = langzeit;
+        await this.#lager.aendereAufzeichnung(this.#kopf.id, { langzeit });
+        this.melde('stand', this.#kopf);
+    }
+
+    /** Schreibt die Angaben zur geführten Meditation fort (Ende, vollständig gehört). */
+    async setzeMeditation(meditation) {
+        if (!this.#kopf) throw new Error('keine-aufzeichnung');
+        this.#kopf.meditation = meditation;
+        await this.#lager.aendereAufzeichnung(this.#kopf.id, { meditation });
+    }
+
+    /** Beendet die Aufzeichnung, schreibt den Rest und die Zusammenfassung. */
+    async beende() {
+        const kopf = this.#kopf;
+        if (!kopf) return null;
+        clearInterval(this.#takt); this.#takt = null;
+        for (const ab of this.#abmelden) ab();
+        this.#abmelden = [];
+        await this.sichere();
+        this.#kopf = null;
+        const fertig = await schliesseAb(this.#lager, kopf.id, { ende: this.#jetzt(), unterbrochen: false });
+        this.melde('stand', null);
+        return fertig;
+    }
+}
+
+/**
+ * Legt eine fertige Aufzeichnung aus einer Datei einer anderen App an (kern/fremddatei.js). Die Nachrichten sind nachgebildet;
+ * im Kopf steht unter „datei“, woher sie kommen und wie die Datei gelesen wurde.
+ * @param {object} lager
+ * @param {{nachrichten:Array<{t:number,puls:number,rr:number[]}>, beginn:number, art?:string, datei:{name:string, einheit:string, einheitAus:string, spalte:string|null, ausgelassen:number, beginnAus:string}}} o
+ * @returns {Promise<object>} der fertige Kopf
+ */
+export async function legeAusDateiAn(lager, { nachrichten, beginn, art = '', datei }) {
+    const kopf = await lager.neueAufzeichnung({
+        beginn, ende: null, status: 'laeuft', unterbrochen: false,
+        art: String(art).trim().slice(0, 80), schlagworte: [], notiz: '', marken: [],
+        geraet: { name: String(datei.name ?? '').slice(0, 80), hersteller: '', modell: '', firmware: '' },
+        quelleArt: 'datei', uebung: false,
+        hat: { abstaende: true, lage: false, ekg: false },
+        nachgeliefert: [], zusammenfassung: null, test: null, meditation: null, langzeit: null,
+        datei: { ...datei, name: String(datei.name ?? '').slice(0, 80) },
+    });
+    for (let i = 0, nr = 0; i < nachrichten.length; i += 1000, nr++) await lager.schreibeStueck(kopf.id, 'puls', nr, packePuls(nachrichten.slice(i, i + 1000)));
+    return schliesseAb(lager, kopf.id, { ende: nachrichten.at(-1)?.t ?? beginn, unterbrochen: false });
+}
+
+/** Alle Nachrichten einer Aufzeichnung aus der Ablage. */
+export async function liesNachrichten(lager, id) {
+    return (await lager.liesStuecke(id, 'puls')).flatMap(entpackePuls);
+}
+
+/** Alle Einträge des Lagesensors einer Aufzeichnung (Blockmittel mit Bewegungsmaß); leer, wenn keiner lief. */
+export async function liesLage(lager, id) {
+    return (await lager.liesStuecke(id, 'lage')).flatMap(entpackeLage);
+}
+
+/** Alle EKG-Blöcke einer Aufzeichnung (Rohsignal in Mikrovolt); leer, wenn kein EKG lief. */
+export async function liesEkg(lager, id) {
+    return (await lager.liesStuecke(id, 'ekg')).flatMap(entpackeEkg);
+}
+
+async function schliesseAb(lager, id, { ende, unterbrochen }) {
+    const nachrichten = await liesNachrichten(lager, id);
+    const zusammenfassung = fasseZusammen(nachrichten);
+    const ruhe = await berechneRuhe(lager, id, nachrichten).catch(() => null);
+    return lager.aendereAufzeichnung(id, { status: 'fertig', unterbrochen, ende: ende ?? zusammenfassung.ende ?? null, zusammenfassung, ...(ruhe ? { ruhe } : {}) });
+}
+
+/** Ruhe-Fenster einer Aufzeichnung für den eigenen üblichen Bereich (kern/anspannung.js) – abgeleitet, jederzeit neu berechenbar. */
+export async function berechneRuhe(lager, id, nachrichten = null) {
+    return packeRuhe(ruheFenster(nachrichten ?? await liesNachrichten(lager, id), await liesLage(lager, id)));
+}
+
+/**
+ * Trägt die Ruhe-Fenster bei allen fertigen Aufzeichnungen nach, denen sie fehlen (ältere, eingelesene, anderes Verfahren).
+ * @returns {Promise<Array>} alle Köpfe, auf dem neuesten Stand
+ */
+export async function ergaenzeRuhe(lager) {
+    const koepfe = await lager.listeAufzeichnungen();
+    for (let i = 0; i < koepfe.length; i++) {
+        const kopf = koepfe[i];
+        if (kopf.status !== 'fertig' || kopf.ruhe?.v === VERFAHREN_NR) continue;
+        try { koepfe[i] = await lager.aendereAufzeichnung(kopf.id, { ruhe: await berechneRuhe(lager, kopf.id) }) ?? kopf; } catch { /* beim nächsten Start noch einmal */ }
+    }
+    return koepfe;
+}
+
+/**
+ * Beim Start der App: Aufzeichnungen, die noch als laufend dastehen, wurden unterbrochen (Browser geschlossen, Absturz, Akku).
+ * Sie werden mit dem abgeschlossen, was gesichert ist. Ganz leere werden entfernt.
+ * @returns {Promise<number>} Anzahl abgeschlossener Aufzeichnungen
+ */
+export async function schliesseOffeneAb(lager) {
+    let anzahl = 0;
+    for (const kopf of await lager.listeAufzeichnungen()) {
+        if (kopf.status !== 'laeuft') continue;
+        const nachrichten = await liesNachrichten(lager, kopf.id);
+        if (!nachrichten.length && !kopf.marken.length) { await lager.loescheAufzeichnung(kopf.id); continue; }
+        await schliesseAb(lager, kopf.id, { ende: nachrichten.at(-1)?.t ?? kopf.beginn, unterbrochen: true });
+        anzahl++;
+    }
+    return anzahl;
+}

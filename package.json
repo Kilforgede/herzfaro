@@ -1,0 +1,12 @@
+{
+  "name": "herzfaro",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Herzfaro – Herz-Tagebuch als Web-App für Bluetooth-Herzfrequenz-Sensoren: aufzeichnen, geführte Messungen als Messprotokoll, Messbericht. Daten nur im Browser.",
+  "license": "GPL-3.0-only",
+  "scripts": {
+    "pruef": "node tools/pruef.mjs",
+    "test": "node --test tests/",
+    "start": "node tools/serve.mjs"
+  }
+}

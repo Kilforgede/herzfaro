@@ -1,0 +1,507 @@
+// Zustand und Handlungen der App – ohne Oberfläche. Die Ansichten lesen hier und rufen die Handlungen auf.
+// Ereignisse:  'neu'   → Ansicht neu bauen (Zustand hat sich grundlegend geändert)
+//              'werte' → nur Zahlen und Kurven nachführen (jede Sekunde und bei jeder Nachricht des Gurts)
+//              'hinweise' → Liste der technischen Hinweise hat sich geändert
+import { Ereignisse } from './geraet/ereignisse.js';
+import { rrZuMs } from './kern/hr-messung.js';
+import { bildeSchlaege } from './kern/schlagreihe.js';
+import { letztesFenster, LIVE_FENSTER_MS } from './kern/kennzahlen.js';
+import { STEHEN_MS, BLUTDRUCK_NACH_MIN } from './kern/stehtest.js';
+import { packeLage, entpackeLage } from './kern/stuecke.js';
+import { lageImZeitraum } from './kern/lage.js';
+import { saeubereSchlagworte } from './kern/schlagworte.js';
+import { ueblicheBereiche, standJetzt, entpackeRuhe } from './kern/anspannung.js';
+import { t, zeitpunkt, sprache } from './texte/index.js';
+import { Stimme } from './stimme.js';
+import { oeffneLager } from './speicher/lager.js';
+import { Rekorder, schliesseOffeneAb, ergaenzeRuhe } from './speicher/rekorder.js';
+import { ladeEinstellungen, speichereEinstellungen } from './ui/einstellungen.js';
+
+export const PULS_FENSTER_MS = 120_000;
+export const EKG_FENSTER_MS = 4_000;
+const BESTAND = 'herzspur.bestand', VERLUST = 'herzspur.verlust';
+function liesBestand() {
+    try { const b = JSON.parse(localStorage.getItem(BESTAND) ?? 'null'); return { anzahl: Number(b?.anzahl) || 0, zuletzt: Number(b?.zuletzt) || 0 }; }
+    catch { return { anzahl: 0, zuletzt: 0 }; }
+}
+const JUENGSTE_MS = 300_000;        // so lange bleiben Nachrichten und Lagewerte für die laufenden Anzeigen im Arbeitsspeicher
+const ANSAGEN = ['probe', 'test-beginn', 'aufstehen', 'aufstehen-nochmal', 'stehen', 'blutdruck', 'halbzeit', 'fertig', 'abgebrochen'];
+const SIGNAL_ABSTAND_MS = 12_000, SIGNAL_WIEDERHOLUNGEN = 6;       // Aufsteh-Signal: bis zu sechsmal nachgeholt, alle 12 Sekunden (die Ansage dauert 7)
+export const PULS_FRISCH_MS = 5_000;          // älter als das gilt der letzte Puls nicht mehr als „jetzt“
+
+// Zwei Fenster derselben Seite teilen sich die Ablage. Wer aufzeichnet, hält diese Sperre des Browsers; ein zweites Fenster hält
+// eine laufende Aufzeichnung dann nicht für abgebrochen und beginnt keine eigene. Fehlt die Sperre im Browser, gilt „frei“.
+const SPERRE = 'herzspur-aufzeichnung';
+async function nimmSperre() {
+    if (!globalThis.navigator?.locks) return () => {};
+    return new Promise((fertig) => {
+        navigator.locks.request(SPERRE, { ifAvailable: true }, (sperre) => {
+            if (!sperre) { fertig(null); return undefined; }
+            return new Promise((gibFrei) => fertig(gibFrei));          // gehalten, bis gibFrei() gerufen wird oder das Fenster schließt
+        }).catch(() => fertig(() => {}));
+    });
+}
+
+class App extends Ereignisse {
+    einstellungen = ladeEinstellungen();
+    ansicht = 'messen';        // 'messen' | 'test' | 'verlauf' | 'detail' | 'mehr'
+    test = null;               // laufende geführte Messung: Angaben wie in kern/stehtest.js, dazu phase: 'liegen' | 'aufstehen' | 'stehen'
+    meditation = null;         // laufende geführte Meditation: { welche, titel, beginn, dauerS, teile, ton, aufgezeichnet }
+    #stimme = new Stimme(); #halbzeitGesagt = false;
+    #ton = null; #signalUm = 0; #signalRest = 0; #anspannung = null;
+    detailId = null;
+    quelle = null;
+    lager = null;
+    rekorder = null;
+    pulsPunkte = [];           // { t, w } je Nachricht des Gurts
+    letzterPuls = null;
+    letzterAbstandMs = null;
+    juengste = [];             // { t, rr } der letzten Minuten – für die laufende Kennzahl der Schwankung
+    ekgPunkte = [];
+    lage = null;               // [x, y, z] Mittel des letzten Blocks
+    lageJuengste = [];         // { t, x, y, z, bewegung } der letzten Minuten – für Haltung und Ruhe
+    bereiche = { echt: new Map(), uebung: new Map() };      // eigener üblicher Bereich der Schwankung (kern/anspannung.js)
+    hinweise = [];             // { art, grund }
+    nachholen = null;          // der Bildschirm war aus, Messwerte laufen nach: { fertig:false, anzahl } → { fertig:true, dauerS } → null
+    #nachholenUhr = null;
+    startet = { ekg: false, lage: false };
+    protokoll = [];            // technisches Protokoll dieser Sitzung: { t, was, mehr }
+    #takt = null;
+    #gibSperreFrei = null;
+    #startet = false;          // eine Meditation oder geführte Messung wird gerade begonnen
+
+    async starte() {
+        this.lager = await oeffneLager();
+        // Nur aufräumen, wenn kein anderes Fenster gerade aufzeichnet – sonst gälte dessen laufende Aufzeichnung als abgebrochen.
+        const frei = await nimmSperre();
+        const unterbrochene = frei ? await schliesseOffeneAb(this.lager).catch(() => 0) : 0;
+        frei?.();
+        this.rekorder = new Rekorder({ lager: this.lager });
+        this.rekorder.bei('stand', () => this.melde('werte'));
+        this.rekorder.bei('speicherfehler', () => this.hinweis('speicher-voll'));
+        if (!this.lager.dauerhaft) this.hinweis('speicher-fluechtig');
+        // Hat der Browser die Ablage neu angelegt, obwohl hier schon Aufzeichnungen lagen, dann hat er sie entfernt
+        // (Website-Daten gelöscht, Speicher knapp, Browser-Profil zurückgesetzt). Das soll niemand erst beim Suchen merken.
+        // Der Hinweis bleibt über Neustarts hinweg stehen, bis ihn jemand schließt – sonst wäre er nach dem nächsten Neuladen weg.
+        const bestand = liesBestand();
+        try {
+            if (this.lager.neuAngelegt && bestand.anzahl > 0) localStorage.setItem(VERLUST, JSON.stringify(bestand));
+            const verlust = JSON.parse(localStorage.getItem(VERLUST) ?? 'null');
+            if (verlust?.anzahl > 0) this.hinweis('ablage-verloren', t('hinweis.ablage-verloren.grund', { n: String(verlust.anzahl), zeit: zeitpunkt(verlust.zuletzt) }));
+        } catch {}
+        await this.merkeBestand();
+        if (unterbrochene) this.hinweis('unterbrochen-abgeschlossen');
+        this.aktualisiereBereiche();              // im Hintergrund: ältere Aufzeichnungen bekommen ihre Ruhe-Fenster nachgetragen
+        // Seite wird verdeckt oder geschlossen: sofort sichern, was da ist, und Zusatz-Ströme des Gurts stoppen.
+        addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.rekorder.sichere(); });
+        addEventListener('pagehide', () => { this.rekorder.sichere(); this.quelle?.stoppeStroemeSofort?.(); });
+        this.melde('neu');
+    }
+
+    // Die Mess-Ansicht wird neu gebaut; andere Ansichten (Verlauf, Formulare) bleiben stehen und bekommen nur neue Werte.
+    #neuBeimMessen() { this.melde(this.ansicht === 'messen' ? 'neu' : 'werte'); }
+
+    /** Haltung und Ruhe über die letzte Minute (kern/lage.js); anzahl = 0, wenn der Lagesensor nicht läuft. */
+    lageJetzt(jetzt = Date.now()) { return lageImZeitraum(this.lageJuengste, jetzt - LIVE_FENSTER_MS, jetzt); }
+
+    /**
+     * Stand der Anzeige „Anspannung“ (kern/anspannung.js) – höchstens einmal je Sekunde neu gerechnet. null = abgeschaltet.
+     * Übungs-Sensor und echter Gurt haben getrennte Bereiche: Übungswerte dürfen den eigenen Bereich nicht verfälschen.
+     */
+    anspannungJetzt(jetzt = Date.now()) {
+        if (!this.einstellungen.anspannung || !this.quelle) return null;
+        if (this.#anspannung && jetzt - this.#anspannung.um < 1000) return this.#anspannung.stand;
+        const stand = standJetzt(this.juengste, this.lageJuengste, this.bereiche[this.quelle.art === 'uebung' ? 'uebung' : 'echt'], jetzt);
+        this.#anspannung = { um: jetzt, stand };
+        return stand;
+    }
+
+    /** Merkt außerhalb der Ablage, wie viele Aufzeichnungen da sind – damit ein Verlust der Ablage beim nächsten Start auffällt. */
+    async merkeBestand() {
+        try {
+            const koepfe = (await this.lager.listeAufzeichnungen()).filter((k) => k.status === 'fertig');
+            localStorage.setItem(BESTAND, JSON.stringify({ anzahl: koepfe.length, zuletzt: koepfe.reduce((m, k) => Math.max(m, k.beginn), 0) }));
+        } catch {}
+    }
+
+    /** Nach jeder Änderung am Bestand (beendet, gelöscht, eingelesen). */
+    nachAenderung() { this.merkeBestand(); this.aktualisiereBereiche(); }
+
+    /** Liest die Ruhe-Fenster aller Aufzeichnungen (und trägt fehlende nach) und bildet daraus die üblichen Bereiche. */
+    async aktualisiereBereiche() {
+        try {
+            const fenster = { echt: [], uebung: [] };
+            for (const kopf of await ergaenzeRuhe(this.lager)) if (kopf.status === 'fertig') fenster[kopf.uebung ? 'uebung' : 'echt'].push(...entpackeRuhe(kopf.ruhe));
+            const jetzt = Date.now();
+            this.bereiche = { echt: ueblicheBereiche(fenster.echt, jetzt), uebung: ueblicheBereiche(fenster.uebung, jetzt) };
+            this.#anspannung = null;
+        } catch { /* die Anzeige bleibt dann bei „noch nicht“ */ }
+    }
+
+    /** Schwankung von Schlag zu Schlag über die letzte Minute (kern/kennzahlen.js): Kennzahlen samt Güte. */
+    schwankungJetzt(jetzt = Date.now()) { return letztesFenster(bildeSchlaege(this.juengste), jetzt); }
+
+    get verbunden() { return !!this.quelle && this.quelle.zustand !== 'getrennt'; }
+
+    zeige(ansicht, detailId = null) { this.ansicht = ansicht; this.detailId = detailId; this.melde('neu'); }
+
+    aendereEinstellung(teil) {
+        Object.assign(this.einstellungen, teil);
+        speichereEinstellungen(this.einstellungen);
+    }
+
+    /** Merkt sich zuletzt benutzte eigene Wörter (Marken, Namen von Aufzeichnungen) als Vorschläge – nur auf diesem Gerät. */
+    merkeWort(liste, wort) {
+        const sauber = String(wort ?? '').trim();
+        if (!sauber) return;
+        const bisher = this.einstellungen[liste] ?? [];
+        this.aendereEinstellung({ [liste]: [sauber, ...bisher.filter((w) => w.toLowerCase() !== sauber.toLowerCase())].slice(0, 12) });
+    }
+
+    /** Mehrere Wörter auf einmal merken – das erste Wort der Liste steht danach vorn. */
+    merkeWoerter(liste, woerter) {
+        for (const wort of [...(Array.isArray(woerter) ? woerter : [])].reverse()) this.merkeWort(liste, wort);
+    }
+
+    #notiere(was, mehr = '') {
+        this.protokoll.push({ t: Date.now(), was, mehr: String(mehr).slice(0, 200) });
+        if (this.protokoll.length > 2000) this.protokoll.splice(0, 500);
+    }
+
+    hinweis(art, grund = '') {
+        this.#notiere('hinweis', art + (grund ? ': ' + grund : ''));
+        this.hinweise = this.hinweise.filter((h) => h.art !== art);
+        if (art === 'verbindung-wieder-da') this.hinweise = this.hinweise.filter((h) => h.art !== 'verbindung-verloren');
+        this.hinweise.push({ art, grund });
+        this.melde('hinweise');
+    }
+
+    schliesseHinweis(h) {
+        this.hinweise = this.hinweise.filter((x) => x !== h);
+        if (h.art === 'ablage-verloren') try { localStorage.removeItem(VERLUST); } catch {}
+        this.melde('hinweise');
+    }
+
+    // ───────────────────────── Datenquelle ─────────────────────────
+
+    #haengeAn(quelle) {
+        this.quelle = quelle;
+        this.pulsPunkte = []; this.letzterPuls = null; this.letzterAbstandMs = null; this.juengste = []; this.ekgPunkte = []; this.lage = null; this.lageJuengste = [];
+        this.hinweise = this.hinweise.filter((h) => h.art.startsWith('speicher'));
+        quelle.bei('zustand', () => {
+            this.#notiere('zustand', quelle.zustand);
+            this.#regleTakt();
+            // Hört die Quelle von sich aus auf, wird die Aufzeichnung mit dem Vorhandenen abgeschlossen.
+            if (quelle === this.quelle && quelle.zustand === 'getrennt') { if (this.test) this.beendeTest({ abgebrochen: true }); else if (this.zeichnetAuf) this.beendeAufzeichnung(); }
+            this.#neuBeimMessen();
+        });
+        quelle.bei('faehigkeiten', () => { this.#notiere('faehigkeiten', JSON.stringify(quelle.faehigkeiten)); this.melde('werte'); });
+        quelle.bei('geraet', () => { this.#notiere('geraet', [quelle.geraet.hersteller, quelle.geraet.modell, quelle.geraet.firmware].join(' ')); this.melde('werte'); });
+        quelle.bei('akku', () => this.melde('werte'));
+        quelle.bei('messung', (m) => {
+            if (m.puls > 0) {
+                this.letzterPuls = { t: m.t, w: m.puls };
+                this.pulsPunkte.push(this.letzterPuls);
+                while (this.pulsPunkte.length && this.pulsPunkte[0].t < m.t - PULS_FENSTER_MS - 10_000) this.pulsPunkte.shift();
+            }
+            if (m.rr.length) this.letzterAbstandMs = rrZuMs(m.rr.at(-1));
+            this.juengste.push({ t: m.t, rr: m.rr });
+            while (this.juengste.length && this.juengste[0].t < m.t - JUENGSTE_MS) this.juengste.shift();
+            this.melde('werte');
+        });
+        quelle.bei('ekg', (block) => {
+            for (let i = 0; i < block.werte.length; i++) this.ekgPunkte.push({ t: block.t + i * block.schrittMs, w: block.werte[i], bruch: i === 0 && block.luecke });
+            const ende = this.ekgPunkte.at(-1).t;
+            while (this.ekgPunkte.length && this.ekgPunkte[0].t < ende - EKG_FENSTER_MS - 1000) this.ekgPunkte.shift();
+            this.melde('ekg');
+        });
+        quelle.bei('lage', (block) => {
+            const n = block.werte.length / 3, summe = [0, 0, 0];
+            for (let i = 0; i < block.werte.length; i++) summe[i % 3] += block.werte[i];
+            this.lage = summe.map((s) => Math.round(s / n));
+            this.lageJuengste.push(...entpackeLage(packeLage([block])));          // dieselbe Verdichtung wie beim Speichern
+            while (this.lageJuengste.length && this.lageJuengste[0].t < block.t - JUENGSTE_MS) this.lageJuengste.shift();
+            this.melde('werte');
+        });
+        quelle.bei('hinweis', (h) => this.hinweis(h.art, h.text));
+        quelle.bei('nachgeliefert', (n) => {
+            this.#notiere('nachgeliefert', `${n.anzahl} Nachrichten über ${Math.round((n.bis - n.von) / 1000)} s`);
+            // Kurz stehen lassen, was eingeordnet wurde – dann verschwindet die Zeile.
+            if (n.anzahl >= 5) { this.nachholen = { fertig: true, dauerS: Math.round((n.bis - n.von) / 1000) }; this.melde('nachholen'); clearTimeout(this.#nachholenUhr); this.#nachholenUhr = setTimeout(() => { this.nachholen = null; this.melde('nachholen'); }, 6000); }
+        });
+        quelle.bei('nachholen', (n) => { if (n) { clearTimeout(this.#nachholenUhr); this.nachholen = { fertig: false, anzahl: n.anzahl }; this.melde('nachholen'); } else if (this.nachholen && !this.nachholen.fertig) { this.nachholen = null; this.melde('nachholen'); } });
+    }
+
+    async verbinde(quelle) {
+        this.#haengeAn(quelle);
+        try {
+            await quelle.verbinden();
+        } catch (fehler) {
+            if (this.zeichnetAuf) await this.beendeAufzeichnung();
+            this.quelle = null;
+            this.#regleTakt();
+            this.melde('neu');
+            if (fehler?.name === 'KeinPuls') this.hinweis('kein-puls');                   // das gewählte Gerät sendet keinen Puls
+            else if (fehler?.name !== 'NotFoundError') this.hinweis('verbinden-fehler');   // NotFoundError = Liste ohne Auswahl geschlossen
+            return;
+        }
+        if (this.einstellungen.sofort) await this.starteAufzeichnung();
+        // Lagesensor von selbst dazuschalten, wenn der Gurt einen hat: Liegen/Aufrecht und Ruhe/Bewegung gehören zu jeder Aufzeichnung.
+        // Lässt der Gurt es nicht zu (gesperrt), wird es nicht bei jedem Verbinden neu versucht – das kostete jedes Mal die Verbindung.
+        // Dasselbe gilt für das EKG (EKG soll von selbst starten und mit aufgezeichnet werden). Nacheinander, nie zugleich.
+        (async () => {
+            if (this.einstellungen.lageAuto && quelle.faehigkeiten.lage === 'moeglich') {
+                const laeuft = await quelle.starteLage(25);
+                if (!laeuft && quelle.faehigkeiten.lage === 'gesperrt') this.aendereEinstellung({ lageAuto: false });
+            }
+            if (this.einstellungen.ekgAuto && this.quelle === quelle && quelle.faehigkeiten.ekg === 'moeglich') {
+                const laeuft = await quelle.starteEkg();
+                if (!laeuft && quelle.faehigkeiten.ekg === 'gesperrt') this.aendereEinstellung({ ekgAuto: false });
+            }
+            this.#neuBeimMessen();
+        })().catch(() => {});
+    }
+
+    async trenne() {
+        if (this.test) await this.beendeTest({ abgebrochen: true });
+        if (this.meditation) await this.beendeMeditation();
+        if (this.zeichnetAuf) await this.beendeAufzeichnung();
+        const quelle = this.quelle;
+        this.quelle = null;
+        await quelle?.trennen().catch(() => {});
+        this.#regleTakt();
+        this.melde('neu');
+    }
+
+    async schalteZusatz(name) {
+        const q = this.quelle;
+        if (!q || this.startet[name]) return;
+        const laeuft = q.faehigkeiten[name] === 'laeuft';
+        if (q.faehigkeiten[name] === 'gesperrt') q.gibZusatzFrei?.();       // der Nutzer will es noch einmal versuchen
+        this.hinweise = this.hinweise.filter((h) => !h.art.startsWith('zusatz-'));
+        this.startet[name] = true; this.melde('hinweise'); this.melde('werte');
+        try {
+            if (name === 'ekg') await (laeuft ? q.stoppeEkg() : q.starteEkg());
+            else await (laeuft ? q.stoppeLage() : q.starteLage(25));
+        } finally {
+            this.startet[name] = false;
+            if (name === 'ekg') this.ekgPunkte = [];
+            if (name === 'lage') { this.lage = null; this.lageJuengste = []; }
+            this.#neuBeimMessen();
+        }
+    }
+
+    // Solange eine Quelle hängt, läuft das Papier jede Sekunde weiter – auch wenn gerade nichts ankommt: Lücken sollen sichtbar sein.
+    #regleTakt() {
+        if (this.verbunden && !this.#takt) this.#takt = setInterval(() => { this.#testTakt(); this.melde('werte'); }, 1000);
+        if (!this.verbunden && this.#takt) { clearInterval(this.#takt); this.#takt = null; }
+    }
+
+    // ───────────────────────── Geführte Messung „Liegen und Stehen“ ─────────────────────────
+
+    // Ton und Vibrieren: Wer liegt oder steht, schaut nicht aufs Handy.
+    // Was der Browser dazu meldet, steht im technischen Protokoll – am Handy lässt sich sonst nicht sehen, warum nichts kommt.
+    // ansage = Name einer gesprochenen Ansage (app/ton/<sprache>/…); läuft sie an, entfällt der Ton.
+    async #signal(anzahl = 2, ansage = null) {
+        let vibriert = 'fehlt', ton = 'fehlt';
+        const gesprochen = ansage && this.einstellungen.stimme ? await this.#stimme.sprich(ansage, sprache()) : false;
+        try { if (navigator.vibrate) vibriert = String(navigator.vibrate(Array.from({ length: anzahl * 2 - 1 }, (_, i) => (i % 2 ? 250 : 600)))); } catch { vibriert = 'fehler'; }
+        try {
+            const k = this.#ton;
+            if (gesprochen) ton = 'ansage ' + ansage;
+            else if (k) {
+                // Der Browser legt die Tonausgabe schlafen, wenn lange nichts kam – erst wecken, dann spielen.
+                if (k.state !== 'running') await Promise.race([k.resume(), new Promise((weiter) => setTimeout(weiter, 600))]);
+                ton = k.state;
+                for (let i = 0; i < anzahl; i++) {
+                    const schwinger = k.createOscillator(), laut = k.createGain(), ab = k.currentTime + 0.08 + i * 0.7;
+                    schwinger.type = 'triangle'; schwinger.frequency.value = 1047;
+                    laut.gain.setValueAtTime(0.0001, ab); laut.gain.exponentialRampToValueAtTime(0.8, ab + 0.03);
+                    laut.gain.setValueAtTime(0.8, ab + 0.4); laut.gain.exponentialRampToValueAtTime(0.0001, ab + 0.5);
+                    schwinger.connect(laut).connect(k.destination); schwinger.start(ab); schwinger.stop(ab + 0.55);
+                }
+            }
+        } catch { ton = 'fehler'; }
+        this.#notiere('signal', `ton ${ton}, vibrieren ${vibriert}`);
+    }
+
+    // Die Tonausgabe darf der Browser nur nach einem Tipp öffnen – deshalb hier, im Tipp auf „Starten“ oder „Signal probieren“.
+    #oeffneTon() {
+        this.#stimme.oeffne();
+        if (this.einstellungen.stimme) this.#stimme.ladeVor(ANSAGEN, sprache());
+        try { this.#ton ??= new (globalThis.AudioContext ?? globalThis.webkitAudioContext)(); this.#ton.resume?.(); } catch { this.#ton = null; }
+    }
+
+    /** Spielt das Signal einmal vor – damit man vor dem Hinlegen weiß, ob Ton und Vibrieren ankommen. */
+    probiereSignal() { this.#oeffneTon(); return this.#signal(2, 'probe'); }
+
+    // ───────────────────────── Geführte Meditation ─────────────────────────
+
+    /**
+     * Beginnt eine geführte Meditation: eine durchgehende Tondatei (app/ton/<sprache>/meditation-<welche>.mp3) mit Zeitleiste.
+     * Mit Gurt wird sie als eigene Aufzeichnung festgehalten; ohne Gurt hört man nur zu. Braucht einen Tipp (Ton).
+     */
+    async starteMeditation(welche) {
+        if (this.meditation || this.test || this.#startet) return;
+        this.#startet = true;                                        // ein zweiter Tipp, bevor die erste läuft, startet keine zweite
+        try { await this.#starteMeditation(welche); } finally { this.#startet = false; }
+    }
+
+    async #starteMeditation(welche) {
+        const spr = sprache(), ton = new Audio(`ton/${spr}/meditation-${welche}.mp3`);
+        const spielt = ton.play();                                   // noch im Tipp – sonst lässt der Browser den Ton nicht zu
+        let leiste = { titel: t('meditation.' + welche), dauerS: 0, teile: [] };
+        try { leiste = await (await fetch(`ton/${spr}/meditation-${welche}.json`)).json(); } catch { /* dann ohne mitlaufenden Text */ }
+        try { await spielt; } catch { this.hinweis('ton-fehlt'); return; }
+        const beginn = Date.now();
+        let aufgezeichnet = false;
+        if (this.verbunden && this.rekorder.kopf?.langzeit) {
+            // Eine Langzeit-Aufzeichnung läuft weiter: Die Meditation steht darin als Marke, ein eigenes Protokoll gibt es dann nicht.
+            await this.rekorder.setzeMarke(leiste.titel, beginn).catch(() => {});
+        } else if (this.verbunden) {
+            if (this.zeichnetAuf) await this.beendeAufzeichnung();    // die laufende Aufzeichnung wird gesichert, die Meditation bekommt eine eigene
+            this.#gibSperreFrei = await nimmSperre();
+            if (this.#gibSperreFrei) {
+                try { await this.rekorder.beginne(this.quelle, { art: leiste.titel, meditation: { art: welche, beginn, ende: null, vollstaendig: false } }); aufgezeichnet = true; }
+                catch { this.#gibSperreFrei(); this.#gibSperreFrei = null; this.hinweis('speicher-voll'); }
+            } else this.hinweis('anderes-fenster');
+        }
+        this.meditation = { welche, titel: leiste.titel, beginn, dauerS: leiste.dauerS, teile: leiste.teile, ton, aufgezeichnet };
+        ton.addEventListener('ended', () => this.beendeMeditation({ vollstaendig: true }));
+        this.#notiere('meditation', `${welche}, aufgezeichnet ${aufgezeichnet}`);
+        this.zeige('meditation');
+    }
+
+    /** Beendet die Meditation – von selbst am Ende der Tondatei oder vorzeitig. Mit Aufzeichnung steht danach das Protokoll da. */
+    async beendeMeditation({ vollstaendig = false } = {}) {
+        const m = this.meditation;
+        if (!m) return;
+        this.meditation = null;
+        try { m.ton.pause(); } catch {}
+        if (m.aufgezeichnet && this.zeichnetAuf) {
+            await this.rekorder.setzeMeditation({ art: m.welche, beginn: m.beginn, ende: Date.now(), vollstaendig }).catch(() => {});
+            const kopf = await this.beendeAufzeichnung({ art: m.titel });
+            if (kopf) { this.zeige('detail', kopf.id); return; }
+        }
+        this.zeige('messen');
+    }
+
+    /** Beginnt die geführte Messung (braucht einen Tipp des Nutzers – erst dann darf der Browser Töne abspielen). */
+    async starteTest({ variante = 'frei', liegenSollMs = 5 * 60_000, umstaende = [] } = {}) {
+        // Während einer Langzeit-Aufzeichnung gibt es keine geführte Messung – sie würde die Langzeit-Aufzeichnung beenden.
+        if (!this.verbunden || this.test || this.#startet || this.rekorder.kopf?.langzeit) return;
+        this.#startet = true;
+        try { await this.#starteTest({ variante, liegenSollMs, umstaende }); } finally { this.#startet = false; }
+    }
+
+    async #starteTest({ variante, liegenSollMs, umstaende }) {
+        this.#oeffneTon();
+        if (this.zeichnetAuf) await this.beendeAufzeichnung();              // die laufende Aufzeichnung wird gesichert, die Messung bekommt eine eigene
+        const test = { art: 'stehen', variante, liegenSollMs, umstaende, liegenAb: Date.now(), stehenAb: null, ende: null, abgebrochen: false, abbruchGrund: '', blutdruck: [] };
+        this.#gibSperreFrei = await nimmSperre();
+        if (!this.#gibSperreFrei) { this.hinweis('anderes-fenster'); return; }
+        try { await this.rekorder.beginne(this.quelle, { art: t('test.name'), test }); }
+        catch { this.#gibSperreFrei(); this.#gibSperreFrei = null; this.hinweis('speicher-voll'); return; }
+        this.test = { ...test, phase: 'liegen', blutdruckGemeldet: [] };
+        this.#halbzeitGesagt = false;
+        if (this.einstellungen.stimme) this.#stimme.sprich('test-beginn', sprache());
+        this.melde('neu');
+    }
+
+    #testAngaben() { const { phase: _p, blutdruckGemeldet: _b, ...angaben } = this.test; return angaben; }
+
+    // Jede Sekunde: Phasen weiterschalten, wenn ihre Zeit um ist.
+    #testTakt() {
+        const test = this.test, jetzt = Date.now();
+        if (!test) return;
+        if (test.phase === 'liegen' && jetzt - test.liegenAb >= test.liegenSollMs) { test.phase = 'aufstehen'; this.#signalUm = jetzt; this.#signalRest = SIGNAL_WIEDERHOLUNGEN; this.#signal(3, 'aufstehen'); this.melde('neu'); }
+        // Wer liegt, überhört ein einzelnes Signal leicht: bis zum Tipp „Ich stehe“ wird es einige Male wiederholt.
+        else if (test.phase === 'aufstehen' && this.#signalRest > 0 && jetzt - this.#signalUm >= SIGNAL_ABSTAND_MS) { this.#signalUm = jetzt; this.#signalRest--; this.#signal(3, 'aufstehen-nochmal'); }
+        else if (test.phase === 'stehen') {
+            const minute = (jetzt - test.stehenAb) / 60_000;
+            for (const m of BLUTDRUCK_NACH_MIN) if (minute >= m && !test.blutdruckGemeldet.includes(m)) { test.blutdruckGemeldet.push(m); this.#signal(1, 'blutdruck'); }
+            if (minute >= 5 && !this.#halbzeitGesagt) { this.#halbzeitGesagt = true; if (this.einstellungen.stimme) this.#stimme.sprich('halbzeit', sprache()); }
+            if (jetzt - test.stehenAb >= STEHEN_MS) this.beendeTest();
+        }
+    }
+
+    async testIchStehe() {
+        if (!this.test || this.test.stehenAb) return;
+        this.test.stehenAb = Date.now(); this.test.phase = 'stehen';
+        await this.rekorder.setzeTest(this.#testAngaben()).catch(() => {});
+        await this.rekorder.setzeMarke(t('marke.vorschlaege').split(',')[0]).catch(() => {});       // „aufgestanden“
+        if (this.einstellungen.stimme) this.#stimme.sprich('stehen', sprache());
+        this.melde('neu');
+    }
+
+    async testBlutdruck(sys, dia) {
+        const test = this.test;
+        if (!test || !(sys > 0) || !(dia > 0)) return;
+        test.blutdruck.push({ t: Date.now(), sys: Math.round(sys), dia: Math.round(dia), wann: test.stehenAb ? 'stehen' : 'liegen' });
+        await this.rekorder.setzeTest(this.#testAngaben()).catch(() => {});
+        this.melde('werte');
+    }
+
+    /** Beendet die geführte Messung – regulär nach 10 Minuten oder vorzeitig. Danach steht das Protokoll in der Einzelansicht. */
+    async beendeTest({ abgebrochen = false } = {}) {
+        const test = this.test;
+        if (!test) return;
+        this.test = null;
+        test.ende = Date.now(); test.abgebrochen = abgebrochen;
+        const { phase: _p, blutdruckGemeldet: _b, ...angaben } = test;
+        await this.rekorder.setzeTest(angaben).catch(() => {});
+        if (!abgebrochen) this.#signal(3, 'fertig');
+        else if (this.einstellungen.stimme) this.#stimme.sprich('abgebrochen', sprache());
+        const kopf = await this.beendeAufzeichnung({ art: t('test.name') });
+        this.hinweis(abgebrochen ? 'test-abgebrochen' : 'test-fertig');
+        if (kopf) this.zeige('detail', kopf.id); else this.zeige('messen');
+    }
+
+    // ───────────────────────── Aufzeichnen ─────────────────────────
+
+    get zeichnetAuf() { return !!this.rekorder?.laeuft; }
+
+    /** Langzeit-Aufzeichnung: führt die laufende Aufzeichnung als solche weiter (Ziel ab ihrem Beginn) oder beginnt eine neue. */
+    async starteLangzeit(zielMs) {
+        if (!this.quelle || this.test || this.meditation) return;
+        if (!this.zeichnetAuf) { await this.starteAufzeichnung({ art: t('langzeit.name'), langzeit: { zielMs } }); return; }
+        await this.rekorder.setzeLangzeit({ zielMs });
+        if (!this.rekorder.kopf.art) await this.rekorder.benenne({ art: t('langzeit.name') });
+        this.#notiere('langzeit', `Ziel ${Math.round(zielMs / 3600_000)} h`);
+    }
+
+    /** Beginnt eine Aufzeichnung. art = Bezeichnung von vornherein; langzeit = { zielMs } für eine Langzeit-Aufzeichnung. */
+    async starteAufzeichnung({ art = '', langzeit = null } = {}) {
+        if (!this.quelle || this.zeichnetAuf) return;
+        this.#gibSperreFrei = await nimmSperre();
+        if (!this.#gibSperreFrei) { this.hinweis('anderes-fenster'); return; }
+        try { await this.rekorder.beginne(this.quelle, { art, langzeit }); }
+        catch { this.#gibSperreFrei(); this.#gibSperreFrei = null; this.hinweis('speicher-voll'); }
+        this.#neuBeimMessen();
+    }
+
+    async setzeMarke(text, vorMinuten = 0) {
+        if (!this.zeichnetAuf || !String(text).trim()) return;
+        await this.rekorder.setzeMarke(text, Date.now() - vorMinuten * 60_000);
+        this.merkeWort('marken', text);
+    }
+
+    /** Beendet die laufende Aufzeichnung. verwerfen = true löscht sie gleich wieder. Gibt den Kopf zurück (oder null). */
+    async beendeAufzeichnung({ art = '', notiz = '', schlagworte, verwerfen = false } = {}) {
+        if (!this.zeichnetAuf) return null;
+        if (art || notiz || schlagworte !== undefined) await this.rekorder.benenne({ art, notiz, ...(schlagworte !== undefined && { schlagworte: saeubereSchlagworte(schlagworte) }) }).catch(() => {});
+        this.quelle?.gibNachgeholtesFrei?.();          // was nach einer Bildschirm-Pause noch zurückgehalten ist, gehört in die Aufzeichnung
+        const kopf = await this.rekorder.beende();
+        this.#gibSperreFrei?.(); this.#gibSperreFrei = null;
+        // Verworfen wird auf Wunsch – und von selbst, was leer ist: unter 10 Sekunden, ohne Namen, Notiz, Marken und ohne geführte Messung.
+        const leer = kopf && (kopf.zusammenfassung?.dauerS ?? 0) < 10 && !kopf.art && !kopf.notiz && !kopf.schlagworte?.length && !kopf.marken.length && !kopf.test && !kopf.meditation;
+        if (kopf && (verwerfen || leer)) { await this.lager.loescheAufzeichnung(kopf.id); this.#neuBeimMessen(); return null; }
+        this.merkeWort('arten', art);
+        this.merkeWoerter('schlagworte', kopf?.schlagworte);
+        this.#neuBeimMessen();
+        this.nachAenderung();
+        return kopf;
+    }
+}
+
+export const app = new App();

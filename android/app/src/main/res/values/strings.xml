@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Herzfaro</string>
+    <string name="kanal_name">Measuring</string>
+    <string name="kanal_text">Shown while Herzfaro is connected to a sensor.</string>
+    <string name="dienst_titel">Herzfaro is connected</string>
+    <string name="dienst_text">Recording keeps running while the screen is off.</string>
+    <string name="wahl_titel">Choose a sensor</string>
+    <string name="wahl_sucht">Searching … Put the strap on and moisten the electrodes.</string>
+    <string name="wahl_abbrechen">Cancel</string>
+    <string name="ohne_name">(no name)</string>
+    <string name="keine_app">No app found to open this.</string>
+    <string name="standort_aus">Android needs location switched on to search for Bluetooth devices (Herzfaro does not use your location). Switch it on, then try again.</string>
+</resources>

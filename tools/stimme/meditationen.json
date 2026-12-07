@@ -1,0 +1,74 @@
+{
+    "atem": {
+        "de": { "titel": "Ruhiger Atem", "teile": [
+            ["Willkommen. Diese Übung dauert etwa fünf Minuten. Setz dich bequem hin oder leg dich hin. Du musst nichts leisten und nichts erreichen.", 4],
+            ["Wenn du magst, schließ die Augen. Lass die Schultern sinken. Die Hände liegen locker.", 6],
+            ["Spür, wo dein Körper aufliegt. Die Unterlage trägt dich.", 8],
+            ["Richte deine Aufmerksamkeit jetzt auf den Atem. Verändere ihn nicht. Schau nur zu, wie er kommt und geht.", 15],
+            ["Spür, wie sich der Bauch beim Einatmen hebt. Und wie er sich beim Ausatmen senkt.", 20],
+            ["Wenn es sich gut anfühlt, lass das Ausatmen ein wenig länger werden als das Einatmen. Ganz ohne Druck. Wird dir dabei unwohl, atme einfach so weiter, wie es von selbst geht.", 25],
+            ["Einatmen. Und langsam ausatmen.", 14],
+            ["Noch einmal. Einatmen. Und langsam ausatmen.", 20],
+            ["Gedanken kommen und gehen. Das ist in Ordnung. Wenn du merkst, dass du abgeschweift bist, kehr freundlich zum Atem zurück.", 30],
+            ["Mit jedem Ausatmen darf ein wenig Spannung gehen. Aus der Stirn. Aus dem Kiefer. Aus den Schultern.", 30],
+            ["Bleib noch einen Moment bei deinem Atem.", 30],
+            ["Die Übung geht jetzt zu Ende. Lass den Atem wieder ganz von selbst fließen.", 8],
+            ["Beweg Finger und Zehen. Öffne die Augen, wenn du so weit bist. Steh erst auf, wenn du dich wach und sicher fühlst.", 3]
+        ] },
+        "en": { "titel": "Calm breath", "teile": [
+            ["Welcome. This exercise takes about five minutes. Sit or lie down comfortably. There is nothing to achieve and nothing to get right.", 4],
+            ["If you like, close your eyes. Let your shoulders drop. Your hands rest loosely.", 6],
+            ["Feel where your body touches the surface beneath you. It is holding you.", 8],
+            ["Now bring your attention to your breath. Do not change it. Just watch it come and go.", 15],
+            ["Feel your belly rise as you breathe in. And feel it sink as you breathe out.", 20],
+            ["If it feels good, let the out-breath become a little longer than the in-breath. Without any effort. If that feels uncomfortable, simply breathe the way your body wants to.", 25],
+            ["Breathe in. And slowly breathe out.", 14],
+            ["Once more. Breathe in. And slowly breathe out.", 20],
+            ["Thoughts come and go. That is fine. When you notice your mind has wandered, gently return to the breath.", 30],
+            ["With every out-breath, a little tension may leave. From the forehead. From the jaw. From the shoulders.", 30],
+            ["Stay with your breath for a moment longer.", 30],
+            ["The exercise is coming to an end. Let your breath flow entirely by itself again.", 8],
+            ["Move your fingers and toes. Open your eyes when you are ready. Only stand up once you feel awake and steady.", 3]
+        ] }
+    },
+    "koerper": {
+        "de": { "titel": "Körperreise", "teile": [
+            ["Willkommen zur Körperreise. Sie dauert etwa zehn Minuten. Leg dich bequem hin, oder setz dich so, dass du gut gestützt bist.", 5],
+            ["Schließ die Augen, wenn du magst. Lass den Atem so fließen, wie er von selbst kommt.", 12],
+            ["Wir wandern jetzt mit der Aufmerksamkeit langsam durch den Körper. Du musst nichts verändern. Nimm nur wahr, was da ist.", 8],
+            ["Beginne bei den Füßen. Spür die Zehen, die Fußsohlen, die Fersen. Vielleicht Wärme, vielleicht Kühle, vielleicht ein Kribbeln. Vielleicht auch gar nichts. Alles ist in Ordnung.", 25],
+            ["Wandere weiter zu den Unterschenkeln und den Knien. Lass sie schwer werden.", 25],
+            ["Spür die Oberschenkel und das Becken. Spür, wie die Unterlage dich trägt.", 25],
+            ["Geh mit der Aufmerksamkeit zum Bauch. Er hebt und senkt sich mit dem Atem. Du schaust nur zu.", 30],
+            ["Weiter zur Brust. Vielleicht spürst du dort deinen Herzschlag. Er macht seine Arbeit ganz von allein.", 30],
+            ["Spür den Rücken. Vom unteren Rücken langsam hinauf bis zwischen die Schulterblätter. Wo er aufliegt, darf er sich anlehnen.", 30],
+            ["Jetzt die Schultern. Lass sie ein Stück sinken, weg von den Ohren.", 20],
+            ["Wandere durch die Arme hinunter. Die Oberarme. Die Ellbogen. Die Unterarme. Bis in die Hände und in jeden einzelnen Finger.", 30],
+            ["Spür den Nacken und den Hals. Lass den Kopf schwer werden.", 20],
+            ["Und das Gesicht. Der Kiefer löst sich. Die Zunge liegt locker. Die Stirn wird weit und glatt.", 25],
+            ["Nimm jetzt den ganzen Körper auf einmal wahr. Von den Füßen bis zum Scheitel. Er atmet. Er ruht hier. Mehr ist gerade nicht zu tun.", 45],
+            ["Bleib noch ein wenig in dieser Ruhe.", 40],
+            ["Die Körperreise geht jetzt zu Ende. Atme einmal etwas tiefer ein, und wieder aus.", 8],
+            ["Beweg Finger und Zehen. Streck dich, wenn du magst. Öffne die Augen. Bleib noch einen Augenblick, und steh erst auf, wenn du dich wach und sicher fühlst.", 3]
+        ] },
+        "en": { "titel": "Body journey", "teile": [
+            ["Welcome to the body journey. It takes about ten minutes. Lie down comfortably, or sit so that you are well supported.", 5],
+            ["Close your eyes if you like. Let your breath flow the way it comes by itself.", 12],
+            ["We will now move our attention slowly through the body. You do not have to change anything. Simply notice what is there.", 8],
+            ["Begin with your feet. Feel the toes, the soles, the heels. Perhaps warmth, perhaps coolness, perhaps a tingling. Perhaps nothing at all. All of it is fine.", 25],
+            ["Move on to your lower legs and your knees. Let them grow heavy.", 25],
+            ["Feel your thighs and your pelvis. Feel how the surface beneath you is holding you.", 25],
+            ["Bring your attention to your belly. It rises and sinks with the breath. You are only watching.", 30],
+            ["On to the chest. Perhaps you can feel your heartbeat there. It does its work all by itself.", 30],
+            ["Feel your back. From the lower back slowly up to the space between the shoulder blades. Wherever it rests, it may lean.", 30],
+            ["Now the shoulders. Let them sink a little, away from your ears.", 20],
+            ["Travel down through your arms. The upper arms. The elbows. The forearms. Into your hands and every single finger.", 30],
+            ["Feel your neck and your throat. Let your head grow heavy.", 20],
+            ["And the face. The jaw loosens. The tongue rests. The forehead becomes wide and smooth.", 25],
+            ["Now notice the whole body at once. From the feet to the top of the head. It is breathing. It is resting here. There is nothing more to do right now.", 45],
+            ["Stay in this stillness a little longer.", 40],
+            ["The body journey is coming to an end. Take one slightly deeper breath in, and out again.", 8],
+            ["Move your fingers and toes. Stretch if you like. Open your eyes. Stay a moment longer, and only stand up once you feel awake and steady.", 3]
+        ] }
+    }
+}

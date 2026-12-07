@@ -1,0 +1,125 @@
+// Prüft den Messbericht: Inhalt aus einer künstlichen geführten Messung, Text-Fassung, beide Sprachen, keine wertenden Wörter.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { baueBericht, berichtAlsText, pulsVerlauf } from '../app/js/bericht.js';
+import { setzeSprache } from '../app/js/texte/index.js';
+import { SpeicherLager } from '../app/js/speicher/lager.js';
+import { Rekorder, liesNachrichten } from '../app/js/speicher/rekorder.js';
+import { UebungsSensor } from '../app/js/geraet/simulator.js';
+
+async function testAufzeichnung() {
+    const uhr = { t: 1_750_000_000_000 };
+    const lager = await new SpeicherLager().oeffne();
+    const sensor = new UebungsSensor({ taktMs: 0, jetzt: () => uhr.t, saat: 8 });
+    await sensor.verbinden();
+    const rekorder = new Rekorder({ lager, jetzt: () => uhr.t, stueckMs: 0 });
+    const test = { art: 'stehen', variante: 'frei', liegenSollMs: 300_000, umstaende: ['koffein'], liegenAb: uhr.t, stehenAb: null, ende: null, abgebrochen: false, abbruchGrund: '', blutdruck: [] };
+    await rekorder.beginne(sensor, { art: 'Liegen und Stehen', test });
+    for (let i = 0; i < 900; i++) {
+        uhr.t += 1000; sensor.schritt();
+        if (i === 299) { test.stehenAb = uhr.t; await rekorder.setzeMarke('aufgestanden'); }
+        if (i === 365) test.blutdruck.push({ t: uhr.t, sys: 121, dia: 79, wann: 'stehen' });
+    }
+    test.ende = uhr.t;
+    await rekorder.setzeTest(test);
+    await rekorder.benenne({ notiz: 'erste Zeile\nzweite Zeile' });
+    const kopf = await rekorder.beende();
+    return { kopf, nachrichten: await liesNachrichten(lager, kopf.id), jetzt: uhr.t };
+}
+
+test('Bericht: Abschnitte und Kernwerte einer geführten Messung, Text-Fassung vollständig', async () => {
+    setzeSprache('de');
+    const { kopf, nachrichten, jetzt } = await testAufzeichnung();
+    const bericht = baueBericht(kopf, nachrichten, { name: 'Erika Beispiel', jetzt });
+    assert.deepEqual(bericht.abschnitte.map((a) => a.titel), ['Aufzeichnung', 'Puls über die ganze Aufzeichnung', 'Messprotokoll: Liegen und Stehen', 'Schwankung von Schlag zu Schlag',
+        'Marken', 'Notiz', 'Pulsverlauf in Zahlen (je 1 min)', 'Gerät, Verfahren und Messgüte', 'Was dieser Bericht nicht enthält']);
+    const protokoll = bericht.abschnitte[2];
+    assert.equal(protokoll.tabelle.zeilen.length, 10);
+    assert.match(protokoll.tabelle.zeilen[4].join(' '), /^5 8[4-8] \+2[2-6]$/);
+    const text = berichtAlsText(bericht);
+    for (const erwartet of ['HERZFARO – MESSBERICHT', 'Kein Medizinprodukt', 'Name: Erika Beispiel', 'Puls im Liegen (letzte 2 Minuten): 6', 'Blutdruck: 121/79 mmHg nach 1 min 6 s Stehen',
+        'Umstände: heute Koffein', 'aufgestanden', 'zweite Zeile', 'Uhrzeit | Puls Mittel | niedrigster | höchster', 'Lipponen und Tarvainen', 'Keine Blutdruckmessung durch das Gerät']) {
+        assert.ok(text.includes(erwartet), `fehlt im Text: ${erwartet}`);
+    }
+    assert.ok(!/\b(POTS|Diagnose|auffällig|unauffällig|normal|erhöht|krankhaft|Tachykardie)\b/i.test(text), 'keine wertenden Wörter und keine Krankheitsnamen');
+    assert.ok(!text.includes('undefined') && !text.includes('NaN') && !/\b(bericht|protokoll|hrv|detail)\.[a-z]/.test(text), 'keine Lücken in den Texten');
+    assert.ok(text.split('\n').length > 40);
+});
+
+test('Bericht: auf Englisch vollständig und ebenfalls ohne Urteil; ohne Schlagabstände fehlt der Abschnitt zur Schwankung', async () => {
+    const { kopf, nachrichten, jetzt } = await testAufzeichnung();
+    setzeSprache('en');
+    try {
+        const text = berichtAlsText(baueBericht(kopf, nachrichten, { jetzt }));
+        assert.ok(text.includes('HERZFARO – MEASUREMENT REPORT') && text.includes('Not a medical device') && text.includes('Largest change in minutes 2 to 10'));
+        assert.ok(!/\b(POTS|diagnos\w*|abnormal|elevated|tachycardia)\b/i.test(text));
+        assert.ok(!/\b(bericht|protokoll|hrv|detail)\.[a-z]/.test(text));
+        const ohne = baueBericht({ ...kopf, test: null }, nachrichten.map((n) => ({ ...n, rr: [] })), { jetzt });
+        assert.ok(!ohne.abschnitte.some((a) => a.titel === 'Beat-to-beat variation'));
+        assert.ok(!ohne.abschnitte.some((a) => a.titel.startsWith('Record:')));
+    } finally { setzeSprache('de'); }
+});
+
+test('Bericht: mit Lagesensor steht die Haltung je Abschnitt mit mittlerem Puls drin – ohne ihn fehlt der Abschnitt', async () => {
+    setzeSprache('de');
+    const { kopf, nachrichten, jetzt } = await testAufzeichnung();
+    const lage = [];
+    for (let t = kopf.beginn; t < kopf.beginn + 900_000; t += 1400) lage.push(t < kopf.beginn + 300_000 ? { t, x: -30, y: 0, z: 1000, bewegung: 3 } : { t, x: -975, y: 0, z: -200, bewegung: 6 });
+    const bericht = baueBericht(kopf, nachrichten, { jetzt, lage });
+    const teil = bericht.abschnitte.find((a) => a.titel === 'Haltung laut Lagesensor');
+    assert.deepEqual(teil.tabelle.zeilen.map((z) => z[1]), ['liegend', 'aufrecht']);
+    assert.match(teil.tabelle.zeilen[0][4], /^6\d$/);
+    assert.match(teil.tabelle.zeilen[1][4], /^8\d$/);
+    assert.equal(teil.zeilen[2][1], '1');
+    assert.ok(berichtAlsText(bericht).includes('Ab | Haltung | Dauer | Neigung | Puls Mittel'));
+    assert.ok(!baueBericht(kopf, nachrichten, { jetzt }).abschnitte.some((a) => a.titel === 'Haltung laut Lagesensor'));
+});
+
+test('Bericht: mit EKG steht ein Anhang mit Streifen um die Marke und am höchsten und niedrigsten Puls drin – ohne EKG nicht', async () => {
+    setzeSprache('de');
+    const { kopf, nachrichten, jetzt } = await testAufzeichnung();
+    const ekg = Array.from({ length: 1600 }, (_, b) => ({ t: kopf.beginn + b * 73 * (1000 / 130), schrittMs: 1000 / 130, luecke: false, werte: new Int16Array(73) }));
+    const bericht = baueBericht(kopf, nachrichten, { jetzt, ekg });
+    const anhang = bericht.abschnitte.at(-1);
+    assert.equal(anhang.titel, 'Anhang: EKG-Streifen');
+    assert.ok(anhang.streifen.length >= 2 && anhang.streifen.length <= 4);
+    assert.ok(anhang.streifen.some((s) => /längster Schlagabstand laut Gerät \(\d,\d\d s\)/.test(s.titel)));
+    assert.ok(anhang.streifen.some((s) => s.titel.includes('Marke „aufgestanden“')));
+    assert.ok(anhang.streifen.some((s) => s.titel.includes('höchster Puls der Aufzeichnung')));
+    const text = berichtAlsText(bericht);
+    assert.ok(text.includes('Streifen 1: ') && text.includes('25 mm je Sekunde und 10 mm je Millivolt') && text.includes('130 Werte je Sekunde') && text.includes('Druckfassung'));
+    assert.ok(!baueBericht(kopf, nachrichten, { jetzt }).abschnitte.some((a) => a.streifen));
+    // Sparsamer Maßstab: 60 Sekunden je Streifen, der Text nennt den Maßstab und sagt, dass er verkleinert ist.
+    const sparsam = baueBericht(kopf, nachrichten, { jetzt, ekg, massstab: 'sparsam' }), anhangSparsam = sparsam.abschnitte.at(-1);
+    assert.ok(anhangSparsam.streifen.every((s) => s.bis - s.von === 60_000));
+    const textSparsam = berichtAlsText(sparsam);
+    assert.ok(textSparsam.includes('12,5 mm je Sekunde und 5 mm je Millivolt') && textSparsam.includes('0,08 s und 0,2 mV') && textSparsam.includes('sparsamen Maßstab'));
+    assert.ok(text.includes('0,04 s und 0,1 mV') && !text.includes('sparsamen Maßstab'));
+});
+
+test('Pulsverlauf in Zahlen: Mittel, kleinster und größter Wert je Raster; Raster ohne Werte fehlen', () => {
+    const n = [{ t: 1000, puls: 60 }, { t: 30_000, puls: 70 }, { t: 61_000, puls: 80 }, { t: 185_000, puls: 0 }, { t: 190_000, puls: 90 }];
+    assert.deepEqual(pulsVerlauf(n, 0, 60_000), [
+        { t: 0, mittel: 65, min: 60, max: 70, anzahl: 2 }, { t: 60_000, mittel: 80, min: 80, max: 80, anzahl: 1 }, { t: 180_000, mittel: 90, min: 90, max: 90, anzahl: 1 }]);
+});
+
+test('Bericht: eine lange Aufzeichnung bekommt die Stundenübersicht mit Tag und Nacht – eine kurze nicht', () => {
+    setzeSprache('de');
+    const beginn = new Date(2026, 5, 10, 20, 30).getTime(), sekunden = 3 * 3600;
+    const nachrichten = Array.from({ length: sekunden }, (_, i) => ({ t: beginn + i * 1000, puls: i < 5400 ? 75 : 58, rr: [] }));
+    const lage = Array.from({ length: 7000 }, (_, i) => ({ t: beginn + i * 1420, x: i < 3800 ? -980 : -110, y: 0, z: i < 3800 ? 100 : 960, bewegung: 5 }));
+    const kopf = { id: 'lang', beginn, ende: beginn + sekunden * 1000, status: 'fertig', art: 'Langzeit', marken: [], hat: { lage: true }, geraet: {} };
+    const bericht = baueBericht(kopf, nachrichten, { jetzt: beginn + sekunden * 1000, lage });
+    const stunden = bericht.abschnitte.find((a) => a.titel === 'Puls je Stunde');
+    assert.ok(stunden);
+    assert.equal(stunden.tabelle.zeilen.length, 4);                    // 20–21 (halb), 21–22, 22–23, 23–24 (halb)
+    assert.deepEqual(stunden.tabelle.zeilen[0].slice(1, 5), ['75', '75', '75', '30']);
+    assert.deepEqual(stunden.tabelle.zeilen[2].slice(1, 4), ['58', '58', '58']);
+    assert.equal(stunden.tabelle.kopf.length, 7);
+    assert.match(stunden.zeilen[0][1], /niedrigster 75, Mittel 75, höchster 75 je Minute – Messzeit 1 h 30 min/);
+    assert.match(stunden.zeilen[1][1], /niedrigster 58/);
+    const haltung = bericht.abschnitte.find((a) => a.titel === 'Haltung laut Lagesensor');
+    assert.deepEqual(haltung.zeilen.slice(-2), [['Mittlerer Puls im Liegen', '58 je Minute'], ['Mittlerer Puls aufrecht', '75 je Minute']]);
+    assert.ok(!baueBericht({ ...kopf, ende: beginn + 3600_000 }, nachrichten.slice(0, 3600), {}).abschnitte.some((a) => a.titel === 'Puls je Stunde'));
+});
+

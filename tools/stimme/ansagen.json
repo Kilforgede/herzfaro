@@ -1,0 +1,24 @@
+{
+    "de": {
+        "probe": "So klingt die Ansage. Wenn du mich gut hörst, kann es losgehen.",
+        "test-beginn": "Die Messung beginnt. Bleib jetzt ruhig liegen. Ich sage dir, wann du aufstehen sollst.",
+        "aufstehen": "Die Liegezeit ist um. Steh jetzt bitte in Ruhe auf, und tippe dann auf: Ich stehe.",
+        "aufstehen-nochmal": "Bitte jetzt aufstehen.",
+        "stehen": "Gut. Bleib jetzt zehn Minuten ruhig stehen. Wenn dir schwindelig wird, leg dich sofort hin.",
+        "blutdruck": "Wenn du ein Blutdruckgerät hast, miss jetzt bitte den Blutdruck.",
+        "halbzeit": "Fünf Minuten sind um. Es bleiben noch fünf.",
+        "fertig": "Die Messung ist zu Ende. Du kannst dich jetzt hinsetzen.",
+        "abgebrochen": "Die Messung ist abgebrochen. Leg dich hin und bleib liegen, bis es dir besser geht."
+    },
+    "en": {
+        "probe": "This is what the announcements sound like. If you can hear me well, we can begin.",
+        "test-beginn": "The measurement is starting. Lie still now. I will tell you when to stand up.",
+        "aufstehen": "The lying time is over. Please stand up calmly now, and then tap: I am standing.",
+        "aufstehen-nochmal": "Please stand up now.",
+        "stehen": "Good. Now stand still for ten minutes. If you feel dizzy, lie down straight away.",
+        "blutdruck": "If you have a blood pressure monitor, please measure your blood pressure now.",
+        "halbzeit": "Five minutes have passed. Five more to go.",
+        "fertig": "The measurement is finished. You can sit down now.",
+        "abgebrochen": "The measurement has been stopped. Lie down and stay there until you feel better."
+    }
+}

@@ -1,0 +1,128 @@
+// Sicherung der Ablage: alles in einen Code (kern/tausch.js) und aus einem Code zurück in die Ablage.
+// Eingelesen wird nur, was fehlt: Aufzeichnungen, die es auf diesem Gerät schon gibt (gleiche Kennung), bleiben unberührt.
+// Ein fremder Code ist fremde Eingabe: Jeder Kopf wird Feld für Feld geprüft und zurechtgestutzt, Unbekanntes fällt weg.
+import { packe, entpacke, alsText, ausText, istTextCode, SicherungsFehler, FORMAT_SICHERUNG } from '../kern/tausch.js';
+import { FORMAT } from './lager.js';
+import { saeubereTest } from '../kern/stehtest.js';
+import { saeubereRuhe } from '../kern/anspannung.js';
+import { saeubereMeditation } from '../kern/meditation.js';
+import { saeubereSchlagworte } from '../kern/schlagworte.js';
+
+const ARTEN = ['puls', 'lage', 'ekg'];
+const STUECK_FELDER = {
+    puls: { t: Float64Array, puls: Uint16Array, anzahl: Uint8Array, rr: Uint16Array },
+    lage: { t: Float64Array, werte: Int16Array },
+    ekg: { t: Float64Array, laenge: Uint16Array, schrittMs: Float32Array, luecke: Uint8Array, werte: Int16Array },
+};
+
+const text = (wert, laenge) => (typeof wert === 'string' ? wert.slice(0, laenge) : '');
+const zahl = (wert) => (typeof wert === 'number' && Number.isFinite(wert) ? wert : null);
+const zahlOderNull = (objekt, feld) => zahl(objekt?.[feld]);
+
+const saeubereDatei = (roh) => (roh && typeof roh === 'object' ? {
+    name: text(roh.name, 80), einheit: roh.einheit === 's' ? 's' : 'ms', einheitAus: roh.einheitAus === 'kopf' ? 'kopf' : 'median',
+    spalte: typeof roh.spalte === 'string' ? roh.spalte.slice(0, 80) : null, ausgelassen: Math.max(0, Math.round(zahl(roh.ausgelassen) ?? 0)),
+    beginnAus: ['name', 'aenderung', 'eingabe'].includes(roh.beginnAus) ? roh.beginnAus : 'eingabe',
+} : null);
+
+/** Prüft und säubert den Kopf einer Aufzeichnung aus einer Sicherung. Gibt null zurück, wenn er unbrauchbar ist. */
+export function saeubereKopf(roh) {
+    if (!roh || typeof roh !== 'object' || typeof roh.id !== 'string' || !/^[\w-]{6,64}$/.test(roh.id) || zahl(roh.beginn) === null) return null;
+    const z = roh.zusammenfassung && typeof roh.zusammenfassung === 'object' ? roh.zusammenfassung : null;
+    return {
+        id: roh.id, format: FORMAT,
+        beginn: roh.beginn, ende: zahl(roh.ende) ?? roh.beginn,
+        status: 'fertig', unterbrochen: roh.unterbrochen === true || roh.status === 'laeuft',
+        art: text(roh.art, 80), notiz: text(roh.notiz, 4000),
+        schlagworte: saeubereSchlagworte(roh.schlagworte),
+        marken: Array.isArray(roh.marken) ? roh.marken.filter((m) => m && zahl(m.t) !== null).slice(0, 5000).map((m) => ({
+            id: text(m.id, 40) || 'm' + m.t.toString(36), t: m.t, text: text(m.text, 200), gesetzt: zahl(m.gesetzt) ?? m.t,
+        })).sort((a, b) => a.t - b.t) : [],
+        geraet: { name: text(roh.geraet?.name, 80), hersteller: text(roh.geraet?.hersteller, 80), modell: text(roh.geraet?.modell, 80), firmware: text(roh.geraet?.firmware, 40) },
+        quelleArt: text(roh.quelleArt, 20), uebung: roh.uebung === true,
+        hat: { abstaende: roh.hat?.abstaende === true, lage: roh.hat?.lage === true, ekg: roh.hat?.ekg === true },
+        nachgeliefert: Array.isArray(roh.nachgeliefert) ? roh.nachgeliefert.filter((n) => n && zahl(n.von) !== null && zahl(n.bis) !== null && zahl(n.anzahl) !== null).slice(0, 2000).map((n) => ({ von: n.von, bis: n.bis, anzahl: n.anzahl })) : [],
+        test: saeubereTest(roh.test),
+        meditation: saeubereMeditation(roh.meditation),
+        langzeit: zahl(roh.langzeit?.zielMs) !== null && roh.langzeit.zielMs > 0 ? { zielMs: Math.min(roh.langzeit.zielMs, 30 * 86_400_000) } : null,
+        ...(roh.datei ? { datei: saeubereDatei(roh.datei) } : {}),   // nur bei Aufzeichnungen aus der Datei einer anderen App
+        ruhe: saeubereRuhe(roh.ruhe),          // abgeleitet; fehlt es oder passt es nicht, wird es aus den Rohdaten neu berechnet
+        zusammenfassung: z ? {
+            beginn: zahlOderNull(z, 'beginn'), ende: zahlOderNull(z, 'ende'), dauerS: zahlOderNull(z, 'dauerS') ?? 0, messzeitS: zahlOderNull(z, 'messzeitS') ?? 0,
+            pulsMin: zahlOderNull(z, 'pulsMin'), pulsMax: zahlOderNull(z, 'pulsMax'), pulsMittel: zahlOderNull(z, 'pulsMittel'),
+            schlaege: zahlOderNull(z, 'schlaege') ?? 0, stilleAnzahl: zahlOderNull(z, 'stilleAnzahl') ?? 0, stilleS: zahlOderNull(z, 'stilleS') ?? 0,
+            mitAbstaenden: z.mitAbstaenden === true,
+        } : null,
+    };
+}
+
+function saeubereStueck(art, roh) {
+    const felder = STUECK_FELDER[art];
+    if (!roh || typeof roh !== 'object') return null;
+    const stueck = {};
+    for (const [feld, Art] of Object.entries(felder)) {
+        if (!(roh[feld] instanceof Art)) return null;
+        stueck[feld] = roh[feld];
+    }
+    // Die Reihen eines Stücks müssen zueinander passen – sonst liefe das Auspacken ins Leere.
+    const n = stueck.t.length;
+    if (art === 'puls' && (stueck.puls.length !== n || stueck.anzahl.length !== n || stueck.anzahl.reduce((s, a) => s + a, 0) !== stueck.rr.length)) return null;
+    if (art === 'lage' && stueck.werte.length !== n * 4) return null;
+    if (art === 'ekg' && (stueck.laenge.length !== n || stueck.schrittMs.length !== n || stueck.luecke.length !== n || stueck.laenge.reduce((s, a) => s + a, 0) !== stueck.werte.length)) return null;
+    // Abstand der EKG-Werte: 1 bis 100 ms (10 bis 1000 Werte je Sekunde) – alles andere ist kein EKG und brächte das Zeichnen durcheinander.
+    if (art === 'ekg' && stueck.schrittMs.some((s) => !(s >= 1 && s <= 100))) return null;
+    if (stueck.t.some((t) => !Number.isFinite(t))) return null;
+    return stueck;
+}
+
+/**
+ * Alles (oder die genannten Aufzeichnungen) als Bytes einer Sicherung. Laufende Aufzeichnungen bleiben außen vor.
+ * @param {object} lager
+ * @param {{ids?:string[]|null, ohneEkg?:boolean, woerter?:object, jetzt?:number}} [o]
+ * @returns {Promise<{bytes:Uint8Array, anzahl:number}>}
+ */
+export async function sichere(lager, { ids = null, ohneEkg = false, woerter = {}, jetzt = Date.now() } = {}) {
+    const aufzeichnungen = [];
+    for (const kopf of await lager.listeAufzeichnungen()) {
+        if (kopf.status !== 'fertig' || (ids && !ids.includes(kopf.id))) continue;
+        const stuecke = {};
+        for (const art of ARTEN) stuecke[art] = art === 'ekg' && ohneEkg ? [] : await lager.liesStuecke(kopf.id, art);
+        aufzeichnungen.push({ kopf: ohneEkg ? { ...kopf, hat: { ...kopf.hat, ekg: false } } : kopf, stuecke });
+    }
+    const bytes = await packe({ app: 'herzspur', format: FORMAT_SICHERUNG, erstellt: jetzt, woerter, aufzeichnungen });
+    return { bytes, anzahl: aufzeichnungen.length };
+}
+
+/**
+ * Liest eine Sicherung ein (Bytes einer Datei oder Text-Code).
+ * @returns {Promise<{neu:number, vorhanden:number, unlesbar:number, woerter:object}>}
+ */
+export async function liesEin(lager, eingabe) {
+    let bytes = typeof eingabe === 'string' ? ausText(eingabe) : eingabe;
+    if (typeof eingabe !== 'string' && istTextCode(bytes)) bytes = ausText(new TextDecoder().decode(bytes));
+    const inhalt = await entpacke(bytes);
+    if (!inhalt || inhalt.app !== 'herzspur' || !Array.isArray(inhalt.aufzeichnungen)) throw new SicherungsFehler('kein-code');
+
+    let neu = 0, vorhanden = 0, unlesbar = 0;
+    for (const eintrag of inhalt.aufzeichnungen) {
+        const kopf = saeubereKopf(eintrag?.kopf);
+        if (!kopf) { unlesbar++; continue; }
+        if (await lager.liesAufzeichnung(kopf.id)) { vorhanden++; continue; }
+        const stuecke = {};
+        let heil = true;
+        for (const art of ARTEN) {
+            const roh = Array.isArray(eintrag.stuecke?.[art]) ? eintrag.stuecke[art] : [];
+            stuecke[art] = roh.map((s) => saeubereStueck(art, s));
+            if (stuecke[art].includes(null)) heil = false;
+        }
+        if (!heil) { unlesbar++; continue; }
+        // Erst die Stücke, dann der Kopf: bricht das Einlesen ab, bleibt keine Aufzeichnung ohne Daten sichtbar zurück.
+        for (const art of ARTEN) for (let nr = 0; nr < stuecke[art].length; nr++) await lager.schreibeStueck(kopf.id, art, nr, stuecke[art][nr]);
+        await lager.neueAufzeichnung(kopf);
+        neu++;
+    }
+    const liste = (w) => (Array.isArray(w) ? w.filter((x) => typeof x === 'string').slice(0, 12).map((x) => x.slice(0, 200)) : []);
+    return { neu, vorhanden, unlesbar, woerter: { marken: liste(inhalt.woerter?.marken), arten: liste(inhalt.woerter?.arten), schlagworte: liste(inhalt.woerter?.schlagworte) } };
+}
+
+export { alsText, SicherungsFehler };

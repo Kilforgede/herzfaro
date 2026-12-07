@@ -1,0 +1,168 @@
+// Brücke zur Android-App (Ordner android/): Dort zeigt eine WebView diese Seite, und die kennt kein Web Bluetooth.
+// Die App reicht natives Bluetooth über „HerzfaroAndroid“ herein; hier wird daraus navigator.bluetooth nachgebildet – genau so weit,
+// wie geraet/bluetooth.js es braucht (requestDevice, gatt.connect/disconnect, getPrimaryService, getCharacteristic, readValue,
+// startNotifications, writeValueWithResponse, die Ereignisse characteristicvaluechanged und gattserverdisconnected).
+// Dazu, was eine WebView sonst nicht kann: drucken, Datei speichern, Bildschirm anlassen.
+// Im Browser tut diese Datei nichts. Sie muss vor allem anderen geladen werden (erste Zeile in main.js).
+
+const nativ = globalThis.HerzfaroAndroid;
+export const inAndroidApp = !!nativ;
+
+// Namen der genormten Dienste und Merkmale (Bluetooth SIG, „Assigned Numbers“), soweit die App sie benutzt.
+const KURZ = {
+    heart_rate: 0x180d, heart_rate_measurement: 0x2a37, battery_service: 0x180f, battery_level: 0x2a19,
+    device_information: 0x180a, manufacturer_name_string: 0x2a29, model_number_string: 0x2a24, firmware_revision_string: 0x2a26,
+};
+
+/** Dienst- oder Merkmalsangabe (Name, Kurznummer oder volle UUID) als volle UUID in Kleinbuchstaben. */
+export function volleUuid(angabe) {
+    const kurz = typeof angabe === 'number' ? angabe : KURZ[angabe];
+    if (kurz !== undefined) return `0000${kurz.toString(16).padStart(4, '0')}-0000-1000-8000-00805f9b34fb`;
+    const text = String(angabe).toLowerCase();
+    return /^[0-9a-f]{4}$/.test(text) ? `0000${text}-0000-1000-8000-00805f9b34fb` : text;
+}
+
+export function zuBase64(bytes) {
+    let roh = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) roh += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(roh);
+}
+
+export function ausBase64(text) {
+    const roh = atob(text ?? '');
+    const bytes = new Uint8Array(roh.length);
+    for (let i = 0; i < roh.length; i++) bytes[i] = roh.charCodeAt(i);
+    return bytes;
+}
+
+const fehler = (name) => (typeof DOMException === 'function' ? new DOMException(name, name) : Object.assign(new Error(name), { name }));
+
+/**
+ * Baut navigator.bluetooth über eine Brücke nach. In Tests wird eine Attrappe der Brücke übergeben.
+ * @param {{aufruf:(json:string)=>void, verfuegbar?:()=>boolean}} bruecke
+ * @returns {{bluetooth:object, empfang:{antwort:Function, ereignis:Function}}}
+ */
+export function baueBluetooth(bruecke) {
+    let naechste = 1;
+    const offen = new Map();
+    let geraet = null;                         // das eine verbundene Gerät
+    let merkmale = new Map();                  // "dienst|merkmal" → Merkmal der laufenden Verbindung
+
+    const rufe = (art, daten = {}) => new Promise((ok, nein) => {
+        const id = naechste++;
+        offen.set(id, { ok, nein });
+        bruecke.aufruf(JSON.stringify({ id, art, ...daten }));
+    });
+
+    class Merkmal extends EventTarget {
+        value = null;
+        constructor(dienst, uuid) { super(); this.service = dienst; this.uuid = uuid; }
+        async readValue() {
+            const b64 = await rufe('lies', { dienst: this.service.uuid, merkmal: this.uuid });
+            this.value = new DataView(ausBase64(b64).buffer);
+            return this.value;
+        }
+        async startNotifications() { await rufe('melde', { dienst: this.service.uuid, merkmal: this.uuid, an: true }); return this; }
+        async stopNotifications() { await rufe('melde', { dienst: this.service.uuid, merkmal: this.uuid, an: false }); return this; }
+        async writeValueWithResponse(wert) {
+            const bytes = wert instanceof ArrayBuffer ? new Uint8Array(wert) : new Uint8Array(wert.buffer, wert.byteOffset, wert.byteLength);
+            await rufe('schreibe', { dienst: this.service.uuid, merkmal: this.uuid, wert: zuBase64(bytes) });
+        }
+        writeValue(wert) { return this.writeValueWithResponse(wert); }
+    }
+
+    class Dienst {
+        constructor(device, uuid) { this.device = device; this.uuid = uuid; this.isPrimary = true; }
+        async getCharacteristic(angabe) {
+            const uuid = volleUuid(angabe), schluessel = this.uuid + '|' + uuid;
+            await rufe('hat', { dienst: this.uuid, merkmal: uuid });
+            if (!merkmale.has(schluessel)) merkmale.set(schluessel, new Merkmal(this, uuid));
+            return merkmale.get(schluessel);
+        }
+    }
+
+    class Server {
+        connected = false;
+        constructor(device) { this.device = device; }
+        async connect() {
+            merkmale = new Map();               // nach jedem (Wieder-)Verbinden neue Merkmale, wie im Browser
+            await rufe('verbinde', { geraet: this.device.id });
+            this.connected = true;
+            return this;
+        }
+        disconnect() { rufe('trenne').catch(() => {}); }
+        async getPrimaryService(angabe) {
+            const uuid = volleUuid(angabe);
+            await rufe('hat', { dienst: uuid, merkmal: null });
+            return new Dienst(this.device, uuid);
+        }
+    }
+
+    class Geraet extends EventTarget {
+        constructor(id, name) { super(); this.id = id; this.name = name; this.gatt = new Server(this); }
+    }
+
+    const bluetooth = {
+        async getAvailability() { return bruecke.verfuegbar ? bruecke.verfuegbar() : true; },
+        async requestDevice(optionen = {}) {
+            const dienste = (optionen.filters ?? []).flatMap((f) => f.services ?? []).map(volleUuid);
+            const gewaehlt = await rufe('waehle', { alle: !!optionen.acceptAllDevices, dienste });
+            geraet = new Geraet(gewaehlt.id, gewaehlt.name);
+            return geraet;
+        },
+    };
+
+    const empfang = {
+        antwort(id, name, ergebnis) {
+            const warte = offen.get(id);
+            if (!warte) return;
+            offen.delete(id);
+            if (name) warte.nein(fehler(name)); else warte.ok(ergebnis);
+        },
+        ereignis(e) {
+            if (e?.art === 'wert') {
+                const m = merkmale.get(e.dienst + '|' + e.merkmal);
+                if (!m) return;
+                m.value = new DataView(ausBase64(e.wert).buffer);
+                // ankunft = Uhrzeit am Handy, als die Nachricht ankam (nativ gemessen, auch wenn die Seite gerade eingefroren war)
+                m.dispatchEvent(Object.assign(new Event('characteristicvaluechanged'), { ankunft: e.t }));
+            } else if (e?.art === 'getrennt' && geraet && (!e.id || e.id === geraet.id)) {
+                geraet.gatt.connected = false;
+                merkmale = new Map();
+                geraet.dispatchEvent(new Event('gattserverdisconnected'));
+            }
+        },
+    };
+    return { bluetooth, empfang };
+}
+
+/** Nur in der App: ist sie von der Akku-Optimierung ausgenommen (null = unbekannt/Browser), und die Systemliste dazu öffnen. */
+export const akkuFrei = () => (nativ?.akkuFrei ? nativ.akkuFrei() : null);
+export const oeffneAkku = () => nativ?.oeffneAkku?.();
+
+/** Speichert eine Datei über die App (die WebView kann keine Downloads). @returns {boolean} true, wenn die App es übernommen hat */
+export function speichereNativ(bytes, name, art = 'application/octet-stream') {
+    if (!nativ?.speichere) return false;
+    nativ.speichere(name, art, zuBase64(bytes));
+    return true;
+}
+
+if (nativ) {
+    if (nativ.verfuegbar?.() && !globalThis.navigator.bluetooth) {
+        const { bluetooth, empfang } = baueBluetooth(nativ);
+        Object.defineProperty(globalThis.navigator, 'bluetooth', { value: bluetooth, configurable: true });
+        globalThis.__herzfaroNativ = empfang;
+    }
+    globalThis.print = () => nativ.drucke?.(document.title);
+    if (!('wakeLock' in globalThis.navigator)) {
+        Object.defineProperty(globalThis.navigator, 'wakeLock', { configurable: true, value: {
+            async request() {
+                nativ.wach(true);
+                const sperre = new EventTarget();
+                sperre.released = false;
+                sperre.release = async () => { if (sperre.released) return; sperre.released = true; nativ.wach(false); sperre.dispatchEvent(new Event('release')); };
+                return sperre;
+            },
+        } });
+    }
+}

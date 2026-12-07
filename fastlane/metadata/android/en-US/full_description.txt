@@ -1,0 +1,12 @@
+<p>Herzfaro connects via Bluetooth to heart rate sensors – chest straps such as the Polar H10 and any device with the standard Bluetooth Heart Rate Service – and records heart rate and beat-to-beat intervals, with the H10 also ECG and posture.</p>
+<ul>
+<li>Recordings with a free type, tags and markers (symptoms, medication, change of position …)</li>
+<li>Guided measurements such as “lying and standing” as a measurement protocol</li>
+<li>Long-term recording; keeps measuring with the screen off, shown by a persistent notification</li>
+<li>Factual report to print or save as PDF, with methods and signal quality</li>
+<li>Import beat-to-beat intervals from files of other apps</li>
+<li>German and English, light and dark theme</li>
+</ul>
+<p><b>Measures and documents, never interprets:</b> no thresholds, no disease names, no alarms. Herzfaro is not a medical device.</p>
+<p><b>Data stays on the device:</b> the app has no internet permission. No account, no ads, no analytics. Back up and move via a file.</p>
+<p>Every calculation method is documented with its source in the project. The same app runs in the browser: https://herzfaro.kilforge.de/</p>

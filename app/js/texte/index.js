@@ -1,0 +1,81 @@
+// Texte in der gewählten Sprache. Weitere Sprachen: Datei daneben legen und hier eintragen.
+import de from './de.js';
+import en from './en.js';
+
+export const SPRACHEN = Object.freeze({ de: { name: 'Deutsch', texte: de }, en: { name: 'English', texte: en } });
+
+let aktuell = 'de';
+
+/** Wählt die Sprache; unbekannte Kürzel fallen auf Deutsch zurück. */
+export function setzeSprache(kuerzel) {
+    aktuell = SPRACHEN[kuerzel] ? kuerzel : 'de';
+    if (typeof document !== 'undefined') document.documentElement.lang = aktuell;
+    return aktuell;
+}
+
+export const sprache = () => aktuell;
+
+/** Sprache des Geräts, sofern es sie hier gibt. */
+export function geraeteSprache(wunsch = typeof navigator !== 'undefined' ? navigator.languages ?? [navigator.language] : []) {
+    for (const eintrag of wunsch) {
+        const kuerzel = String(eintrag).slice(0, 2).toLowerCase();
+        if (SPRACHEN[kuerzel]) return kuerzel;
+    }
+    return 'en';        // wer weder Deutsch noch eine andere vorhandene Sprache eingestellt hat, bekommt Englisch
+}
+
+/** Name der App – steht nur hier; in den Texten heißt er {app}. Gespeicherte Schlüssel (Ablage, Einstellungen, Kennung der
+ *  Sicherung) heißen weiter „herzspur“ und dürfen sich nicht mit dem Namen ändern, sonst wären vorhandene Daten nicht mehr lesbar. */
+export const APP_NAME = 'Herzfaro';
+
+/** Text zu einem Schlüssel, Platzhalter {name} ersetzt ({app} immer). Fehlt er, erscheint der Schlüssel selbst – so fällt die Lücke auf. */
+export function t(schluessel, werte) {
+    const vorlage = SPRACHEN[aktuell].texte[schluessel] ?? SPRACHEN.de.texte[schluessel] ?? schluessel;
+    const alle = { app: APP_NAME, ...werte };
+    return vorlage.replace(/\{(\w+)\}/g, (_, name) => (name in alle ? String(alle[name]) : '{' + name + '}'));
+}
+
+/** Zahl in der Schreibweise der Sprache (Komma oder Punkt). */
+export function zahl(wert, stellen = 0) {
+    return new Intl.NumberFormat(aktuell, { minimumFractionDigits: stellen, maximumFractionDigits: stellen, useGrouping: false }).format(wert);
+}
+
+/** Dauer in Sekunden als kurzer Text. */
+export function dauer(sekunden) {
+    const s = Math.max(0, Math.round(sekunden));
+    return s < 60 ? t('dauer.sekunden', { n: s }) : t('dauer.minuten', { m: Math.floor(s / 60), s: s % 60 });
+}
+
+/** Laufzeit wie auf einer Stoppuhr: 12:34 oder 1:02:03. */
+export function uhrDauer(ms) {
+    const s = Math.max(0, Math.floor(ms / 1000)), zwei = (n) => String(n).padStart(2, '0');
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+    return h ? `${h}:${zwei(m)}:${zwei(s % 60)}` : `${m}:${zwei(s % 60)}`;
+}
+
+/** Dauer in Worten für Zusammenfassungen: „45 s“, „12 min“, „7 h 05 min“. */
+export function dauerLang(sekunden) {
+    const s = Math.max(0, Math.round(sekunden));
+    if (s < 60) return t('dauer.sekunden', { n: s });
+    const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
+    return h ? `${h} h ${String(m).padStart(2, '0')} min` : `${m} min`;
+}
+
+/** Datum und Uhrzeit in der Schreibweise der Sprache. */
+export function zeitpunkt(ms) {
+    return new Intl.DateTimeFormat(aktuell, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(ms);
+}
+
+export function uhrzeit(ms, mitSekunden = false) {
+    return new Intl.DateTimeFormat(aktuell, { hour: '2-digit', minute: '2-digit', ...(mitSekunden ? { second: '2-digit' } : {}) }).format(ms);
+}
+
+/** Kurzes Datum für Tabellen: „5.12.2026“ (ohneJahr: „5.12.“). */
+export function datumKurz(ms, ohneJahr = false) {
+    return new Intl.DateTimeFormat(aktuell, { day: 'numeric', month: 'numeric', ...(ohneJahr ? {} : { year: 'numeric' }) }).format(ms);
+}
+
+/** Datum als Tages-Überschrift: „Samstag, 5. Dezember 2026“. */
+export function datum(ms) {
+    return new Intl.DateTimeFormat(aktuell, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(ms);
+}

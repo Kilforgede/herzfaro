@@ -1,0 +1,245 @@
+// Ansicht „Bericht“: der Messbericht zu einer Aufzeichnung – zum Drucken (oder als PDF speichern) und als Text zum Kopieren.
+// Bildschirm, Druck und Text kommen aus derselben Liste von Abschnitten (bericht.js).
+import { el, fuelle, setzeText } from './dom.js';
+import { t, zahl, uhrzeit, datumKurz } from '../texte/index.js';
+import { Spur } from './spur.js';
+import { app } from '../app.js';
+import { liesNachrichten, liesLage, liesEkg } from '../speicher/rekorder.js';
+import { ekgStreifen } from './ekg-streifen.js';
+import { MASSSTAEBE, ganzSeiten } from '../kern/ekg.js';
+import { zeichneGanzSeite, ganzMass } from './ekg-ganz.js';
+import { baueBericht, berichtAlsText } from '../bericht.js';
+import { baueZeitraumBericht, imZeitraum, zeitraumBeginn, eigenerZeitraum, tagText } from '../bericht-zeitraum.js';
+import { verdichte, zeitRaster } from '../kern/skala.js';
+import { STILLE_MS } from '../kern/schlagreihe.js';
+import { woerterDerAufzeichnungen, passtZuWort } from '../kern/schlagworte.js';
+import { tagesUebersicht, tagesSaeulen } from '../kern/tage.js';
+import { pulsJeTagBild } from './tage-bild.js';
+
+// Papier für Druck und PDF: Hochformat oder Querformat. Die Seitenregel gilt nur, solange ein Bericht offen ist.
+// Ohne eigene Wahl: Querformat, wenn der Bericht EKG-Streifen hat (10 statt 6 Sekunden je Zeile), sonst Hochformat.
+const istQuer = (mitEkg) => (app.einstellungen.berichtPapier ? app.einstellungen.berichtPapier === 'quer' : mitEkg);
+function setzePapier(quer) {
+    let regel = document.getElementById('druck-seite');
+    if (quer === null) { regel?.remove(); return; }
+    if (!regel) { regel = el('style', { id: 'druck-seite' }); document.head.append(regel); }
+    regel.textContent = `@media print { @page { size: ${quer ? 'landscape' : 'portrait'}; margin: ${quer ? '9mm' : '12mm'}; } }`;
+}
+function papierWahl(quer, beiWahl) {
+    return el('div', { class: 'feld', style: 'margin-top:14px' }, el('span', { text: t('bericht.papier') }),
+        el('div', { class: 'wahl', role: 'group', 'aria-label': t('bericht.papier') }, [[false, t('bericht.papier.hoch')], [true, t('bericht.papier.quer')]].map(([wert, text]) =>
+            el('button', { type: 'button', text, 'aria-pressed': String(wert === quer), beiClick: () => { app.aendereEinstellung({ berichtPapier: wert ? 'quer' : 'hoch' }); beiWahl(); } }))));
+}
+
+// Ein Abschnitt des Berichts als Knoten: Zeilen, Tabelle, EKG-Streifen, Absätze.
+function abschnittKnoten(a, ekg = [], quer = false, mass = MASSSTAEBE.ueblich) {
+    return el('section', a.streifen || a.tabelle?.zeilen.length > 12 ? { class: 'bricht' } : {},
+        el('h2', { class: 'unter', text: a.titel }),
+        a.zeilen?.length && el('dl', {}, a.zeilen.map(([was, wert]) => [el('dt', { text: was }), el('dd', { text: wert })])),
+        a.tabelle && (a.nurText
+            ? el('p', { class: 'leise klein', text: t('bericht.verlauf.imText') })
+            : [el('div', { class: 'tabelle-rahmen' }, el('table', {}, el('thead', {}, el('tr', {}, a.tabelle.kopf.map((k) => el('th', { text: k })))),
+                el('tbody', {}, a.tabelle.zeilen.slice(0, a.tabelle.kurzBis ?? Infinity).map((z) => el('tr', {}, z.map((w) => el('td', { ...(String(w).length > 24 ? { class: 'lang' } : {}), text: w }))))))),
+                a.tabelle.zeilen.length > (a.tabelle.kurzBis ?? Infinity) && el('p', { class: 'leise klein', text: t('bericht.mehrImText', { n: zahl(a.tabelle.zeilen.length - a.tabelle.kurzBis) }) })]),
+        a.streifen?.map((st) => el('figure', { class: 'ekg-bild' }, el('figcaption', { class: 'klein', text: st.titel }),
+            el('div', { class: 'ekg-zeilen' }, ekgStreifen(ekg, st.von, st.bis, { name: st.titel, zeitText: (ms) => uhrzeit(ms, true), zeileMs: quer ? mass.zeileQuerMs : mass.zeileMs, mmJeS: mass.mmJeS, mmJeMv: mass.mmJeMv })))),
+        a.text?.map((absatz) => el('p', { class: 'lauf klein', text: absatz })));
+}
+
+// Ansicht „Bericht über einen Zeitraum“: mehrere Aufzeichnungen auf einem Blatt (bericht-zeitraum.js).
+let zeitraumWahl = '7';
+let eigenVon = '', eigenBis = '';        // eigener Zeitraum als „JJJJ-MM-TT“ – leer: die letzten 7 Tage vorbelegen
+let zeitraumWort = '';         // nur Aufzeichnungen mit dieser Bezeichnung oder diesem Schlagwort ('' = alle)
+export function ansichtZeitraum() {
+    const blatt = el('article', { class: 'bericht' }, el('p', { class: 'leise', text: t('zeitraum.laedt') }));
+    const stand = el('p', { class: 'lauf klein', role: 'status', hidden: true });
+    const zumSelbstKopieren = el('textarea', { class: 'code', readonly: true, rows: 8, hidden: true });
+    const nameFeld = el('input', { type: 'text', maxlength: 80, autocomplete: 'off', value: app.einstellungen.berichtName ?? '' });
+    const wahl = el('div', { class: 'wahl', role: 'group', 'aria-label': t('zeitraum.wahl') });
+    const wortWahl = el('div');
+    const datumsfeld = (wert, beiWahl) => {
+        const feld = el('input', { type: 'date', value: wert, max: tagText(Date.now()) });
+        feld.addEventListener('change', () => { if (feld.value) { beiWahl(feld.value); zeichne(); } });
+        return feld;
+    };
+    const eigen = el('div', { class: 'zwei-felder', hidden: true });
+    const papier = el('div');
+    const geladen = new Map();          // Rohdaten je Aufzeichnung – nur für die, die Marken oder eine geführte Messung haben
+    let gilt = true, bericht = null, koepfe = null, lauf = 0;
+
+    const zeichne = async () => {
+        setzePapier(istQuer(false)); fuelle(papier, papierWahl(istQuer(false), zeichne));
+        fuelle(wahl, [['7', t('zeitraum.wahl.7')], ['30', t('zeitraum.wahl.30')], ['alles', t('zeitraum.wahl.alles')], ['eigen', t('zeitraum.wahl.eigen')]].map(([wert, text]) =>
+            el('button', { type: 'button', text, 'aria-pressed': String(zeitraumWahl === wert), beiClick: () => { zeitraumWahl = wert; zeichne(); } })));
+        const meiner = ++lauf, jetzt = Date.now();
+        koepfe ??= await app.lager.listeAufzeichnungen();
+        if (!eigenVon) { eigenVon = tagText(zeitraumBeginn(7, jetzt)); eigenBis = tagText(jetzt); }
+        eigen.hidden = zeitraumWahl !== 'eigen';
+        if (!eigen.hidden && !eigen.childElementCount) fuelle(eigen,
+            el('label', { class: 'feld' }, el('span', { text: t('zeitraum.von') }), datumsfeld(eigenVon, (w) => { eigenVon = w; })),
+            el('label', { class: 'feld' }, el('span', { text: t('zeitraum.bis') }), datumsfeld(eigenBis, (w) => { eigenBis = w; })));
+        const selbst = zeitraumWahl === 'eigen' ? eigenerZeitraum(eigenVon, eigenBis) : null;
+        const von = selbst ? selbst.von
+            : zeitraumWahl === 'alles' ? Math.min(jetzt, ...koepfe.filter((k) => k.status === 'fertig').map((k) => k.beginn)) : zeitraumBeginn(Number(zeitraumWahl === 'eigen' ? 7 : zeitraumWahl), jetzt);
+        const bis = selbst ? selbst.bis : jetzt;
+        // Auswahl nach Wort: angeboten wird, was in den fertigen Aufzeichnungen vorkommt; ein verschwundenes Wort fällt weg.
+        const woerter = woerterDerAufzeichnungen(koepfe.filter((k) => k.status === 'fertig'));
+        if (zeitraumWort && !woerter.some((w) => passtZuWort({ art: w.wort }, zeitraumWort))) zeitraumWort = '';
+        fuelle(wortWahl, woerter.length >= 2 && [
+            el('p', { class: 'feld-titel', style: 'margin:14px 0 8px', text: t('zeitraum.nurWort') }),
+            el('div', { class: 'chips leiste', style: 'margin:0 calc(-1 * var(--rand))', role: 'group', 'aria-label': t('zeitraum.nurWort') },
+                [{ wort: '', text: t('verlauf.filter.alle') }, ...woerter.map((w) => ({ wort: w.wort, text: w.wort }))].map(({ wort, text }) =>
+                    el('button', { class: 'chip', type: 'button', text, 'aria-pressed': String(wort ? passtZuWort({ art: wort }, zeitraumWort) : !zeitraumWort),
+                        beiClick: () => { zeitraumWort = wort; zeichne(); } }))),
+        ]);
+        const gewaehlt = imZeitraum(zeitraumWort ? koepfe.filter((k) => passtZuWort(k, zeitraumWort)) : koepfe, von, bis);
+        for (const k of gewaehlt) {
+            if (!gilt || meiner !== lauf) return;
+            if ((k.marken?.length || k.test?.art === 'stehen') && !geladen.has(k.id)) geladen.set(k.id, await liesNachrichten(app.lager, k.id));
+        }
+        if (!gilt || meiner !== lauf) return;
+        bericht = baueZeitraumBericht(gewaehlt, { von, bis: Math.min(bis, jetzt), name: nameFeld.value.trim(), wort: zeitraumWort, jetzt, nachrichten: geladen });
+        // Bild „Puls je Tag“ nach dem Abschnitt zum Zeitraum – nur am Bildschirm und im Druck; die Text-Fassung hat die Tabelle „Je Tag“.
+        const bild = pulsJeTagBild(tagesSaeulen(tagesUebersicht(gewaehlt), von, Math.min(bis, jetzt)));
+        fuelle(blatt, el('h1', { class: 'titel', text: bericht.titel }), el('p', { class: 'lauf klein', style: 'margin-top:6px', text: bericht.hinweis }),
+            bericht.abschnitte.map((a, nr) => [
+                nr === 1 && bild && el('section', { class: 'bild-tage' }, el('h2', { class: 'unter', text: t('zeitraum.bild.titel') }), bild,
+                    el('p', { class: 'leise klein', style: 'margin-top:6px', text: t('zeitraum.bild.text') })),
+                abschnittKnoten(a),
+            ]));
+    };
+    nameFeld.addEventListener('change', () => { app.aendereEinstellung({ berichtName: nameFeld.value.trim().slice(0, 80) }); zeichne(); });
+    const kopiere = async () => {
+        if (!bericht) return;
+        const text = berichtAlsText(bericht);
+        zumSelbstKopieren.hidden = true;
+        try { await navigator.clipboard.writeText(text); stand.hidden = false; setzeText(stand, t('bericht.kopiert')); }
+        catch { zumSelbstKopieren.value = text; zumSelbstKopieren.hidden = false; stand.hidden = false; setzeText(stand, t('sichern.selbstKopieren')); }
+    };
+    zeichne();
+    return {
+        knoten: [el('section', { class: 'block nicht-drucken' },
+            el('button', { class: 'textknopf', type: 'button', text: t('zeitraum.zurueck'), beiClick: () => app.zeige('verlauf') }),
+            el('div', { style: 'margin-top:6px' }, wahl),
+            eigen,
+            wortWahl,
+            el('label', { class: 'feld', style: 'margin-top:14px' }, el('span', { text: t('bericht.nameFeld') }), nameFeld),
+            papier,
+            el('div', { class: 'knopfreihe', style: 'margin-top:14px' },
+                el('button', { class: 'knopf', type: 'button', text: t('bericht.drucken'), beiClick: () => window.print() }),
+                el('button', { class: 'knopf still', type: 'button', text: t('bericht.kopieren'), beiClick: kopiere })),
+            stand, zumSelbstKopieren),
+        el('div', { class: 'block' }, blatt)],
+        entferne: () => { gilt = false; setzePapier(null); },
+    };
+}
+
+export function ansichtBericht(id) {
+    const rumpf = el('div', {}, el('p', { class: 'block leise', text: t('detail.laedt') }));
+    let gilt = true, spur = null, aufraeumen = () => {};
+
+    (async () => {
+        const kopf = await app.lager.liesAufzeichnung(id);
+        if (!gilt) return;
+        if (!kopf) { fuelle(rumpf, el('p', { class: 'block', text: t('detail.fehlt') })); return; }
+        const nachrichten = await liesNachrichten(app.lager, id), lage = kopf.hat?.lage ? await liesLage(app.lager, id) : [];
+        const ekg = kopf.hat?.ekg ? await liesEkg(app.lager, id) : [];
+        if (!gilt) return;
+
+        const blatt = el('article', { class: 'bericht' });
+        const stand = el('p', { class: 'lauf klein', role: 'status', hidden: true });
+        const zumSelbstKopieren = el('textarea', { class: 'code', readonly: true, rows: 8, hidden: true });
+        const nameFeld = el('input', { type: 'text', maxlength: 80, autocomplete: 'off', value: app.einstellungen.berichtName ?? '' });
+        const papier = el('div');
+        let bericht = null;
+
+        // Auf Wunsch: das ganze EKG verkleinert, ein Blatt je Stunde (ui/ekg-ganz.js). Wird nur neu gezeichnet, wenn sich Wahl oder Papier ändern.
+        const ganz = el('section', { class: 'ekg-ganz', hidden: true });
+        const ekgBis = ekg.length ? ekg.at(-1).t + ekg.at(-1).werte.length * ekg.at(-1).schrittMs : 0;
+        const seiten = ekg.length ? ganzSeiten(ekg[0].t, ekgBis) : [];
+        let ganzArt = '', ganzLauf = 0, ganzAdressen = [];
+        const raeumeGanz = () => { ganzLauf++; for (const a of ganzAdressen) URL.revokeObjectURL(a); ganzAdressen = []; };
+        const zeichneGanz = async (quer) => {
+            const art = app.einstellungen.berichtGanz && seiten.length ? (quer ? 'quer' : 'hoch') : '';
+            if (art === ganzArt) return;
+            ganzArt = art; raeumeGanz();
+            ganz.hidden = !art;
+            if (!art) { fuelle(ganz); return; }
+            const meiner = ganzLauf, mass = ganzMass(quer), fortschritt = el('p', { class: 'leise klein nicht-drucken', role: 'status' }), blaetter = el('div');
+            fuelle(ganz, el('h2', { class: 'unter nicht-drucken', text: t('bericht.ganz.titel') }), fortschritt, blaetter, el('p', { class: 'lauf klein', text: t('bericht.ganz.hinweis') }));
+            const schrift = getComputedStyle(document.body).fontFamily;
+            for (let nr = 0; nr < seiten.length; nr++) {
+                setzeText(fortschritt, t('bericht.ganz.laedt', { nr: zahl(nr + 1), n: zahl(seiten.length) }));
+                await new Promise((weiter) => setTimeout(weiter, 0));            // die Seite bleibt bedienbar
+                if (!gilt || meiner !== ganzLauf) return;
+                const s = seiten[nr], blob = await zeichneGanzSeite(ekg, s, { quer, zeitText: (ms) => uhrzeit(ms), marken: kopf.marken, schrift });
+                if (!gilt || meiner !== ganzLauf) return;
+                if (!blob) continue;
+                const adresse = URL.createObjectURL(blob); ganzAdressen.push(adresse);
+                const von = uhrzeit(s.von), bis = uhrzeit(Math.min(s.bis, ekgBis));
+                blaetter.append(el('figure', { class: 'ekg-ganz-blatt' },
+                    el('figcaption', { class: 'klein', text: t('bericht.ganz.blatt', { datum: datumKurz(s.von), von, bis, nr: zahl(nr + 1), n: zahl(seiten.length), mmS: zahl(mass.mmJeS, 1), mmMv: zahl(mass.mmJeMv, 1) }) }),
+                    el('img', { src: adresse, alt: t('bericht.ganz.bildName', { von, bis }), style: `--breite-mm:${mass.breite}mm` })));
+            }
+            fortschritt.hidden = true;
+        };
+
+        const zeichne = () => {
+            spur?.entferne();
+            const quer = istQuer(ekg.length > 0);
+            const massstab = app.einstellungen.berichtMass === 'sparsam' ? 'sparsam' : 'ueblich', mass = MASSSTAEBE[massstab];
+            setzePapier(quer);
+            fuelle(papier, papierWahl(quer, zeichne), ekg.length > 0 && el('div', { class: 'feld', style: 'margin-top:14px' }, el('span', { text: t('bericht.massstab') }),
+                el('div', { class: 'wahl', role: 'group', 'aria-label': t('bericht.massstab') }, ['ueblich', 'sparsam'].map((wert) =>
+                    el('button', { type: 'button', text: t('bericht.massstab.' + wert), 'aria-pressed': String(wert === massstab), beiClick: () => { app.aendereEinstellung({ berichtMass: wert }); zeichne(); } }))),
+                el('p', { class: 'leise klein', text: t('bericht.massstab.text') })),
+                seiten.length > 0 && el('div', { class: 'feld', style: 'margin-top:14px' }, el('span', { text: t('bericht.ganz') }),
+                    el('div', { class: 'wahl', role: 'group', 'aria-label': t('bericht.ganz') }, [false, true].map((wert) =>
+                        el('button', { type: 'button', text: t(wert ? 'bericht.ganz.an' : 'bericht.ganz.aus'), 'aria-pressed': String(wert === (app.einstellungen.berichtGanz === true)), beiClick: () => { app.aendereEinstellung({ berichtGanz: wert }); zeichne(); } }))),
+                    el('p', { class: 'leise klein', text: t('bericht.ganz.text', { n: zahl(seiten.length) }) })));
+            zeichneGanz(quer);
+            bericht = baueBericht(kopf, nachrichten, { name: nameFeld.value.trim(), lage, ekg, massstab });
+            const punkte = nachrichten.filter((n) => n.puls > 0).map((n) => ({ t: n.t, w: n.puls }));
+            const ende = kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn, spanne = Math.max(60_000, ende - kopf.beginn), raster = zeitRaster(spanne);
+            const streifen = el('div', { class: 'streifen verlauf' });
+            fuelle(blatt,
+                el('h1', { class: 'titel', text: bericht.titel }),
+                el('p', { class: 'lauf klein', style: 'margin-top:6px', text: bericht.hinweis }),
+                bericht.abschnitte.map((a, nr) => [
+                    // Die Kurve steht nach dem Abschnitt zum Puls.
+                    nr === 2 && punkte.length > 1 && el('section', {}, el('h2', { class: 'unter', text: t('bericht.kurve') }), streifen,
+                        el('div', { class: 'streifen-fuss', style: 'padding-left:44px' }, el('span', { text: uhrzeit(kopf.beginn) }), el('span', { text: uhrzeit(kopf.beginn + spanne) }))),
+                    abschnittKnoten(a, ekg, quer, mass),
+                ]));
+            if (punkte.length > 1) {
+                spur = new Spur(streifen, { fensterMs: spanne, zeitFein: raster.fein, zeitKraeftig: raster.kraeftig, wertFein: 5, wertKraeftig: 10, mindestSpanne: 40, lueckeMs: Infinity,
+                    endpunkt: false, randLinks: 44, name: t('detail.kurveName'), achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
+                const dicht = verdichte(punkte, { von: kopf.beginn, bis: kopf.beginn + spanne, spalten: Math.max(200, spur.breite - 44), lueckeMs: STILLE_MS });
+                spur.setze(dicht.punkte, kopf.beginn + spanne, { luecken: dicht.luecken, marken: kopf.marken });
+            }
+        };
+        nameFeld.addEventListener('change', () => { app.aendereEinstellung({ berichtName: nameFeld.value.trim().slice(0, 80) }); zeichne(); });
+
+        const kopiere = async () => {
+            const text = berichtAlsText(bericht);
+            zumSelbstKopieren.hidden = true;
+            try { await navigator.clipboard.writeText(text); stand.hidden = false; setzeText(stand, t('bericht.kopiert')); }
+            catch { zumSelbstKopieren.value = text; zumSelbstKopieren.hidden = false; stand.hidden = false; setzeText(stand, t('sichern.selbstKopieren')); }
+        };
+
+        fuelle(rumpf,
+            el('section', { class: 'block nicht-drucken' },
+                el('button', { class: 'textknopf', type: 'button', text: t('bericht.zurueck'), beiClick: () => app.zeige('detail', id) }),
+                el('label', { class: 'feld', style: 'margin-top:6px' }, el('span', { text: t('bericht.nameFeld') }), nameFeld),
+                papier,
+                el('div', { class: 'knopfreihe', style: 'margin-top:14px' },
+                    el('button', { class: 'knopf', type: 'button', text: t('bericht.drucken'), beiClick: () => window.print() }),
+                    el('button', { class: 'knopf still', type: 'button', text: t('bericht.kopieren'), beiClick: kopiere })),
+                stand, zumSelbstKopieren),
+            el('div', { class: 'block' }, blatt, ganz));
+        aufraeumen = raeumeGanz;
+        zeichne();
+    })();
+
+    return { knoten: [rumpf], entferne: () => { gilt = false; spur?.entferne(); setzePapier(null); aufraeumen(); } };
+}

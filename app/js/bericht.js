@@ -1,0 +1,236 @@
+// Messbericht zu einer Aufzeichnung – für Ärztinnen und Ärzte (Druck/PDF) und als Text zum Kopieren (auch für eine KI).
+// Sachlich, verfahrens-offen, ohne Urteil: Messwerte, wie sie zustande kamen, und was fehlt (wissenschaft.md, Abschnitt 7).
+// Der Bericht ist eine Liste von Abschnitten mit Zeilen; Bildschirm, Druck und Text entstehen aus derselben Liste, damit nichts
+// auseinanderläuft. Die Anzeige „Anspannung“ (Wohlbefinden) kommt hier bewusst nicht vor (AGENTS.md).
+import { t, zahl, dauerLang, zeitpunkt, uhrzeit, APP_NAME } from './texte/index.js';
+import { bildeSchlaege, fasseZusammen } from './kern/schlagreihe.js';
+import { klassifiziere, abschnitte, zeitKennzahlen, guete, KLASSE, VERFAHREN } from './kern/kennzahlen.js';
+import { werteStehtestAus } from './kern/stehtest.js';
+import { haltungsVerlauf, GRENZWINKEL_GRAD, VERWEIL_MS } from './kern/lage.js';
+import { streifenStellen, MASSSTAEBE } from './kern/ekg.js';
+import { werteMeditationAus } from './kern/meditation.js';
+import { stundenUebersicht, laengsterAbstand, STUNDEN_AB_MS } from './kern/stunden.js';
+
+export const FASSUNG = '0.4 (07.12.2026)';
+
+const rund = (w) => zahl(Math.round(w));
+const mitVorzeichen = (w) => (Math.round(w) >= 0 ? '+' : '−') + zahl(Math.abs(Math.round(w)));
+const mitte = (werte) => { const s = [...werte].sort((a, b) => a - b); return s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; };
+
+/** Mittlerer Puls je Zeitraster (1 oder 5 Minuten) aus den Pulswerten des Gurts; Raster ohne Werte fehlen. */
+export function pulsVerlauf(nachrichten, beginn, rasterMs) {
+    const eimer = new Map();
+    for (const n of nachrichten) {
+        if (!(n.puls > 0)) continue;
+        const nr = Math.floor((n.t - beginn) / rasterMs), e = eimer.get(nr) ?? { summe: 0, anzahl: 0, min: Infinity, max: -Infinity };
+        e.summe += n.puls; e.anzahl++; e.min = Math.min(e.min, n.puls); e.max = Math.max(e.max, n.puls);
+        eimer.set(nr, e);
+    }
+    return [...eimer.entries()].sort(([a], [b]) => a - b).map(([nr, e]) => ({ t: beginn + nr * rasterMs, mittel: e.summe / e.anzahl, min: e.min, max: e.max, anzahl: e.anzahl }));
+}
+
+/**
+ * @param {object} kopf         Kopf der Aufzeichnung
+ * @param {Array} nachrichten   Rohdaten (Puls-Nachrichten)
+ * @param {{name?:string, jetzt?:number, lage?:Array}} [o]  lage = Einträge des Lagesensors (liesLage), ekg = EKG-Blöcke (liesEkg) – jeweils wenn aufgezeichnet
+ * @returns {{titel:string, hinweis:string, abschnitte:Array<{titel:string, zeilen?:Array<[string,string]>, tabelle?:{kopf:string[], zeilen:string[][]}, text?:string[]}>}}
+ */
+export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), lage = [], ekg = [], massstab = 'ueblich' } = {}) {
+    const z = kopf.zusammenfassung ?? fasseZusammen(nachrichten);
+    const ende = kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn;
+    const reihe = bildeSchlaege(nachrichten), klasse = klassifiziere(reihe.rrMs, reihe.nachLuecke);
+    const ausgenommen = klasse.reduce((s, k) => s + (k !== KLASSE.gut ? 1 : 0), 0);
+    const teile = [];
+
+    teile.push({ titel: t('bericht.aufzeichnung'), zeilen: [
+        name && [t('bericht.name'), name],
+        [t('bericht.bezeichnung'), kopf.art || t('verlauf.ohneNamen')],
+        kopf.schlagworte?.length > 0 && [t('bericht.schlagworte'), kopf.schlagworte.join(', ')],
+        kopf.langzeit && [t('bericht.langzeit'), t('bericht.langzeit.wert', { ziel: zahl(Math.round(kopf.langzeit.zielMs / 3600_000)) })],
+        [t('detail.beginn'), zeitpunkt(kopf.beginn)],
+        [t('bericht.ende'), zeitpunkt(ende)],
+        [t('detail.dauer'), dauerLang(z.dauerS)],
+        [t('bericht.erstellt'), zeitpunkt(jetzt)],
+        kopf.unterbrochen && [t('bericht.hinweis'), t('detail.unterbrochen')],
+        kopf.uebung && [t('bericht.hinweis'), t('uebung.marke')],
+    ].filter(Boolean) });
+
+    teile.push({ titel: t('bericht.puls'), zeilen: [
+        [t('detail.pulsNiedrig'), z.pulsMin != null ? `${zahl(z.pulsMin)} ${t('einheit.jeMinute')}` : '–'],
+        [t('detail.pulsMittel'), z.pulsMittel != null ? `${zahl(z.pulsMittel)} ${t('einheit.jeMinute')}` : '–'],
+        [t('detail.pulsHoch'), z.pulsMax != null ? `${zahl(z.pulsMax)} ${t('einheit.jeMinute')}` : '–'],
+        [t('detail.stille'), z.stilleAnzahl ? t('detail.stille.wert', { dauer: dauerLang(z.stilleS), n: zahl(z.stilleAnzahl) }) : t('detail.stille.keine')],
+    ] });
+
+    // Lange Aufzeichnung (Langzeit): Puls je Uhrstunde, Tag und Nacht getrennt – mit Lagesensor auch Liege- und Aufrecht-Zeit.
+    if (ende - kopf.beginn >= STUNDEN_AB_MS) {
+        const u = stundenUebersicht(nachrichten, lage), mitLage = lage.length > 0, minuten = (s) => zahl(Math.round(s / 60));
+        const halb = (e) => (e.messzeitS ? t('bericht.stunden.wert', { min: zahl(e.pulsMin), mittel: rund(e.pulsMittel), max: zahl(e.pulsMax), dauer: dauerLang(e.messzeitS) }) : '–');
+        if (u.stunden.length) teile.push({ titel: t('bericht.stunden'),
+            zeilen: [[t('bericht.stunden.tag'), halb(u.tag)], [t('bericht.stunden.nacht'), halb(u.nacht)]],
+            tabelle: {
+                kopf: [t('bericht.stunden.spalte'), t('bericht.spalte.min'), t('bericht.spalte.mittel'), t('bericht.spalte.max'), t('bericht.stunden.messzeit'), ...(mitLage ? [t('bericht.stunden.liegend'), t('bericht.stunden.aufrecht')] : [])],
+                zeilen: u.stunden.map((s) => [`${uhrzeit(s.von)}–${uhrzeit(s.bis)}`, ...(s.pulsMin === null ? ['–', '–', '–'] : [zahl(s.pulsMin), rund(s.pulsMittel), zahl(s.pulsMax)]), minuten(s.messzeitS), ...(mitLage ? [minuten(s.liegendS), minuten(s.aufrechtS)] : [])]),
+            },
+            text: [t('bericht.stunden.verfahren')] });
+    }
+
+    if (kopf.test?.art === 'stehen') {
+        const test = kopf.test, e = werteStehtestAus(nachrichten, test), nichts = t('hrv.nichtAuswertbar');
+        const blutdruck = blutdruckTexte(test);
+        teile.push({ titel: t('protokoll.titel'),
+            zeilen: [
+                test.abgebrochen && [t('bericht.hinweis'), t('protokoll.abgebrochen')],
+                [t('protokoll.variante'), t('test.variante.' + test.variante)],
+                [t('protokoll.liegen'), dauerLang(e.liegenDauerS)],
+                test.stehenAb && [t('protokoll.gestanden'), dauerLang(e.stehenDauerS)],
+                [t('protokoll.liegepuls'), e.liegen.puls === null ? nichts : `${rund(e.liegen.puls)} ${t('einheit.jeMinute')}`],
+                e.groessteAenderung && [t('protokoll.groesste'), t('protokoll.groesste.wert', { aenderung: mitVorzeichen(e.groessteAenderung.wert), minute: zahl(e.groessteAenderung.minute) })],
+                e.anfang.hoechsterPuls !== null && [t('protokoll.anfang'), t('protokoll.anfang.wert', { puls: zahl(e.anfang.hoechsterPuls), s: zahl(e.anfang.nachS) })],
+                [t('protokoll.blutdruck'), blutdruck.length ? blutdruck.join('; ') : t('protokoll.blutdruck.keiner')],
+                [t('protokoll.umstaende'), test.umstaende.length ? test.umstaende.map((u) => { const text = t('test.umstand.' + u); return text.startsWith('test.umstand.') ? u : text; }).join('; ') : t('protokoll.umstaende.keine')],
+            ].filter(Boolean),
+            tabelle: e.minuten.length ? {
+                kopf: [t('bericht.spalte.minute'), t('bericht.spalte.puls'), t('bericht.spalte.aenderung')],
+                zeilen: e.minuten.map((m) => [zahl(m.minute), m.puls === null ? nichts : rund(m.puls), m.aenderung === null ? '–' : mitVorzeichen(m.aenderung)]),
+            } : null,
+            text: [t('protokoll.verfahren')] });
+    }
+
+    if (kopf.meditation) teile.push(meditationsProtokoll(kopf, nachrichten));
+
+    // Haltung laut Lagesensor – nur, wenn er lief. Je Abschnitt der mittlere Puls: ein Messwert, keine Einordnung.
+    const haltung = haltungsAbschnitte(lage, nachrichten);
+    if (haltung.length) {
+        const summe = (art) => haltung.filter((h) => h.haltung === art).reduce((s, h) => s + (h.bis - h.von), 0) / 1000;
+        // Mittlerer Puls je Haltung über die ganze Aufzeichnung: alle Pulswerte aus den Abschnitten dieser Haltung, jeder gleich gewichtet.
+        const pulsIn = (art) => { const da = haltung.filter((h) => h.haltung === art && h.pulsWerte > 0), n = da.reduce((s, h) => s + h.pulsWerte, 0); return n ? da.reduce((s, h) => s + h.puls * h.pulsWerte, 0) / n : null; };
+        teile.push({ titel: t('haltung.titel'),
+            zeilen: [[t('haltung.liegend'), dauerLang(summe('liegend'))], [t('haltung.aufrecht'), dauerLang(summe('aufrecht'))], [t('haltung.wechsel'), zahl(haltung.length - 1)],
+                pulsIn('liegend') !== null && [t('haltung.pulsLiegend'), `${rund(pulsIn('liegend'))} ${t('einheit.jeMinute')}`],
+                pulsIn('aufrecht') !== null && [t('haltung.pulsAufrecht'), `${rund(pulsIn('aufrecht'))} ${t('einheit.jeMinute')}`]].filter(Boolean),
+            tabelle: { kopf: [t('haltung.spalte.von'), t('haltung.spalte.haltung'), t('haltung.spalte.dauer'), t('haltung.spalte.neigung'), t('bericht.spalte.mittel')], kurzBis: 12,
+                zeilen: haltung.map((h) => [uhrzeit(h.von, true), t('lage.' + h.haltung), dauerLang((h.bis - h.von) / 1000), `${rund(h.neigungGrad)}°`, h.puls === null ? '–' : rund(h.puls)]) },
+            text: [t('haltung.verfahren', { grenze: zahl(GRENZWINKEL_GRAD), verweil: zahl(VERWEIL_MS / 1000) }), t('haltung.verfahren.puls')] });
+    }
+
+    // Schwankung von Schlag zu Schlag – nur, wenn Schlagabstände da sind.
+    if (reihe.t.length) {
+        const abschn = abschnitte(reihe, klasse), brauchbar = abschn.filter((a) => a.guete !== 'nicht-auswertbar');
+        const zeilen = [];
+        if (brauchbar.length) {
+            const rmssd = brauchbar.map((a) => a.rmssd), sdnn = brauchbar.map((a) => a.sdnn), pnn = brauchbar.map((a) => a.pnn50);
+            zeilen.push([t('hrv.rmssd5'), `${rund(mitte(rmssd))} ms`]);
+            if (brauchbar.length > 1) zeilen.push([t('hrv.rmssdSpanne'), `${t('hrv.vonBis', { von: rund(Math.min(...rmssd)), bis: rund(Math.max(...rmssd)) })} ms`]);
+            zeilen.push([t('hrv.sdnn5'), `${rund(mitte(sdnn))} ms`]);
+            zeilen.push([t('bericht.pnn50'), `${zahl(mitte(pnn), 1)} %`]);
+            zeilen.push([t('hrv.abschnitte'), t('hrv.nVon', { n: zahl(brauchbar.length), gesamt: zahl(abschn.length) })]);
+        } else {
+            const k = zeitKennzahlen(reihe.rrMs, klasse, reihe.nachLuecke), dauerS = (reihe.t.at(-1) - reihe.t[0]) / 1000;
+            if (dauerS >= 60 && guete(k) !== 'nicht-auswertbar') {
+                zeilen.push([t('hrv.rmssdGanz', { dauer: dauerLang(dauerS) }), `${rund(k.rmssd)} ms`]);
+                zeilen.push([t('hrv.sdnnGanz', { dauer: dauerLang(dauerS) }), `${rund(k.sdnn)} ms`]);
+            } else zeilen.push([t('hrv.titel'), t('hrv.zuKurz')]);
+        }
+        zeilen.push([t('hrv.ausgenommen'), t('hrv.nVonAnteil', { n: zahl(ausgenommen), gesamt: zahl(klasse.length), anteil: zahl((100 * ausgenommen) / klasse.length, 1) })]);
+        teile.push({ titel: t('hrv.titel'), zeilen, text: [t('hrv.erklaerung')] });
+    }
+
+    if (kopf.marken?.length) teile.push({ titel: t('detail.marken'), tabelle: { kopf: [t('bericht.spalte.zeit'), t('bericht.spalte.marke')], zeilen: kopf.marken.map((m) => [uhrzeit(m.t, true), m.text]) } });
+    if (kopf.notiz) teile.push({ titel: t('detail.notiz'), text: kopf.notiz.split('\n') });
+
+    // Pulsverlauf in Zahlen: je Minute, bei langen Aufzeichnungen je 5 Minuten.
+    const rasterMin = z.dauerS > 3 * 3600 ? 5 : 1, verlauf = pulsVerlauf(nachrichten, kopf.beginn, rasterMin * 60_000);
+    if (verlauf.length) teile.push({ titel: t('bericht.verlauf', { n: zahl(rasterMin) }), nurText: true,
+        tabelle: { kopf: [t('bericht.spalte.zeit'), t('bericht.spalte.mittel'), t('bericht.spalte.min'), t('bericht.spalte.max')], zeilen: verlauf.map((v) => [uhrzeit(v.t), rund(v.mittel), zahl(v.min), zahl(v.max)]) } });
+
+    teile.push({ titel: t('bericht.verfahren'), zeilen: [
+        [t('detail.gurt'), kopf.quelleArt === 'datei' ? t('fremd.geraet', { name: kopf.datei?.name || kopf.geraet?.name || t('zeile.unbekannt') })
+            : [kopf.geraet?.hersteller, kopf.geraet?.modell, kopf.geraet?.firmware && `${t('zeile.firmware')} ${kopf.geraet.firmware}`].filter(Boolean).join(', ') || kopf.geraet?.name || t('zeile.unbekannt')],
+        [t('bericht.app'), `${APP_NAME} ${FASSUNG}`],
+        kopf.nachgeliefert?.length && [t('bericht.nachgeliefert'), t('bericht.nachgeliefert.wert', { n: zahl(kopf.nachgeliefert.length), dauer: dauerLang(kopf.nachgeliefert.reduce((s, n) => s + (n.bis - n.von), 0) / 1000) })],
+        [t('bericht.daten'), [t('bericht.daten.puls'), kopf.hat?.abstaende && t('bericht.daten.abstaende'), kopf.hat?.lage && t('bericht.daten.lage'), kopf.hat?.ekg && t('bericht.daten.ekg')].filter(Boolean).join(', ')],
+    ].filter(Boolean), text: [
+        t('bericht.verfahren.puls'),
+        reihe.t.length ? t('bericht.verfahren.schwankung', { alpha: zahl(VERFAHREN.alpha, 1), fenster: zahl(VERFAHREN.fenster), median: zahl(VERFAHREN.medianFenster) }) : null,
+        t('bericht.verfahren.luecken'),
+        kopf.quelleArt === 'datei' && kopf.datei ? t('bericht.verfahren.datei', {
+            name: kopf.datei.name, einheit: t(kopf.datei.einheit === 's' ? 'fremd.einheit.s' : 'fremd.einheit.ms'),
+            beginn: `${zeitpunkt(kopf.beginn)} (${t('bericht.verfahren.datei.beginn.' + kopf.datei.beginnAus)})`, n: zahl(kopf.datei.ausgelassen),
+        }) : null,
+        kopf.nachgeliefert?.length ? t('bericht.verfahren.nachgeliefert') : null,
+    ].filter(Boolean) });
+
+    teile.push({ titel: t('bericht.fehlt'), text: [t('bericht.fehlt.text')] });
+
+    // Anhang: EKG-Streifen um die Marken und am höchsten und niedrigsten Puls – nur, wenn ein EKG aufgezeichnet wurde.
+    if (ekg.length) {
+        const mass = MASSSTAEBE[massstab] ?? MASSSTAEBE.ueblich;
+        const letzter = ekg.at(-1), ekgBis = letzter.t + letzter.werte.length * letzter.schrittMs, lang = laengsterAbstand(reihe, ekg[0].t, ekgBis);
+        const stellen = streifenStellen(kopf, nachrichten, ekg[0].t, ekgBis, mass.streifenMs, lang ? [{ art: 'laengster', t: lang.t - lang.rrMs / 2, rrMs: lang.rrMs }] : []);
+        const anlass = (a) => a.art === 'marke' ? t('bericht.ekg.marke', { text: a.text, zeit: uhrzeit(a.t, true) })
+            : a.art === 'laengster' ? t('bericht.ekg.laengster', { s: zahl(a.rrMs / 1000, 2), zeit: uhrzeit(a.t, true) })
+            : t('bericht.ekg.' + a.art, { puls: zahl(a.puls), zeit: uhrzeit(a.t, true) });
+        if (stellen.length) teile.push({ titel: t('bericht.ekg'),
+            streifen: stellen.map((s) => ({ von: s.von, bis: s.bis, titel: `${uhrzeit(s.von, true)} – ${uhrzeit(s.bis, true)}: ${s.anlaesse.map(anlass).join('; ')}` })),
+            text: [t('bericht.ekg.verfahren', { rate: zahl(Math.round(1000 / ekg[0].schrittMs)), mmS: zahl(mass.mmJeS, mass.mmJeS % 1 ? 1 : 0), mmMv: zahl(mass.mmJeMv), kS: zahl(1 / mass.mmJeS, 2), kMv: zahl(1 / mass.mmJeMv, 1) }),
+                mass === MASSSTAEBE.sparsam ? t('bericht.ekg.sparsam') : null].filter(Boolean), nurImText: [t('bericht.ekg.nurDruck')] });
+    }
+
+    return { titel: t('bericht.titel'), hinweis: t('bericht.kopfzeile'), abschnitte: teile };
+}
+
+/** Messprotokoll einer geführten Meditation als Berichts-Abschnitt (auch für die Einzelansicht). */
+export function meditationsProtokoll(kopf, nachrichten) {
+    const m = kopf.meditation, e = werteMeditationAus(nachrichten, { von: m.beginn, bis: m.ende ?? kopf.ende ?? nachrichten.at(-1)?.t ?? m.beginn });
+    const nichts = t('hrv.nichtAuswertbar'), puls = (w) => (w === null ? nichts : `${rund(w)} ${t('einheit.jeMinute')}`), ms = (w) => (w === null ? nichts : `${rund(w)} ms`);
+    return { titel: t('meditation.protokoll'),
+        zeilen: [
+            [t('meditation.welche'), t('meditation.name.' + m.art)],
+            [t('detail.dauer'), dauerLang(e.dauerS) + (m.vollstaendig ? '' : ` (${t('meditation.vorzeitig')})`)],
+            e.anfang && [t('meditation.puls.anfang'), puls(e.anfang.puls)],
+            e.ende && [t('meditation.puls.ende'), puls(e.ende.puls)],
+            e.anfang && e.ausSchlagabstaenden && [t('meditation.rmssd.anfang'), ms(e.anfang.rmssd)],
+            e.ende && e.ausSchlagabstaenden && [t('meditation.rmssd.ende'), ms(e.ende.rmssd)],
+        ].filter(Boolean),
+        tabelle: e.minuten.length ? { kopf: [t('meditation.spalte.minute'), t('bericht.spalte.puls'), t('meditation.spalte.rmssd')],
+            zeilen: e.minuten.map((x) => [zahl(x.minute), x.puls === null ? nichts : rund(x.puls), x.rmssd === null ? (e.ausSchlagabstaenden ? nichts : '–') : rund(x.rmssd)]) } : null,
+        text: [t('meditation.verfahren')] };
+}
+
+/** Abschnitte gleicher Haltung (kern/lage.js), je mit dem mittleren Puls aus den Pulswerten des Gurts. */
+export function haltungsAbschnitte(lage, nachrichten) {
+    const stuecke = haltungsVerlauf(lage);
+    let i = 0;
+    return stuecke.map((s) => {
+        let summe = 0, anzahl = 0;
+        while (i < nachrichten.length && nachrichten[i].t < s.von) i++;
+        for (; i < nachrichten.length && nachrichten[i].t <= s.bis; i++) if (nachrichten[i].puls > 0) { summe += nachrichten[i].puls; anzahl++; }
+        return { ...s, puls: anzahl ? summe / anzahl : null, pulsWerte: anzahl };
+    });
+}
+
+/** Selbst eingetragene Blutdruckwerte einer geführten Messung als Texte („118/76 mmHg im Liegen“). */
+export function blutdruckTexte(test) {
+    return (test.blutdruck ?? []).map((b) => {
+        const seit = test.stehenAb && b.t >= test.stehenAb ? Math.round((b.t - test.stehenAb) / 1000) : null;
+        return `${zahl(b.sys)}/${zahl(b.dia)} mmHg ${seit === null ? t('protokoll.blutdruck.liegen') : t('protokoll.blutdruck.stehen', { min: zahl(Math.floor(seit / 60)), s: zahl(seit % 60) })}`;
+    });
+}
+
+/** Der Bericht als reiner Text (zum Kopieren in eine Nachricht, ein Dokument oder eine KI). */
+export function berichtAlsText(bericht) {
+    const zeilen = [bericht.titel.toUpperCase(), bericht.hinweis, ''];
+    for (const a of bericht.abschnitte) {
+        zeilen.push(a.titel, '-'.repeat(Math.min(60, a.titel.length)));
+        for (const [was, wert] of a.zeilen ?? []) zeilen.push(`${was}: ${wert}`);
+        if (a.tabelle) {
+            zeilen.push(a.tabelle.kopf.join(' | '));
+            for (const z of a.tabelle.zeilen) zeilen.push(z.join(' | '));
+        }
+        (a.streifen ?? []).forEach((s, nr) => zeilen.push(`${t('bericht.ekg.streifen', { n: zahl(nr + 1) })}: ${s.titel}`));
+        for (const absatz of [...(a.text ?? []), ...(a.nurImText ?? [])]) zeilen.push(absatz);
+        zeilen.push('');
+    }
+    return zeilen.join('\n').trimEnd() + '\n';
+}

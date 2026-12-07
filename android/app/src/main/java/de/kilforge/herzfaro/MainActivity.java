@@ -1,0 +1,456 @@
+package de.kilforge.herzfaro;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.le.BluetoothLeScanner;
+import android.bluetooth.le.ScanCallback;
+import android.bluetooth.le.ScanFilter;
+import android.bluetooth.le.ScanResult;
+import android.bluetooth.le.ScanSettings;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Insets;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.ParcelUuid;
+import android.print.PrintAttributes;
+import android.print.PrintManager;
+import android.util.Base64;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.ArrayAdapter;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Zeigt die Web-App (Dateien aus assets/www, unter einer festen https-Adresse, damit der Browser-Speicher dauerhaft derselbe
+ * bleibt) und reicht ihr über „HerzfaroAndroid“ natives Bluetooth und ein paar Dinge, die eine WebView nicht selbst kann:
+ * Datei speichern, drucken, Bildschirm anlassen, Dateien wählen, Verweise im Browser öffnen.
+ * Die Seite bildet daraus navigator.bluetooth nach (app/js/geraet/android-bruecke.js) – die Web-App bleibt unverändert.
+ */
+public final class MainActivity extends Activity {
+
+    /** Feste Adresse der App-Dateien. NIE ändern: Der Browser-Speicher (alle Aufzeichnungen) hängt an ihr. */
+    static final String HOST = "appassets.androidplatform.net";
+    private static final String START = "https://" + HOST + "/";
+
+    private static final int REQ_RECHTE = 1, REQ_BT_EIN = 2, REQ_DATEI = 3, REQ_SPEICHERN = 4;
+    private static final Map<String, String> ARTEN = new HashMap<>();
+    static {
+        ARTEN.put("html", "text/html"); ARTEN.put("js", "text/javascript"); ARTEN.put("mjs", "text/javascript");
+        ARTEN.put("css", "text/css"); ARTEN.put("json", "application/json"); ARTEN.put("webmanifest", "application/manifest+json");
+        ARTEN.put("png", "image/png"); ARTEN.put("jpg", "image/jpeg"); ARTEN.put("svg", "image/svg+xml"); ARTEN.put("ico", "image/x-icon");
+        ARTEN.put("woff2", "font/woff2"); ARTEN.put("wav", "audio/wav"); ARTEN.put("mp3", "audio/mpeg"); ARTEN.put("md", "text/plain");
+    }
+
+    private WebView web;
+    private Funk funk;
+    private ValueCallback<Uri[]> dateiWahl;
+    private byte[] zuSpeichern;
+    private Runnable nachRechten, nachBtEin;
+    private Runnable ohneRechte;
+
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+    @Override
+    protected void onCreate(Bundle zustand) {
+        super.onCreate(zustand);
+        funk = Funk.von(this);
+        web = new WebView(this);
+        setContentView(web);
+        randFreihalten(web);
+
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);      // Ansagen der geführten Messung kommen ohne Tippen
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setSupportMultipleWindows(false);                 // target="_blank" landet in shouldOverrideUrlLoading
+        web.addJavascriptInterface(new Bruecke(), "HerzfaroAndroid");
+
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                return HOST.equals(r.getUrl().getHost()) ? datei(r.getUrl().getPath()) : leer();
+            }
+
+            // Beendet Android den Darstellungsprozess (Speicher knapp, lange Nacht), stürzte die App sonst ganz ab.
+            // Stattdessen neu aufbauen: Die Aufzeichnung ist bis zum letzten Stück (20 s) gesichert und wird beim Start
+            // als „unterbrochen“ abgeschlossen – wie nach einem Absturz im Browser.
+            @Override
+            public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) {
+                funk.setzeHoerer(null);
+                funk.trenne();
+                MessDienst.stoppe(MainActivity.this);
+                if (web == v) web = null;
+                v.destroy();
+                recreate();
+                return true;
+            }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                if (HOST.equals(r.getUrl().getHost())) return false;
+                oeffneDraussen(r.getUrl());
+                return true;
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> rueckruf, FileChooserParams p) {
+                if (dateiWahl != null) dateiWahl.onReceiveValue(null);
+                dateiWahl = rueckruf;
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                try { startActivityForResult(i, REQ_DATEI); }
+                catch (ActivityNotFoundException e) { dateiWahl = null; rueckruf.onReceiveValue(null); return false; }
+                return true;
+            }
+        });
+
+        funk.setzeHoerer(new Funk.Hoerer() {
+            @Override public void wert(String dienst, String merkmal, byte[] wert, long ankunft) {
+                sende("{\"art\":\"wert\",\"dienst\":\"" + dienst + "\",\"merkmal\":\"" + merkmal + "\",\"wert\":\"" + b64(wert) + "\",\"t\":" + ankunft + "}");
+            }
+            @Override public void getrennt(String geraet) {
+                sende("{\"art\":\"getrennt\",\"id\":" + JSONObject.quote(String.valueOf(geraet)) + "}");
+            }
+        });
+
+        // Immer frisch laden: Die App ist eine Seite, alles Wichtige liegt in ihrer Ablage (IndexedDB).
+        web.loadUrl(START);
+    }
+
+    // Ab Android 15 zeichnet jede App bis unter Statusleiste und Navigationsleiste – die Seite bekommt deren Höhe als Rand.
+    private void randFreihalten(View v) {
+        v.setOnApplyWindowInsetsListener((ansicht, rand) -> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                Insets i = rand.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                ansicht.setPadding(i.left, i.top, i.right, i.bottom);
+            } else {
+                ansicht.setPadding(rand.getSystemWindowInsetLeft(), rand.getSystemWindowInsetTop(), rand.getSystemWindowInsetRight(), rand.getSystemWindowInsetBottom());
+            }
+            return rand;
+        });
+    }
+
+    // Zurück schließt die App nicht, sondern legt sie in den Hintergrund – eine laufende Aufzeichnung geht weiter.
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() { moveTaskToBack(true); }
+
+    @Override
+    protected void onDestroy() {
+        // Ohne Seite kann niemand mehr aufzeichnen: Verbindung und Dienst enden mit ihr.
+        funk.setzeHoerer(null);
+        funk.trenne();
+        MessDienst.stoppe(this);
+        if (web != null) web.destroy();
+        super.onDestroy();
+    }
+
+    // ───────────────────────── Dateien der App ─────────────────────────
+
+    private WebResourceResponse datei(String pfad) {
+        if (pfad == null || pfad.isEmpty() || pfad.endsWith("/")) pfad = (pfad == null ? "/" : pfad) + "index.html";
+        if (pfad.contains("..")) return leer();
+        String endung = pfad.substring(pfad.lastIndexOf('.') + 1).toLowerCase();
+        String art = ARTEN.containsKey(endung) ? ARTEN.get(endung) : "application/octet-stream";
+        try {
+            InputStream ein = getAssets().open("www" + pfad);
+            WebResourceResponse antwort = new WebResourceResponse(art, art.startsWith("text/") || art.contains("json") ? "utf-8" : null, ein);
+            Map<String, String> kopf = new HashMap<>();
+            kopf.put("Cache-Control", "no-cache");
+            antwort.setResponseHeaders(kopf);
+            return antwort;
+        } catch (IOException e) {
+            WebResourceResponse fehlt = new WebResourceResponse("text/plain", "utf-8", null);
+            fehlt.setStatusCodeAndReasonPhrase(404, "Not Found");
+            return fehlt;
+        }
+    }
+
+    // Alles außerhalb der App-Dateien gibt es nicht (die App hat ohnehin keine Internet-Berechtigung).
+    private static WebResourceResponse leer() {
+        WebResourceResponse r = new WebResourceResponse("text/plain", "utf-8", null);
+        r.setStatusCodeAndReasonPhrase(403, "Forbidden");
+        return r;
+    }
+
+    private void oeffneDraussen(Uri adresse) {
+        try { startActivity(new Intent(Intent.ACTION_VIEW, adresse)); }
+        catch (ActivityNotFoundException e) { Toast.makeText(this, R.string.keine_app, Toast.LENGTH_SHORT).show(); }
+    }
+
+    // ───────────────────────── Antworten an die Seite ─────────────────────────
+
+    private void sende(String ereignisJson) {
+        js("window.__herzfaroNativ&&window.__herzfaroNativ.ereignis(" + ereignisJson + ")");
+    }
+
+    private void antworte(int id, String fehler, String ergebnisJson) {
+        js("window.__herzfaroNativ&&window.__herzfaroNativ.antwort(" + id + "," + (fehler == null ? "null" : JSONObject.quote(fehler)) + "," + (ergebnisJson == null ? "null" : ergebnisJson) + ")");
+    }
+
+    private void js(String code) {
+        runOnUiThread(() -> { if (web != null) web.evaluateJavascript(code, null); });
+    }
+
+    private static String b64(byte[] b) { return b == null ? "" : Base64.encodeToString(b, Base64.NO_WRAP); }
+
+    // ───────────────────────── Brücke ─────────────────────────
+
+    private final class Bruecke {
+        @JavascriptInterface
+        public boolean verfuegbar() {
+            return getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE) && funk.adapter() != null;
+        }
+
+        /** Asynchroner Aufruf: {id, art, …}; die Antwort kommt über __herzfaroNativ.antwort(id, fehler, ergebnis). */
+        @JavascriptInterface
+        public void aufruf(String json) {
+            runOnUiThread(() -> {
+                int id = -1;
+                try {
+                    JSONObject a = new JSONObject(json);
+                    id = a.getInt("id");
+                    fuehreAus(id, a);
+                } catch (Exception e) {
+                    if (id >= 0) antworte(id, "NetworkError", null);
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void speichere(String name, String art, String inhaltB64) {
+            runOnUiThread(() -> {
+                zuSpeichern = Base64.decode(inhaltB64, Base64.DEFAULT);
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType(art == null || art.isEmpty() ? "application/octet-stream" : art).putExtra(Intent.EXTRA_TITLE, name);
+                try { startActivityForResult(i, REQ_SPEICHERN); }
+                catch (ActivityNotFoundException e) { zuSpeichern = null; Toast.makeText(MainActivity.this, R.string.keine_app, Toast.LENGTH_SHORT).show(); }
+            });
+        }
+
+        @JavascriptInterface
+        public void drucke(String titel) {
+            runOnUiThread(() -> {
+                PrintManager pm = (PrintManager) getSystemService(PRINT_SERVICE);
+                String name = titel == null || titel.isEmpty() ? getString(R.string.app_name) : titel;
+                if (pm != null) pm.print(name, web.createPrintDocumentAdapter(name), new PrintAttributes.Builder().build());
+            });
+        }
+
+        /** Ist Herzfaro von der Akku-Optimierung ausgenommen? Sonst beenden manche Handys auch Dienste mit Benachrichtigung. */
+        @JavascriptInterface
+        public boolean akkuFrei() {
+            android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+            return pm == null || pm.isIgnoringBatteryOptimizations(getPackageName());
+        }
+
+        /** Öffnet die Liste der Akku-Optimierung im System (braucht keine Berechtigung; der Nutzer wählt selbst). */
+        @JavascriptInterface
+        public void oeffneAkku() {
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)); }
+                catch (ActivityNotFoundException e) { Toast.makeText(MainActivity.this, R.string.keine_app, Toast.LENGTH_SHORT).show(); }
+            });
+        }
+
+        @JavascriptInterface
+        public void wach(boolean an) {
+            runOnUiThread(() -> {
+                if (an) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            });
+        }
+    }
+
+    private void fuehreAus(int id, JSONObject a) throws Exception {
+        switch (a.getString("art")) {
+            case "waehle":
+                mitBluetooth(() -> waehle(id, a.optBoolean("alle"), a.optJSONArray("dienste")), () -> antworte(id, "NotFoundError", null));
+                break;
+            case "verbinde": {
+                String geraet = a.getString("geraet");
+                mitBluetooth(() -> funk.verbinde(geraet, (fehler, w) -> {
+                    if (fehler == null) MessDienst.starte(this);
+                    antworte(id, fehler, null);
+                }), () -> antworte(id, "NetworkError", null));
+                break;
+            }
+            case "trenne":
+                funk.trenne();
+                MessDienst.stoppe(this);
+                antworte(id, null, null);
+                break;
+            case "hat":
+                antworte(id, funk.hat(a.getString("dienst"), a.isNull("merkmal") ? null : a.getString("merkmal")) ? null : "NotFoundError", null);
+                break;
+            case "lies":
+                funk.lies(a.getString("dienst"), a.getString("merkmal"), (fehler, w) -> antworte(id, fehler, fehler == null ? JSONObject.quote(b64(w)) : null));
+                break;
+            case "schreibe":
+                funk.schreibe(a.getString("dienst"), a.getString("merkmal"), Base64.decode(a.getString("wert"), Base64.DEFAULT), (fehler, w) -> antworte(id, fehler, null));
+                break;
+            case "melde":
+                funk.melde(a.getString("dienst"), a.getString("merkmal"), a.getBoolean("an"), (fehler, w) -> antworte(id, fehler, null));
+                break;
+            default:
+                antworte(id, "NotSupportedError", null);
+        }
+    }
+
+    // ───────────────────────── Berechtigungen und Bluetooth einschalten ─────────────────────────
+
+    private void mitBluetooth(Runnable dann, Runnable sonst) {
+        List<String> fehlt = new ArrayList<>();
+        List<String> noetig = new ArrayList<>();
+        if (Build.VERSION.SDK_INT >= 31) { noetig.add(Manifest.permission.BLUETOOTH_SCAN); noetig.add(Manifest.permission.BLUETOOTH_CONNECT); }
+        else noetig.add(Manifest.permission.ACCESS_FINE_LOCATION);
+        if (Build.VERSION.SDK_INT >= 33) noetig.add(Manifest.permission.POST_NOTIFICATIONS);
+        for (String r : noetig) if (checkSelfPermission(r) != PackageManager.PERMISSION_GRANTED) fehlt.add(r);
+        Runnable eingeschaltet = () -> {
+            BluetoothAdapter ad = funk.adapter();
+            if (ad == null) { sonst.run(); return; }
+            if (ad.isEnabled()) { dann.run(); return; }
+            nachBtEin = dann; ohneRechte = sonst;
+            try { startActivityForResult(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), REQ_BT_EIN); }
+            catch (SecurityException | ActivityNotFoundException e) { nachBtEin = null; sonst.run(); }
+        };
+        if (fehlt.isEmpty()) { eingeschaltet.run(); return; }
+        nachRechten = eingeschaltet; ohneRechte = sonst;
+        requestPermissions(fehlt.toArray(new String[0]), REQ_RECHTE);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int nr, String[] rechte, int[] ergebnis) {
+        if (nr != REQ_RECHTE) return;
+        boolean bluetoothErlaubt = true;
+        for (int i = 0; i < rechte.length; i++) {
+            // Benachrichtigungen sind erwünscht, aber kein Muss: ohne sie läuft der Dienst trotzdem.
+            if (!Manifest.permission.POST_NOTIFICATIONS.equals(rechte[i]) && ergebnis[i] != PackageManager.PERMISSION_GRANTED) bluetoothErlaubt = false;
+        }
+        Runnable dann = nachRechten, sonst = ohneRechte;
+        nachRechten = null;
+        if (bluetoothErlaubt && dann != null) dann.run();
+        else if (sonst != null) sonst.run();
+    }
+
+    @Override
+    protected void onActivityResult(int nr, int ergebnis, Intent daten) {
+        if (nr == REQ_BT_EIN) {
+            Runnable dann = nachBtEin; nachBtEin = null;
+            BluetoothAdapter ad = funk.adapter();
+            if (ad != null && ad.isEnabled() && dann != null) dann.run();
+            else if (ohneRechte != null) ohneRechte.run();
+        } else if (nr == REQ_DATEI) {
+            if (dateiWahl != null) dateiWahl.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(ergebnis, daten));
+            dateiWahl = null;
+        } else if (nr == REQ_SPEICHERN) {
+            byte[] inhalt = zuSpeichern; zuSpeichern = null;
+            if (ergebnis == RESULT_OK && daten != null && daten.getData() != null && inhalt != null) {
+                try (OutputStream aus = getContentResolver().openOutputStream(daten.getData())) {
+                    if (aus != null) aus.write(inhalt);
+                } catch (IOException e) {
+                    Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            }
+        }
+    }
+
+    // ───────────────────────── Geräteauswahl ─────────────────────────
+
+    @SuppressWarnings("deprecation")
+    private boolean standortAn() {
+        if (Build.VERSION.SDK_INT >= 28) {
+            android.location.LocationManager lm = (android.location.LocationManager) getSystemService(LOCATION_SERVICE);
+            return lm == null || lm.isLocationEnabled();
+        }
+        try {
+            return android.provider.Settings.Secure.getInt(getContentResolver(), android.provider.Settings.Secure.LOCATION_MODE)
+                    != android.provider.Settings.Secure.LOCATION_MODE_OFF;
+        } catch (android.provider.Settings.SettingNotFoundException e) { return true; }
+    }
+
+    @SuppressLint("MissingPermission")
+    private void waehle(int id, boolean alle, JSONArray dienste) {
+        BluetoothAdapter ad = funk.adapter();
+        BluetoothLeScanner sucher = ad == null ? null : ad.getBluetoothLeScanner();
+        if (sucher == null) { antworte(id, "NotFoundError", null); return; }
+        // Bis Android 11 findet die Suche nichts, solange der Standort aus ist – dann gleich zur Einstellung statt einer leeren Liste.
+        if (Build.VERSION.SDK_INT < 31 && !standortAn()) {
+            Toast.makeText(this, R.string.standort_aus, Toast.LENGTH_LONG).show();
+            try { startActivity(new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)); } catch (ActivityNotFoundException ignoriert) { }
+            antworte(id, "NotFoundError", null);
+            return;
+        }
+
+        List<String> adressen = new ArrayList<>();
+        ArrayAdapter<String> liste = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, new ArrayList<>());
+        boolean[] beantwortet = {false};
+
+        ScanCallback suche = new ScanCallback() {
+            @Override
+            public void onScanResult(int typ, ScanResult r) {
+                String adresse = r.getDevice().getAddress();
+                if (adressen.contains(adresse)) return;
+                String name = r.getScanRecord() != null && r.getScanRecord().getDeviceName() != null ? r.getScanRecord().getDeviceName() : r.getDevice().getName();
+                if (alle && (name == null || name.isEmpty())) return;    // ohne Namen ist bei „alle Geräte“ nichts wiederzuerkennen
+                adressen.add(adresse);
+                liste.add(name == null || name.isEmpty() ? getString(R.string.ohne_name) + "  " + adresse : name);
+            }
+        };
+
+        List<ScanFilter> filter = new ArrayList<>();
+        if (!alle && dienste != null) {
+            for (int i = 0; i < dienste.length(); i++) {
+                filter.add(new ScanFilter.Builder().setServiceUuid(new ParcelUuid(UUID.fromString(dienste.optString(i)))).build());
+            }
+        }
+        ScanSettings einstellung = new ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
+        sucher.startScan(filter.isEmpty() ? null : filter, einstellung, suche);
+
+        AlertDialog fenster = new AlertDialog.Builder(this)
+                .setTitle(R.string.wahl_titel)
+                .setAdapter(liste, (d, welches) -> {
+                    beantwortet[0] = true;
+                    String adresse = adressen.get(welches);
+                    String name = liste.getItem(welches);
+                    antworte(id, null, "{\"id\":" + JSONObject.quote(adresse) + ",\"name\":" + JSONObject.quote(name == null ? "" : name) + "}");
+                })
+                .setNegativeButton(R.string.wahl_abbrechen, null)
+                .setMessage(null)
+                .create();
+        fenster.setOnDismissListener((d) -> {
+            try { sucher.stopScan(suche); } catch (Exception ignoriert) { }
+            if (!beantwortet[0]) antworte(id, "NotFoundError", null);
+        });
+        fenster.show();
+        Toast.makeText(this, R.string.wahl_sucht, Toast.LENGTH_LONG).show();
+    }
+}
