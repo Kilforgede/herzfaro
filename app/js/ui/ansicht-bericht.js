@@ -62,7 +62,12 @@ function abschnittKnoten(a, ekg = [], quer = false, mass = MASSSTAEBE.ueblich) {
         a.streifen?.map((st) => el('figure', { class: st.kurve ? 'ekg-bild um-marke' : 'ekg-bild' }, el('figcaption', { class: 'klein', text: st.titel }),
             // Pulskurve um die Marke: Platzhalter, die Kurve zeichnet zeichne() hinein, sobald der Platz feststeht.
             st.kurve && [el('div', { class: 'marke-kurve-name klein', text: st.kurve.titel }),
-                el('div', { class: 'streifen stunde marke-kurve', 'data-von': String(st.kurve.von), 'data-bis': String(st.kurve.bis), 'data-name': st.kurve.titel })],
+                el('div', { class: 'streifen stunde marke-kurve', 'data-von': String(st.kurve.von), 'data-bis': String(st.kurve.bis), 'data-name': st.kurve.titel }),
+                // Band „Haltung laut Lagesensor“ auf derselben Zeitachse wie die Kurve (Rand links wie die Kurve: 36 px)
+                st.kurve.haltung?.length > 0 && el('div', { class: 'haltung-band', role: 'img', 'aria-label': st.kurve.haltung.map((h) => `${uhrzeit(h.von, true)}–${uhrzeit(h.bis, true)} ${t('lage.' + h.haltung)}`).join(', ') },
+                    el('span', { class: 'haltung-name klein', text: t('bericht.marken.haltung') }),
+                    el('div', { class: 'haltung-innen' }, st.kurve.haltung.map((h) => el('span', { class: `haltung-stueck ${h.haltung}`,
+                        style: `left:${(100 * (h.von - st.kurve.von) / (st.kurve.bis - st.kurve.von)).toFixed(2)}%;width:${(100 * (h.bis - h.von) / (st.kurve.bis - st.kurve.von)).toFixed(2)}%`, text: t('lage.' + h.haltung) }))))],
             !st.ohneEkg && el('div', { class: 'ekg-zeilen' }, ekgStreifen(ekg, st.von, st.bis, { name: st.titel, zeitText: (ms) => uhrzeit(ms, true), zeileMs: quer ? mass.zeileQuerMs : mass.zeileMs, mmJeS: mass.mmJeS, mmJeMv: mass.mmJeMv })))),
         a.text?.map((absatz) => el('p', { class: 'lauf klein', text: absatz })));
 }

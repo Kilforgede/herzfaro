@@ -97,7 +97,10 @@ export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), 
                 t('bericht.marken.davor'), t('bericht.marken.um'), t('bericht.marken.danach'), t('bericht.marken.hoechster')],
                 zeilen: um.map((m) => [zahl(m.nr), uhrzeit(m.t, true), m.text, ...(mitLage ? [m.haltung ? t('lage.' + m.haltung) : '–'] : []), w(m.davor), w(m.um), w(m.danach), m.hoechsterDanach === null ? '–' : zahl(m.hoechsterDanach)]) },
             streifen: umMarken.length ? umMarken.map((s) => ({ von: s.von, bis: s.bis, ohneEkg: s.ohneEkg === true,
-                kurve: { von: s.mitte - MARKE_KURVE_MS, bis: s.mitte + MARKE_KURVE_MS, titel: t('bericht.marken.kurve', { von: uhrzeit(s.mitte - MARKE_KURVE_MS), bis: uhrzeit(s.mitte + MARKE_KURVE_MS) }) },
+                kurve: { von: s.mitte - MARKE_KURVE_MS, bis: s.mitte + MARKE_KURVE_MS, titel: t('bericht.marken.kurve', { von: uhrzeit(s.mitte - MARKE_KURVE_MS), bis: uhrzeit(s.mitte + MARKE_KURVE_MS) }),
+                    // Haltung laut Lagesensor im selben Zeitraum – als Band unter der Kurve (nur mit Lagesensor)
+                    haltung: haltung.filter((h) => h.bis > s.mitte - MARKE_KURVE_MS && h.von < s.mitte + MARKE_KURVE_MS)
+                        .map((h) => ({ von: Math.max(h.von, s.mitte - MARKE_KURVE_MS), bis: Math.min(h.bis, s.mitte + MARKE_KURVE_MS), haltung: h.haltung })) },
                 titel: s.ohneEkg ? `${titelUm(s)} (${t('bericht.marken.ohneEkg')})` : `${titelUm(s)} – ${t('bericht.marken.ekgVonBis', { von: uhrzeit(s.von, true), bis: uhrzeit(s.bis, true) })}` })) : undefined,
             text: [t('bericht.marken.verfahren', { n: zahl(MARKEN_STREIFEN) }), t('bericht.marken.kurve.verfahren'), stellen.length > 0 && ekgVerfahren()].filter(Boolean) });
         marksMitStreifen = stellen.length > 0;

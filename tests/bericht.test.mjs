@@ -163,3 +163,19 @@ test('Dauer: erst auf Minuten runden, dann in Stunden teilen – nie „60 min�
     setzeSprache('de');
     assert.deepEqual([dauerLang(7170), dauerLang(3599), dauerLang(3540), dauerLang(5400), dauerLang(59)], ['2 h 00 min', '1 h 00 min', '59 min', '1 h 30 min', '59 s']);
 });
+
+test('Bericht: unter der Kurve an einer Marke die Haltung laut Lagesensor im selben Zeitraum', async () => {
+    const { baueBericht } = await import('../app/js/bericht.js');
+    const { setzeSprache } = await import('../app/js/texte/index.js');
+    setzeSprache('de');
+    const T = new Date(2026, 11, 7, 10, 0).getTime();
+    const nachrichten = Array.from({ length: 1800 }, (_, i) => ({ t: T + (i + 1) * 1000, puls: i < 900 ? 62 : 90, rr: [] }));
+    // je Sekunde ein Lage-Eintrag: 15 min liegend (Schwerkraft quer), dann aufrecht (Schwerkraft längs)
+    const lage = Array.from({ length: 1800 }, (_, i) => (i < 900 ? { t: T + i * 1000, x: 0, y: 0, z: 1000, bewegung: 5 } : { t: T + i * 1000, x: 1000, y: 0, z: 0, bewegung: 5 }));
+    const kopf = { id: 'h', beginn: T, ende: T + 1_800_000, status: 'fertig', art: 'Alltag', marken: [{ id: 'm', t: T + 900_000, text: 'aufgestanden', gesetzt: T }] };
+    const b = baueBericht(kopf, nachrichten, { lage, jetzt: T + 2_000_000 });
+    const k = b.abschnitte.find((a) => a.titel === 'Marken').streifen[0].kurve;
+    assert.deepEqual(k.haltung.map((h) => h.haltung), ['liegend', 'aufrecht']);
+    assert.equal(k.haltung[0].von, k.von);
+    assert.equal(k.haltung.at(-1).bis, k.bis);
+});
