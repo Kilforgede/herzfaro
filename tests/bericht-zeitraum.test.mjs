@@ -47,7 +47,7 @@ test('Zeitraum-Bericht: Tage, Marken mit Puls, geführte Messung und Liste – o
     assert.equal(messung[1], '62');
     assert.match(messung[2], /^\+3\d in Minute \d+$/);
     assert.match(messung[4], /118\/76 mmHg/);
-    assert.deepEqual(b.abschnitte[3].tabelle.zeilen[0].slice(1), ['Schwindel beim Aufstehen', '–', '88', '88', '88']);       // davor zu wenig Werte → –
+    assert.deepEqual(b.abschnitte[3].tabelle.zeilen[0].slice(2), ['Schwindel beim Aufstehen', '–', '88', '88', '88']);       // davor zu wenig Werte → –
     assert.equal(b.abschnitte[4].tabelle.zeilen.length, 2);
     const text = berichtAlsText(b);
     assert.match(text, /M\. Muster/);
@@ -59,7 +59,7 @@ test('Zeitraum-Bericht: ohne Aufzeichnung steht nur der Zeitraum mit dem Satz da
     assert.equal(leer.abschnitte.length, 1);
     assert.deepEqual(leer.abschnitte[0].text, ['In diesem Zeitraum gibt es keine Aufzeichnung.']);
     const b = baueZeitraumBericht([kopf('x', um(9, 8), { marken: [{ id: 'm', t: um(9, 8, 1), text: 'Herzrasen', gesetzt: 0 }] })], { von: um(6, 0), bis: um(12, 15) });
-    assert.equal(b.abschnitte.find((a) => a.titel === 'Marken des Nutzers').tabelle.zeilen[0][2], '–');
+    assert.equal(b.abschnitte.find((a) => a.titel === 'Marken des Nutzers').tabelle.zeilen[0][3], '–');
     assert.ok(!b.abschnitte.some((a) => a.titel.startsWith('Geführte')));
 });
 
@@ -173,4 +173,18 @@ test('Zeitraum-Bericht: eigene Abläufe je Abschnitt mit Puls und Änderung nach
     assert.equal(teil.tabelle.zeilen.length, 2);
     assert.equal(teil.tabelle.zeilen[1][1], '2. Stehen');
     assert.equal(teil.tabelle.zeilen[1][4], 'Minute 5: 90 (+30)');
+});
+
+test('Zeitraum-Bericht: je Marke eine Pulskurve 5 min davor bis 5 min danach, nummeriert wie die Tabelle', async () => {
+    const { baueZeitraumBericht } = await import('../app/js/bericht-zeitraum.js');
+    const { setzeSprache } = await import('../app/js/texte/index.js');
+    setzeSprache('de');
+    const T = new Date(2026, 11, 7, 10, 0).getTime();
+    const n = Array.from({ length: 1200 }, (_, i) => ({ t: T + (i + 1) * 1000, puls: 70, rr: [] }));
+    const kopf = { id: 'z', beginn: T, ende: T + 1_200_000, status: 'fertig', art: 'Alltag', marken: [{ id: 'a', t: T + 300_000, text: 'Schwindel', gesetzt: T }, { id: 'b', t: T + 900_000, text: 'Herzklopfen', gesetzt: T }] };
+    const b = baueZeitraumBericht([kopf], { von: T - 3600_000, bis: T + 7200_000, jetzt: T + 7200_000, nachrichten: new Map([['z', n]]) });
+    const teil = b.abschnitte.find((a) => a.titel === 'Marken des Nutzers');
+    assert.deepEqual(teil.tabelle.zeilen.map((z) => z[0]), ['1', '2']);
+    assert.equal(teil.streifen.length, 2);
+    assert.deepEqual(teil.streifen.map((s) => [s.nr, s.quelle, s.ohneEkg, s.kurve.bis - s.kurve.von]), [[1, 'z', true, 600_000], [2, 'z', true, 600_000]]);
 });

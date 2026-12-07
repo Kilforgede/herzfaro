@@ -716,6 +716,7 @@ export default {
     'kurz.atmen.zyklus': 'Atemzug {n} von {von} – noch {rest} s',
     'kurz.starten': 'Starten',
     'kurz.atmen.takt.probieren': 'Töne probieren',
+    'zeitraum.marken.kurven': 'Pulskurven stehen für die ersten {n} Marken; die übrigen nur in der Tabelle.',
     'zeitraum.ablauf': 'Eigene Abläufe',
     'zeitraum.ablauf.wechsel': 'Nach dem Wechsel',
     'zeitraum.ablauf.wechsel.ohne': 'Minute {minute}: {puls}',

@@ -1,7 +1,7 @@
 // Bericht über einen Zeitraum – mehrere Aufzeichnungen auf einem Blatt, für Ärztinnen und Ärzte (Druck/PDF) und als Text.
 // Wie der Einzelbericht (bericht.js): Messwerte und wie sie zustande kamen, kein Urteil, keine Schwelle. Derselbe Aufbau aus
 // Abschnitten, damit Bildschirm, Druck und Text aus einer Liste entstehen. Die Anzeige „Anspannung“ kommt hier nicht vor.
-import { t, zahl, dauerLang, zeitpunkt, datumKurz, APP_NAME } from './texte/index.js';
+import { t, zahl, dauerLang, zeitpunkt, datumKurz, uhrzeit, APP_NAME } from './texte/index.js';
 import { tagesUebersicht } from './kern/tage.js';
 import { werteStehtestAus } from './kern/stehtest.js';
 import { werteRuheAus, werteAtmenAus, ZYKLEN } from './kern/kurztest.js';
@@ -13,6 +13,7 @@ import { grenzenJeTag, PULS_UEBER, PULS_UNTER } from './kern/stunden.js';
 
 const MARKE_NAH_MS = 5000;      // „Puls zur Zeit der Marke“: der Pulswert des Gurts, der der Marke am nächsten liegt – höchstens so weit weg
 const rund = (w) => zahl(Math.round(w));
+const MARKE_KURVE_MS = 5 * 60_000, MARKEN_KURVEN = 30;      // wie im Einzelbericht (bericht.js)
 const mitVorzeichen = (w) => (Math.round(w) >= 0 ? '+' : '−') + zahl(Math.abs(Math.round(w)));
 
 /** Beginn des Zeitraums „die letzten n Tage“ (heute mitgezählt), in Ortszeit. */
@@ -181,13 +182,17 @@ export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', je
 
     const marken = koepfe.flatMap((k) => (k.marken ?? []).map((m) => ({ m, k })));
     // Wie im Einzelbericht (kern/marken.js): Puls 5 min davor, ±1 min, 5 min danach und der höchste danach.
-    if (marken.length) teile.push({ titel: t('zeitraum.marken'), tabelle: {
-        kopf: [t('zeitraum.spalte.zeitpunkt'), t('bericht.spalte.marke'), t('bericht.marken.davor'), t('bericht.marken.um'), t('bericht.marken.danach'), t('bericht.marken.hoechster')],
-        zeilen: marken.map(({ m, k }) => {
+    // Dazu je Marke (höchstens MARKEN_KURVEN) die Pulskurve 5 min davor bis 5 min danach, nummeriert wie die Tabelle.
+    if (marken.length) teile.push({ titel: t('zeitraum.marken'), tabelle: { kopfSpalten: 3,
+        kopf: [t('ablauf.spalte.nr'), t('zeitraum.spalte.zeitpunkt'), t('bericht.spalte.marke'), t('bericht.marken.davor'), t('bericht.marken.um'), t('bericht.marken.danach'), t('bericht.marken.hoechster')],
+        zeilen: marken.map(({ m, k }, i) => {
             const [u] = pulsUmMarken(nachrichten.get(k.id) ?? [], [], [m]), w = (x) => (x === null ? strich : rund(x));
-            return [zeitpunkt(m.t), m.text, w(u.davor), w(u.um), w(u.danach), u.hoechsterDanach === null ? strich : zahl(u.hoechsterDanach)];
+            return [zahl(i + 1), zeitpunkt(m.t), m.text, w(u.davor), w(u.um), w(u.danach), u.hoechsterDanach === null ? strich : zahl(u.hoechsterDanach)];
         }),
-    } });
+    }, streifen: marken.slice(0, MARKEN_KURVEN).filter(({ k }) => nachrichten.has(k.id)).map(({ m, k }) => ({ von: m.t, bis: m.t, ohneEkg: true, quelle: k.id, nr: marken.findIndex((x) => x.m === m) + 1,
+        titel: `${zahl(marken.findIndex((x) => x.m === m) + 1)}. ${zeitpunkt(m.t)} „${m.text}“`,
+        kurve: { von: m.t - MARKE_KURVE_MS, bis: m.t + MARKE_KURVE_MS, titel: t('bericht.marken.kurve', { von: uhrzeit(m.t - MARKE_KURVE_MS), bis: uhrzeit(m.t + MARKE_KURVE_MS) }) } })),
+    text: marken.length > MARKEN_KURVEN ? [t('zeitraum.marken.kurven', { n: zahl(MARKEN_KURVEN) })] : undefined });
 
     teile.push({ titel: t('zeitraum.liste'), tabelle: {
         kopf: [t('detail.beginn'), t('bericht.bezeichnung'), t('detail.dauer'), t('bericht.spalte.min'), t('bericht.spalte.mittel'), t('bericht.spalte.max')],

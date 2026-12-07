@@ -58,6 +58,31 @@ function haltungBand(abschnitte, von, bis) {
             style: `left:${(100 * (h.von - von) / (bis - von)).toFixed(2)}%;width:${(100 * (h.bis - h.von) / (bis - von)).toFixed(2)}%`, text: t('lage.' + h.haltung) }))));
 }
 
+// Pulskurven um die Marken in die Platzhalter (.marke-kurve) zeichnen – Einzelbericht und Bericht über einen Zeitraum.
+// punkteFuer(platz) liefert die Pulswerte der Aufzeichnung, markenFuer(von, bis, platz) die einzuzeichnenden Marken mit Nummer.
+// Ohne bereich wird er aus allen Kurven gemeinsam bestimmt (gleiche Skala für alle). Gibt die neuen Spur-Objekte zurück.
+function zeichneUmMarken(blatt, punkteFuer, markenFuer, bereich = null) {
+    const plaetze = [...blatt.querySelectorAll('.marke-kurve')].map((platz) => {
+        const von = Number(platz.dataset.von), bis = Number(platz.dataset.bis);
+        return { platz, von, bis, teil: punkteFuer(platz).filter((p) => p.t >= von - STILLE_MS && p.t <= bis) };
+    });
+    if (!bereich) {
+        let min = Infinity, max = -Infinity;
+        for (const { teil } of plaetze) for (const p of teil) { if (p.w < min) min = p.w; if (p.w > max) max = p.w; }
+        bereich = Number.isFinite(min) ? wertebereich(min, max, { schritt: 20, mindestSpanne: 40 }) : null;
+    }
+    const neu = [];
+    for (const { platz, von, bis, teil } of plaetze) {
+        if (teil.length < 2 || !bereich) { platz.closest('.marke-kurve-teil').hidden = true; continue; }       // Titel, Kurve und Haltung zusammen
+        const spur = new Spur(platz, { fensterMs: bis - von, zeitFein: 60_000, zeitKraeftig: 5 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich,
+            lueckeMs: Infinity, endpunkt: false, randLinks: 36, name: platz.dataset.name, achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
+        const dicht = verdichte(teil, { von, bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });
+        spur.setze(dicht.punkte, bis, { luecken: dicht.luecken, marken: markenFuer(von, bis, platz) });
+        neu.push(spur);
+    }
+    return neu;
+}
+
 // Ein Abschnitt des Berichts als Knoten: Zeilen, Tabelle, EKG-Streifen, Absätze.
 function abschnittKnoten(a, ekg = [], quer = false, mass = MASSSTAEBE.ueblich) {
     return el('section', a.streifen?.some((s) => !s.ohneEkg) ? { class: 'bricht mit-streifen' } : a.streifen ? { class: 'bricht' } : a.verfahren ? { class: 'bricht verfahren' } : a.tabelle?.zeilen.length > 12 ? { class: 'bricht' } : {},
@@ -74,7 +99,7 @@ function abschnittKnoten(a, ekg = [], quer = false, mass = MASSSTAEBE.ueblich) {
         a.streifen?.map((st) => el('figure', { class: st.kurve ? 'ekg-bild um-marke' : 'ekg-bild' }, el('figcaption', { class: 'klein', text: st.titel }),
             // Pulskurve um die Marke: Platzhalter, die Kurve zeichnet zeichne() hinein, sobald der Platz feststeht.
             st.kurve && el('div', { class: 'marke-kurve-teil' }, el('div', { class: 'marke-kurve-name klein', text: st.kurve.titel }),
-                el('div', { class: 'streifen stunde marke-kurve', 'data-von': String(st.kurve.von), 'data-bis': String(st.kurve.bis), 'data-name': st.kurve.titel }),
+                el('div', { class: 'streifen stunde marke-kurve', 'data-von': String(st.kurve.von), 'data-bis': String(st.kurve.bis), 'data-name': st.kurve.titel, 'data-quelle': st.quelle ?? '', 'data-nr': String(st.nr ?? '') }),
                 haltungBand(st.kurve.haltung ?? [], st.kurve.von, st.kurve.bis)),
             !st.ohneEkg && el('div', { class: 'ekg-zeilen' }, ekgStreifen(ekg, st.von, st.bis, { name: st.titel, zeitText: (ms) => uhrzeit(ms, true), zeileMs: quer ? mass.zeileQuerMs : mass.zeileMs, mmJeS: mass.mmJeS, mmJeMv: mass.mmJeMv })))),
         a.verfahren ? el('div', { class: 'verfahren-text' }, (a.text ?? []).map((absatz) => el('p', { class: 'lauf klein', text: absatz })))
@@ -87,6 +112,12 @@ let eigenVon = '', eigenBis = '';        // eigener Zeitraum als „JJJJ-MM-TT�
 let zeitraumWort = '';         // nur Aufzeichnungen mit dieser Bezeichnung oder diesem Schlagwort ('' = alle)
 export function ansichtZeitraum() {
     const blatt = el('article', { class: 'bericht' }, el('p', { class: 'leise', text: t('zeitraum.laedt') }));
+    // Kurven an den Marken (canvas): beim Drucken Papierfarben und neu zeichnen, wie im Einzelbericht.
+    let spuren = [];
+    const entferneSpuren = () => { for (const s of spuren) s.entferne(); spuren = []; };
+    const papierFarben = (an) => { blatt.classList.toggle('papier', an); for (const s of spuren) s._zeichne(); };
+    const vorDruck = () => papierFarben(true), nachDruck = () => papierFarben(false);
+    window.addEventListener('beforeprint', vorDruck); window.addEventListener('afterprint', nachDruck);
     const stand = el('p', { class: 'lauf klein', role: 'status', hidden: true });
     const zumSelbstKopieren = el('textarea', { class: 'code', readonly: true, rows: 8, hidden: true });
     const nameFeld = el('input', { type: 'text', maxlength: 80, autocomplete: 'off', value: app.einstellungen.berichtName ?? '' });
@@ -152,6 +183,13 @@ export function ansichtZeitraum() {
                     el('p', { class: 'leise klein', style: 'margin-top:6px', text: t('zeitraum.bild.text') })),
                 abschnittKnoten(a),
             ]));
+        entferneSpuren();
+        const punkteVon = new Map();
+        spuren = zeichneUmMarken(blatt, (platz) => {
+            const id = platz.dataset.quelle;
+            if (!punkteVon.has(id)) punkteVon.set(id, (geladen.get(id) ?? []).filter((n) => n.puls > 0).map((n) => ({ t: n.t, w: n.puls })));
+            return punkteVon.get(id);
+        }, (von, bis, platz) => [{ t: (von + bis) / 2, nr: Number(platz.dataset.nr) || 1 }]);
     };
     nameFeld.addEventListener('change', () => { app.aendereEinstellung({ berichtName: nameFeld.value.trim().slice(0, 80) }); zeichne(); });
     const kopiere = async () => {
@@ -175,11 +213,11 @@ export function ansichtZeitraum() {
                 el('span', { class: 'leise klein', text: t('bericht.grenzeFeld.zeitraum') })),
             papier,
             el('div', { class: 'knopfreihe', style: 'margin-top:14px' },
-                el('button', { class: 'knopf', type: 'button', text: t('bericht.drucken'), beiClick: () => window.print() }),
+                el('button', { class: 'knopf', type: 'button', text: t('bericht.drucken'), beiClick: () => { papierFarben(true); window.print(); } }),
                 el('button', { class: 'knopf still', type: 'button', text: t('bericht.kopieren'), beiClick: kopiere })),
             stand, zumSelbstKopieren),
         el('div', { class: 'block' }, blatt)],
-        entferne: () => { gilt = false; setzePapier(null); },
+        entferne: () => { gilt = false; setzePapier(null); entferneSpuren(); window.removeEventListener('beforeprint', vorDruck); window.removeEventListener('afterprint', nachDruck); },
     };
 }
 
@@ -323,16 +361,8 @@ export function ansichtBericht(id) {
             for (const p of punkte) { if (p.w < min) min = p.w; if (p.w > max) max = p.w; }
             const bereich = punkte.length > 1 ? wertebereich(min, max, { schritt: 20, mindestSpanne: 40 }) : null;
             // Pulskurven um die Marken: gleiche Skala wie die Stunden-Zeilen, Raster 1 und 5 Minuten.
-            for (const platz of blatt.querySelectorAll('.marke-kurve')) {
-                const von = Number(platz.dataset.von), bis = Number(platz.dataset.bis);
-                const teil = punkte.filter((p) => p.t >= von - STILLE_MS && p.t <= bis);
-                if (teil.length < 2 || !bereich) { platz.closest('.marke-kurve-teil').hidden = true; continue; }       // Titel, Kurve und Haltung zusammen
-                const spur = new Spur(platz, { fensterMs: bis - von, zeitFein: 60_000, zeitKraeftig: 5 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich,
-                    lueckeMs: Infinity, endpunkt: false, randLinks: 36, name: platz.dataset.name, achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
-                const dicht = verdichte(teil, { von, bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });
-                spur.setze(dicht.punkte, bis, { luecken: dicht.luecken, marken: kopf.marken.map((m, i) => ({ ...m, nr: i + 1 })).filter((m) => m.t >= von && m.t <= bis) });
-                spuren.push(spur);
-            }
+            if (bereich) spuren.push(...zeichneUmMarken(blatt, () => punkte, (von, bis) => kopf.marken.map((m, i) => ({ ...m, nr: i + 1 })).filter((m) => m.t >= von && m.t <= bis), bereich));
+            else for (const platz of blatt.querySelectorAll('.marke-kurve')) platz.closest('.marke-kurve-teil').hidden = true;
             if (stunden.length) {
                 for (const s of stunden) {
                     const spur = new Spur(s.knoten, { fensterMs: 3600_000, zeitFein: 5 * 60_000, zeitKraeftig: 15 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich,

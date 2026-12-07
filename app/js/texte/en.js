@@ -716,6 +716,7 @@ export default {
     'kurz.atmen.zyklus': 'Breath {n} of {von} – {rest} s left',
     'kurz.starten': 'Start',
     'kurz.atmen.takt.probieren': 'Try the tones',
+    'zeitraum.marken.kurven': 'Heart rate curves are shown for the first {n} markers; the rest only in the table.',
     'zeitraum.ablauf': 'Own sequences',
     'zeitraum.ablauf.wechsel': 'After the change',
     'zeitraum.ablauf.wechsel.ohne': 'minute {minute}: {puls}',
