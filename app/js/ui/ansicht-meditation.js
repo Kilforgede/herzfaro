@@ -37,6 +37,7 @@ function lauf() {
     return {
         werte, entferne: sekundenTakt(m.beginn, werte),
         knoten: [
+            app.quelle?.art === 'uebung' && el('div', { class: 'block live-marke', style: 'margin-bottom:10px' }, el('span', { class: 'uebung-marke', text: t('uebung.marke') })),
             el('section', { class: 'block' }, el('h1', { class: 'titel', text: m.titel }),
                 !m.aufgezeichnet && el('p', { class: 'leise klein', style: 'margin-top:6px', text: t(app.rekorder.kopf?.langzeit ? 'meditation.inLangzeit' : 'meditation.nurHoeren') })),
             el('section', { class: 'block' }, satz),

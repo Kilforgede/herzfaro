@@ -88,6 +88,8 @@ function lauf() {
     return {
         werte, entferne: stoppe,
         knoten: [
+            // Mit dem Übungs-Sensor auch hier sagen, dass die Werte nicht echt sind (wie in der Messansicht).
+            app.quelle?.art === 'uebung' && el('div', { class: 'block live-marke', style: 'margin-bottom:10px' }, el('span', { class: 'uebung-marke', text: t('uebung.marke') })),
             el('section', { class: 'block' }, el('h1', { class: 'titel', text: t(kopf[0]) }), el('p', { class: 'lauf leise', style: 'margin-top:8px', text: t(kopf[1]) })),
             phase !== 'aufstehen' && el('div', { class: 'zahlzeile', style: 'margin-top:18px' }, uhr, unterUhr),
             phase === 'aufstehen' && el('section', { class: 'block' }, el('button', { class: 'knopf riesig', type: 'button', text: t('test.ichStehe'), beiClick: () => app.testIchStehe() })),
