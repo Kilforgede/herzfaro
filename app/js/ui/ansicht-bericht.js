@@ -217,7 +217,7 @@ export function ansichtBericht(id) {
         const LEER = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
         const ganzZeige = (nr, an) => { const b = ganzBilder[nr], a = ganzAdressen[nr]; if (b && a) { const ziel = an || ganzAlle ? a : LEER; if (b.getAttribute('src') !== ziel) b.src = ziel; } };
         const ganzAlleZeigen = async (an) => {
-            ganzAlle = an;
+            ganzAlle = an || !ganzBeobachter;              // ohne Beobachter (am Rechner) bleiben immer alle geladen
             ganzBilder.forEach((b, nr) => ganzZeige(nr, an || b.dataset.nah === '1'));
             if (an) await Promise.all(ganzBilder.filter((b) => b.decode && ganzAdressen[ganzBilder.indexOf(b)]).map((b) => b.decode().catch(() => {})));
         };
@@ -243,7 +243,9 @@ export function ansichtBericht(id) {
                 return bild;
             });
             ganzBilder = bilder;
-            if (typeof IntersectionObserver === 'function') {
+            // Nur auf Geräten mit Fingerbedienung (Handy, Tablet): am Rechner ist Speicher kein Problem, und beim Drucken über das Menü des
+            // Browsers (Strg+P) wären fern liegende Blätter sonst noch nicht geladen.
+            if (typeof IntersectionObserver === 'function' && window.matchMedia?.('(pointer: coarse)').matches) {
                 ganzBeobachter = new IntersectionObserver((eintraege) => {
                     for (const e of eintraege) { const b = e.target.querySelector('img'), nr = bilder.indexOf(b); b.dataset.nah = e.isIntersecting ? '1' : ''; ganzZeige(nr, e.isIntersecting); }
                 }, { rootMargin: '1200px 0px' });
