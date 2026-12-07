@@ -240,6 +240,9 @@ a.verweis { color: var(--tinte); text-underline-offset: 3px; display: inline-fle
 .marken-liste > li { counter-increment: marke; display: grid; grid-template-columns: 30px auto 1fr; gap: 12px; align-items: baseline; padding: 12px 0; border-bottom: 1px solid var(--raster); }
 .marken-liste > li::before { content: counter(marke); background: var(--tinte); color: var(--papier); font-size: 14px; text-align: center; border-radius: 3px; padding: 1px 0; }
 .marken-liste.ohne-nummer > li { grid-template-columns: auto 1fr; }
+/* Marke mit EKG: die ganze Zeile ist ein Knopf zum EKG an dieser Stelle */
+.marken-liste > li > .marke-knopf { grid-column: 2 / 4; display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: baseline; min-height: var(--ziel); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.marken-liste .text .dazu { display: block; color: var(--tinte-3); font-size: 15px; margin-top: 2px; }
 .marken-liste.ohne-nummer > li::before { content: none; display: none; }
 .marken-liste .zeit { color: var(--tinte-2); }
 .marken-liste .text { font-weight: 700; overflow-wrap: anywhere; }
@@ -280,7 +283,9 @@ textarea.code { font: 400 14px/1.4 ui-monospace, monospace; color: var(--tinte);
 .bericht .streifen { margin-left: calc(-1 * var(--rand)); margin-right: calc(-1 * var(--rand)); }
 /* Kurve je Uhrstunde: gleiche Skala und gleiches Raster in jeder Zeile, eine Zeile bricht nie über zwei Seiten */
 .stunde-zeile { margin-top: 10px; break-inside: avoid; }
-.bericht section.kurve-stunden { break-inside: auto; }      /* viele Stunden: darf über Seiten laufen, nur eine Zeile nicht */
+.bericht section.kurve-stunden { break-inside: auto; }
+.bericht section.verfahren p { font-size: 14px; margin-top: 6px; }
+@media print { .bericht section.verfahren p { font-size: 8.5pt; line-height: 1.35; } }      /* viele Stunden: darf über Seiten laufen, nur eine Zeile nicht */
 .stunde-name { color: var(--tinte-2); }
 .streifen.stunde { height: 130px; margin-top: 2px; }
 
@@ -405,7 +410,7 @@ div.schalt-zeile { cursor: default; }
 
 /* ── Ganzes EKG verkleinert: ein Blatt je Stunde als Bild (ui/ekg-ganz.js) ── */
 .ekg-ganz { margin-top: 26px; }
-.ekg-betrachter-leer { display: grid; place-items: center; align-content: center; gap: 12px; min-height: 120px; text-align: center; }
+.ekg-luecke { margin: 4px 0; padding: 2px 0; border-top: 1px dashed var(--raster); border-bottom: 1px dashed var(--raster); text-align: center; }
 .ekg-ganz-blatt { margin: 14px 0 0; }
 .ekg-ganz-blatt figcaption { margin-bottom: 4px; color: var(--tinte-2); }
 .ekg-ganz-blatt img { display: block; width: 100%; height: auto; background: #fff; border: 1px solid var(--raster); }

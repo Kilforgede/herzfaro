@@ -31,8 +31,12 @@ test('Bericht: Abschnitte und Kernwerte einer geführten Messung, Text-Fassung v
     setzeSprache('de');
     const { kopf, nachrichten, jetzt } = await testAufzeichnung();
     const bericht = baueBericht(kopf, nachrichten, { name: 'Erika Beispiel', jetzt });
-    assert.deepEqual(bericht.abschnitte.map((a) => a.titel), ['Aufzeichnung', 'Puls über die ganze Aufzeichnung', 'Messprotokoll: Liegen und Stehen', 'Schwankung von Schlag zu Schlag',
-        'Marken', 'Notiz', 'Pulsverlauf in Zahlen (je 1 min)', 'Gerät, Verfahren und Messgüte', 'Was dieser Bericht nicht enthält']);
+    assert.deepEqual(bericht.abschnitte.map((a) => a.titel), ['Überblick', 'Marken', 'Messprotokoll: Liegen und Stehen', 'Schwankung von Schlag zu Schlag',
+        'Notiz', 'Pulsverlauf in Zahlen (je 1 min)', 'Gerät, Verfahren und Grenzen der Messung']);
+    // Erklärungen stehen nur noch gesammelt am Ende, nicht mehr in den Abschnitten mit Messwerten.
+    assert.ok(bericht.abschnitte.slice(0, -1).every((a) => !a.text?.length || a.titel === 'Notiz'));
+    const marken = bericht.abschnitte[1];
+    assert.deepEqual(marken.tabelle.kopf.slice(0, 3), ['Nr.', 'Uhrzeit', 'Marke des Nutzers']);
     const protokoll = bericht.abschnitte[2];
     assert.equal(protokoll.tabelle.zeilen.length, 10);
     assert.match(protokoll.tabelle.zeilen[4].join(' '), /^5 8[4-8] \+2[2-6]$/);
@@ -80,17 +84,17 @@ test('Bericht: mit EKG steht ein Anhang mit Streifen um die Marke und am höchst
     const { kopf, nachrichten, jetzt } = await testAufzeichnung();
     const ekg = Array.from({ length: 1600 }, (_, b) => ({ t: kopf.beginn + b * 73 * (1000 / 130), schrittMs: 1000 / 130, luecke: false, werte: new Int16Array(73) }));
     const bericht = baueBericht(kopf, nachrichten, { jetzt, ekg });
-    const anhang = bericht.abschnitte.at(-1);
-    assert.equal(anhang.titel, 'Anhang: EKG-Streifen');
-    assert.ok(anhang.streifen.length >= 2 && anhang.streifen.length <= 4);
+    const anhang = bericht.abschnitte.find((a) => a.titel === 'Anhang: EKG-Streifen');
+    assert.ok(anhang.streifen.length >= 1 && anhang.streifen.length <= 3);
     assert.ok(anhang.streifen.some((s) => /längster Schlagabstand laut Gerät \(\d,\d\d s\)/.test(s.titel)));
-    assert.ok(anhang.streifen.some((s) => s.titel.includes('Marke „aufgestanden“')));
+    // Der Streifen an der Marke steht bei den Marken.
+    assert.ok(bericht.abschnitte.find((a) => a.titel === 'Marken').streifen.some((s) => /Marke 1 „aufgestanden“/.test(s.titel)));
     assert.ok(anhang.streifen.some((s) => s.titel.includes('höchster Puls der Aufzeichnung')));
     const text = berichtAlsText(bericht);
     assert.ok(text.includes('Streifen 1: ') && text.includes('25 mm je Sekunde und 10 mm je Millivolt') && text.includes('130 Werte je Sekunde') && text.includes('Druckfassung'));
     assert.ok(!baueBericht(kopf, nachrichten, { jetzt }).abschnitte.some((a) => a.streifen));
     // Sparsamer Maßstab: 60 Sekunden je Streifen, der Text nennt den Maßstab und sagt, dass er verkleinert ist.
-    const sparsam = baueBericht(kopf, nachrichten, { jetzt, ekg, massstab: 'sparsam' }), anhangSparsam = sparsam.abschnitte.at(-1);
+    const sparsam = baueBericht(kopf, nachrichten, { jetzt, ekg, massstab: 'sparsam' }), anhangSparsam = sparsam.abschnitte.find((a) => a.titel === 'Anhang: EKG-Streifen');
     assert.ok(anhangSparsam.streifen.every((s) => s.bis - s.von === 60_000));
     const textSparsam = berichtAlsText(sparsam);
     assert.ok(textSparsam.includes('12,5 mm je Sekunde und 5 mm je Millivolt') && textSparsam.includes('0,08 s und 0,2 mV') && textSparsam.includes('sparsamen Maßstab'));
@@ -124,16 +128,16 @@ test('Bericht: eine lange Aufzeichnung bekommt die Stundenübersicht mit Tag und
     assert.deepEqual(grenzen.tabelle.kopf, ['Lage', 'Messzeit', 'über 100', 'unter 50']);
     assert.deepEqual(grenzen.tabelle.zeilen.map((z) => z[0]), ['liegend, ruhig', 'aufrecht, ruhig (Sitzen oder Stehen)', 'ohne Lagesensor', 'zusammen']);
     assert.deepEqual(grenzen.tabelle.zeilen.at(-1), ['zusammen', '3 h 00 min', '0 s', '0 s']);
-    assert.match(grenzen.text.join(' '), /Sheldon.*ACC\/AHA\/HRS 2018/);
-    assert.ok(!grenzen.text.join(' ').includes('{'), 'alle Platzhalter gefüllt');
+    assert.match(grenzen.erklaerung.join(' '), /Sheldon.*ACC\/AHA\/HRS 2018/);
+    assert.ok(!grenzen.erklaerung.join(' ').includes('{'), 'alle Platzhalter gefüllt');
     const mitEigener = baueBericht(kopf, nachrichten, { jetzt: beginn + sekunden * 1000, lage, eigeneGrenze: 70 }).abschnitte.find((a) => a.titel === grenzen.titel);
     assert.equal(mitEigener.tabelle.kopf.at(-1), 'über 70 (eigene Grenze)');
     assert.deepEqual(mitEigener.tabelle.zeilen.at(-1).slice(-1), ['1 h 30 min']);      // die 90 Minuten mit Puls 75
-    assert.match(mitEigener.text.at(-1), /selbst gewählt/);
+    assert.match(mitEigener.erklaerung.at(-1), /selbst gewählt/);
     const ohneLage = baueBericht(kopf, nachrichten, { jetzt: beginn + sekunden * 1000 }).abschnitte.find((a) => a.titel === grenzen.titel);
     assert.deepEqual(ohneLage.tabelle.zeilen.map((z) => z[0]), ['zusammen']);
-    assert.match(ohneLage.text[0], /Ohne Lagesensor/);
-    assert.match(grenzen.text[0], /In Bewegung/);
+    assert.match(ohneLage.erklaerung[0], /Ohne Lagesensor/);
+    assert.match(grenzen.erklaerung[0], /In Bewegung/);
     assert.ok(!baueBericht({ ...kopf, ende: beginn + 3600_000 }, nachrichten.slice(0, 3600), {}).abschnitte.some((a) => a.titel === 'Puls je Stunde'));
     // Ein Lage-Eintrag mit falscher Zeit 30 Stunden später bringt keine zusätzliche Stunde und keinen Haltungs-Abschnitt.
     const mitAusreisser = baueBericht(kopf, nachrichten, { jetzt: beginn + sekunden * 1000, lage: [...lage, { t: beginn + 30 * 3600_000, x: -980, y: 0, z: 100, bewegung: 5 }] });

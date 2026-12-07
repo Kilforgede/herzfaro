@@ -14,6 +14,12 @@ export function ganzMass(quer) {
     return { ...b, mmJeS: (b.breite - RAND_LINKS - RAND_RECHTS) / (GANZ.zeileMs / 1000), mmJeMv: GANZ.mmJeMv };
 }
 
+/** Größe des Bildes eines Blatts in Bildpunkten – damit die Seite den Platz freihält, bevor das Bild gezeichnet ist. */
+export function ganzBildGroesse(seite, quer) {
+    const mass = ganzMass(quer);
+    return { breite: Math.round(mass.breite * PX), hoehe: Math.round((KOPF + seite.zeilen * mass.zeile + FUSS) * PX) };
+}
+
 /**
  * Zeichnet ein Blatt und gibt es als PNG zurück.
  * @param {Array} bloecke  EKG-Blöcke der Aufzeichnung (entpackeEkg)

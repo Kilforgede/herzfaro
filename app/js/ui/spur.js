@@ -128,7 +128,7 @@ export class Spur {
             const px = Math.round(x(m.t)) + 0.5;
             if (px < 0 || px > breite) return;
             b.strokeStyle = farbe('--tinte-2'); b.lineWidth = 1.5; b.setLineDash([4, 4]); linie(px, 0, px, hoehe); b.setLineDash([]);
-            const text = String(i + 1), tb = Math.max(18, b.measureText(text).width + 8), kx = Math.min(breite - tb / 2 - 2, Math.max(tb / 2 + 2, px));
+            const text = String(m.nr ?? i + 1), tb = Math.max(18, b.measureText(text).width + 8), kx = Math.min(breite - tb / 2 - 2, Math.max(tb / 2 + 2, px));
             b.fillStyle = farbe('--tinte'); b.fillRect(kx - tb / 2, hoehe - 20, tb, 18);
             b.fillStyle = papier; b.fillText(text, kx, hoehe - 3);
         });

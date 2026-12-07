@@ -180,6 +180,11 @@ Beim Ruhepuls taugt der Bevölkerungsvergleich nur als Rahmen. Je 10 Schläge me
 
 Für Menschen mit ME/CFS oder Long COVID gehören Belastungstests versteckt oder deutlich gewarnt, weil Anstrengung eine Verschlechterung auslösen kann. Für die Unterscheidung von Panik und Rhythmusstörung gibt es kein geprüftes Verfahren aus dem Puls allein; hier bleibt nur die Marke mit gespeicherter Kurve für den Arzt.
 
+**Puls um die Marken (gebaut 07.12.2026, `kern/marken.js`).** Kein Verfahren aus der Literatur, nur Mittelwerte der Pulswerte des
+Geräts in festen Fenstern (eigene Festlegung, im Bericht genannt): 5 Minuten vor der Marke, 1 Minute davor bis 1 Minute danach, 5 Minuten
+danach, dazu der höchste Wert in den 5 Minuten danach; ein Mittel nur bei mindestens 80 % Sekunden mit Wert (wie `kern/kurztest.js`).
+Grenze: Die Person setzt die Marke selbst, ihr Zeitpunkt liegt oft etwas neben dem Ereignis.
+
 **Eigener Ablauf (gebaut 07.12.2026, `kern/ablauf.js`; Entscheidung des Nutzers #17).** Kein neues Verfahren: Die Person reiht
 Schritte aneinander (liegen/sitzen/stehen je 1–30 min, „tief atmen“ 1 min). Puls und RMSSD je Abschnitt wie überall (`kern/kennzahlen.js`,
 Abschnitt 4), Pulsänderung nach jedem Wechsel wie im Messprotokoll „Liegen und Stehen“ (Abschnitt 2: Ausgangswert letzte 2 Minuten,

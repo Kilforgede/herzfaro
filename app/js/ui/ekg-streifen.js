@@ -19,10 +19,11 @@ const mm = (w) => Math.round(w * 100) / 100;
  * Seite zu rutschen.
  * @param {Array} bloecke  EKG-Blöcke der Aufzeichnung (entpackeEkg)
  * @param {{name:string, zeitText:(ms:number)=>string, zeileMs?:number}} o  name = Beschreibung für Vorlese-Programme;
- *        zeileMs = Zeit je Zeile (6 s passen auf ein Blatt im Hochformat, 10 s im Querformat)
+ *        zeileMs = Zeit je Zeile (6 s passen auf ein Blatt im Hochformat, 10 s im Querformat);
+ *        eichzacke = false: auch die erste Zeile trägt ihre Uhrzeit statt der Eichzacke (Fortsetzung nach einer Lücke im Betrachter)
  * @returns {SVGElement[]|null}  die Zeilen von oben nach unten; null, wenn im Ausschnitt kein Signal liegt
  */
-export function ekgStreifen(bloecke, von, bis, { name, zeitText, zeileMs = ZEILE_MS, mmJeS = MM_JE_S, mmJeMv = MM_JE_MV }) {
+export function ekgStreifen(bloecke, von, bis, { name, zeitText, zeileMs = ZEILE_MS, mmJeS = MM_JE_S, mmJeMv = MM_JE_MV, eichzacke = true }) {
     const a = ekgAusschnitt(bloecke, von, bis);
     if (!(a.anteil > 0)) return null;
     const zeilen = Math.ceil((bis - von) / zeileMs - 0.001), jeZeile = Math.round(zeileMs / a.schrittMs);
@@ -51,9 +52,9 @@ export function ekgStreifen(bloecke, von, bis, { name, zeitText, zeileMs = ZEILE
             s('g', { transform: `translate(${RAND_LINKS} ${UEBER_ZEILE})` },
                 s('rect', { width: zeileBreite, height: hoehe, fill: `url(#${grob})`, class: 'ekg-papier' }),
                 s('path', { d: weg || 'M0 0', class: 'ekg-spur' })));
-        if (z > 0) bild.append(zeit);
+        if (z > 0 || !eichzacke) bild.append(zeit);
         // Eichzacke vor der ersten Zeile: 1 mV hoch, 0,2 s breit (im üblichen Maßstab 10 mm × 5 mm).
-        if (z === 0) bild.append(s('path', { d: `M0.5 ${mm(UEBER_ZEILE + hoehe)}h1v-${mmJeMv}h${mm(0.2 * mmJeS)}v${mmJeMv}h1`, class: 'ekg-eich' }));
+        if (z === 0 && eichzacke) bild.append(s('path', { d: `M0.5 ${mm(UEBER_ZEILE + hoehe)}h1v-${mmJeMv}h${mm(0.2 * mmJeS)}v${mmJeMv}h1`, class: 'ekg-eich' }));
         bilder.push(bild);
     }
     return bilder;

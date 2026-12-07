@@ -10,7 +10,7 @@ import { AUFRICHTEN_V } from '../kern/aufrichten.js';
 import { liesNachrichten, liesLage, liesEkg } from '../speicher/rekorder.js';
 import { ekgStreifen } from './ekg-streifen.js';
 import { MASSSTAEBE, ganzSeiten, ganzZeilen, ekgDerAufzeichnung } from '../kern/ekg.js';
-import { zeichneGanzSeite, ganzMass } from './ekg-ganz.js';
+import { zeichneGanzSeite, ganzMass, ganzBildGroesse } from './ekg-ganz.js';
 import { baueBericht, berichtAlsText } from '../bericht.js';
 import { baueZeitraumBericht, imZeitraum, zeitraumBeginn, eigenerZeitraum, tagText, hineinreichend } from '../bericht-zeitraum.js';
 import { verdichte, zeitRaster, wertebereich } from '../kern/skala.js';
@@ -44,7 +44,7 @@ const papierStand = (mitEkg) => (istGemischt(mitEkg) ? 'gemischt' : istQuer(mitE
 
 // Ein Abschnitt des Berichts als Knoten: Zeilen, Tabelle, EKG-Streifen, Absätze.
 function abschnittKnoten(a, ekg = [], quer = false, mass = MASSSTAEBE.ueblich) {
-    return el('section', a.streifen ? { class: 'bricht mit-streifen' } : a.tabelle?.zeilen.length > 12 ? { class: 'bricht' } : {},
+    return el('section', a.streifen ? { class: 'bricht mit-streifen' } : a.verfahren ? { class: 'bricht verfahren' } : a.tabelle?.zeilen.length > 12 ? { class: 'bricht' } : {},
         el('h2', { class: 'unter', text: a.titel }),
         a.zeilen?.length && el('dl', {}, a.zeilen.map(([was, wert]) => [el('dt', { text: was }), el('dd', { text: wert })])),
         a.tabelle && (a.nurText
@@ -200,18 +200,24 @@ export function ansichtBericht(id) {
             fuelle(ganz, el('h2', { class: 'unter nicht-drucken', text: t('bericht.ganz.titel') }), fortschritt, blaetter, el('p', { class: 'lauf klein', text: t('bericht.ganz.hinweis') }),
                 ganzZ.ausserhalbMs >= 60_000 && el('p', { class: 'lauf klein', text: t('bericht.ganz.ausserhalb', { dauer: dauerLang(ganzZ.ausserhalbMs / 1000) }) }));
             const schrift = getComputedStyle(document.body).fontFamily;
+            // Alle Blätter gleich mit ihrer Größe anlegen (Bild noch leer) – sonst wächst die Seite beim Zeichnen Blatt für Blatt und
+            // springt, während man liest oder scrollt. Die Bilder kommen danach nacheinander hinein.
+            const bilder = seiten.map((s, nr) => {
+                const von = uhrzeit(s.von), bis = uhrzeit(Math.min(s.bis, ekgBis)), g = ganzBildGroesse(s, quer);
+                const bild = el('img', { alt: t('bericht.ganz.bildName', { von, bis }), width: g.breite, height: g.hoehe, style: `--breite-mm:${mass.breite}mm` });
+                blaetter.append(el('figure', { class: 'ekg-ganz-blatt' },
+                    el('figcaption', { class: 'klein', text: t('bericht.ganz.blatt', { datum: datumKurz(s.von), von, bis, nr: zahl(nr + 1), n: zahl(seiten.length), mmS: zahl(mass.mmJeS, 1), mmMv: zahl(mass.mmJeMv, 1) }) }), bild));
+                return bild;
+            });
             for (let nr = 0; nr < seiten.length; nr++) {
                 setzeText(fortschritt, t('bericht.ganz.laedt', { nr: zahl(nr + 1), n: zahl(seiten.length) }));
-                await new Promise((weiter) => setTimeout(weiter, 0));            // die Seite bleibt bedienbar
+                await new Promise((weiter) => setTimeout(weiter, 30));           // die Seite bleibt bedienbar, auch beim Scrollen
                 if (!gilt || meiner !== ganzLauf) return;
-                const s = seiten[nr], blob = await zeichneGanzSeite(ekg, s, { quer, zeitText: (ms) => uhrzeit(ms), marken: kopf.marken, schrift });
+                const blob = await zeichneGanzSeite(ekg, seiten[nr], { quer, zeitText: (ms) => uhrzeit(ms), marken: kopf.marken, schrift });
                 if (!gilt || meiner !== ganzLauf) return;
-                if (!blob) continue;
+                if (!blob) { bilder[nr].closest('figure').hidden = true; continue; }
                 const adresse = URL.createObjectURL(blob); ganzAdressen.push(adresse);
-                const von = uhrzeit(s.von), bis = uhrzeit(Math.min(s.bis, ekgBis));
-                blaetter.append(el('figure', { class: 'ekg-ganz-blatt' },
-                    el('figcaption', { class: 'klein', text: t('bericht.ganz.blatt', { datum: datumKurz(s.von), von, bis, nr: zahl(nr + 1), n: zahl(seiten.length), mmS: zahl(mass.mmJeS, 1), mmMv: zahl(mass.mmJeMv, 1) }) }),
-                    el('img', { src: adresse, alt: t('bericht.ganz.bildName', { von, bis }), style: `--breite-mm:${mass.breite}mm` })));
+                bilder[nr].src = adresse;
             }
             fortschritt.hidden = true;
         };
@@ -244,14 +250,14 @@ export function ansichtBericht(id) {
             fuelle(blatt,
                 el('h1', { class: 'titel', text: bericht.titel }),
                 el('p', { class: 'lauf klein', style: 'margin-top:6px', text: bericht.hinweis }),
-                bericht.abschnitte.map((a, nr) => [
-                    // Die Kurve steht nach dem Abschnitt zum Puls.
-                    nr === 2 && punkte.length > 1 && el('section', {}, el('h2', { class: 'unter', text: t('bericht.kurve') }), streifen,
+                bericht.abschnitte.map((a) => [
+                    abschnittKnoten(a, ekg, quer, mass),
+                    // Die Kurve steht nach dem Überblick (bericht.js: kurveNach).
+                    a.kurveNach && punkte.length > 1 && el('section', {}, el('h2', { class: 'unter', text: t('bericht.kurve') }), streifen,
                         el('div', { class: 'streifen-fuss', style: 'padding-left:44px' }, el('span', { text: uhrzeit(kopf.beginn) }), el('span', { text: uhrzeit(kopf.beginn + spanne) }))),
-                    nr === 2 && stunden.length > 0 && el('section', { class: 'kurve-stunden' }, el('h2', { class: 'unter', text: t('bericht.kurve.stunden') }),
+                    a.kurveNach && stunden.length > 0 && el('section', { class: 'kurve-stunden' }, el('h2', { class: 'unter', text: t('bericht.kurve.stunden') }),
                         el('p', { class: 'lauf klein', text: t('bericht.kurve.stunden.text') }),
                         stunden.map((s) => el('div', { class: 'stunde-zeile' }, el('div', { class: 'stunde-name klein', text: `${uhrzeit(s.von)}–${uhrzeit(s.bis)}` }), s.knoten))),
-                    abschnittKnoten(a, ekg, quer, mass),
                 ]));
             if (punkte.length > 1) {
                 const spur = new Spur(streifen, { fensterMs: spanne, zeitFein: raster.fein, zeitKraeftig: raster.kraeftig, wertFein: 5, wertKraeftig: 10, mindestSpanne: 40, lueckeMs: Infinity,
@@ -270,7 +276,7 @@ export function ansichtBericht(id) {
                         achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
                     const teil = punkte.filter((p) => p.t >= s.von - STILLE_MS && p.t <= s.bis);
                     const dicht = verdichte(teil, { von: s.von, bis: s.bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });
-                    spur.setze(dicht.punkte, s.bis, { luecken: dicht.luecken, marken: kopf.marken.filter((m) => m.t >= s.von && m.t < s.bis) });
+                    spur.setze(dicht.punkte, s.bis, { luecken: dicht.luecken, marken: kopf.marken.map((m, i) => ({ ...m, nr: i + 1 })).filter((m) => m.t >= s.von && m.t < s.bis) });
                     spuren.push(spur);
                 }
             }

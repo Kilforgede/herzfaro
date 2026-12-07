@@ -17,6 +17,7 @@ import { tagesUebersicht } from '../kern/tage.js';
 import { monatsBlatt, nachTagen, monatWeiter, tagSchluessel } from '../kern/kalender.js';
 import { ortszeit, entpackeRuhe, ueblicheBereiche, zelleFuer, stufeFuer, TAGE_MINDESTENS, EINSCHWING_MS, FENSTER_MS } from '../kern/anspannung.js';
 import { ekgBetrachter } from './ekg-betrachter.js';
+import { pulsUmMarken } from '../kern/marken.js';
 import { pfeil } from './zeichen.js';
 import { woerterDerAufzeichnungen, passtZuWort } from '../kern/schlagworte.js';
 
@@ -354,8 +355,14 @@ export function ansichtDetail(id) {
             schwankung?.knoten,
             el('section', { class: 'block' },
                 el('h2', { class: 'unter', text: t('detail.marken') }),
+                // Je Marke der Puls davor, dabei und danach (kern/marken.js, wie im Bericht); mit EKG springt ein Tipp dorthin.
                 kopf.marken.length
-                    ? el('ol', { class: 'marken-liste' }, kopf.marken.map((m) => el('li', {}, el('span', { class: 'zeit', text: markenZeit(m) }), el('span', { class: 'text', text: m.text }))))
+                    ? el('ol', { class: 'marken-liste' }, pulsUmMarken(nachrichten, lageIn, kopf.marken).map((m, i) => {
+                        const w = (x) => (x === null ? '–' : zahl(Math.round(x)));
+                        const inhalt = [el('span', { class: 'zeit', text: markenZeit(kopf.marken[i]) }),
+                            el('span', { class: 'text' }, m.text, el('small', { class: 'dazu', text: t('marken.puls', { davor: w(m.davor), um: w(m.um), danach: w(m.danach) }) }))];
+                        return el('li', {}, betrachter ? el('button', { class: 'marke-knopf', type: 'button', 'aria-label': t('marken.zumEkg', { text: m.text }), beiClick: () => betrachter.zeige(m.t) }, inhalt) : inhalt);
+                    }))
                     : el('p', { class: 'leise', style: 'margin-top:6px', text: t('detail.keineMarken') })),
             betrachter?.knoten,
             kopf.notiz && el('section', { class: 'block' }, el('h2', { class: 'unter', text: t('detail.notiz') }), el('p', { class: 'notiz lauf', style: 'margin-top:6px', text: kopf.notiz })),
