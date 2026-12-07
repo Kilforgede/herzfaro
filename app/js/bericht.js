@@ -55,7 +55,8 @@ export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), 
     const haltung = haltungsAbschnitte(lage, nachrichten);
     const haltungSumme = (art) => haltung.filter((h) => h.haltung === art).reduce((s, h) => s + (h.bis - h.von), 0) / 1000;
     const gleicherTag = new Date(kopf.beginn).toDateString() === new Date(ende).toDateString();
-    teile.push({ titel: t('bericht.ueberblick'), kurveNach: true, zeilen: [
+    // stundenNach: die Kurve je Uhrstunde folgt den Marken (oder, ohne Marken, dem Überblick) – die Marken stehen so immer vorn.
+    teile.push({ titel: t('bericht.ueberblick'), kurveNach: true, stundenNach: !kopf.marken?.length, zeilen: [
         name && [t('bericht.name'), name],
         [t('bericht.bezeichnung'), [kopf.art || t('verlauf.ohneNamen'), kopf.schlagworte?.length ? `(${kopf.schlagworte.join(', ')})` : ''].filter(Boolean).join(' ')],
         [t('bericht.zeitraum'), `${zeitpunkt(kopf.beginn)} – ${gleicherTag ? uhrzeit(ende) : zeitpunkt(ende)} (${dauerLang(z.dauerS)})`],
@@ -77,7 +78,7 @@ export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), 
         const um = pulsUmMarken(nachrichten, lage, kopf.marken), mitLage = lage.length > 0, w = (x) => (x === null ? '–' : rund(x));
         const stellen = ekgIn.length ? streifenStellen({ marken: kopf.marken }, [], ekgVon, ekgBis, mass.streifenMs) : [];
         const nummer = (m) => um.find((x) => x.t === m.t && x.text === m.text)?.nr;
-        teile.push({ titel: t('detail.marken'),
+        teile.push({ titel: t('detail.marken'), stundenNach: true,
             tabelle: { kopf: [t('ablauf.spalte.nr'), t('bericht.spalte.zeit'), t('bericht.spalte.marke'), ...(mitLage ? [t('haltung.spalte.haltung')] : []),
                 t('bericht.marken.davor'), t('bericht.marken.um'), t('bericht.marken.danach'), t('bericht.marken.hoechster')],
                 zeilen: um.map((m) => [zahl(m.nr), uhrzeit(m.t, true), m.text, ...(mitLage ? [m.haltung ? t('lage.' + m.haltung) : '–'] : []), w(m.davor), w(m.um), w(m.danach), m.hoechsterDanach === null ? '–' : zahl(m.hoechsterDanach)]) },

@@ -548,7 +548,7 @@ export default {
     'kalender.monatLeer': 'There is no recording in this month.',
     'zeitraum.verfahren.tests': 'How this was calculated: heart rate lying down is the mean of the last 2 minutes before standing up. While standing, each full minute is averaged; shown is the largest change compared with the heart rate lying down in minutes 2 to 10 (the first minute is left out because the heart rate briefly overshoots in everyone after standing up). The device does not measure blood pressure; the values were entered by hand. All minute values are in the measurement report of the individual recording.',
     'bericht.kurve.stunden': 'Heart rate per hour as a curve',
-    'bericht.kurve.stunden.text': 'One row per clock hour, all rows on the same scale. Fine vertical lines every 5 minutes, bold ones every 15 minutes; horizontal every 10 beats per minute. Shaded: time without signal.',
+    'bericht.kurve.stunden.text': 'One row per clock hour, same scale. Grid: 5 and 15 minutes, 10 beats per minute; shaded: no signal; numbers: markers.',
     'bericht.kurve.stunde': 'Heart rate from {von} to {bis}',
     'bericht.papier': 'Paper for print and PDF',
     'bericht.papier.hoch': 'Portrait',

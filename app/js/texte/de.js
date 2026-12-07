@@ -548,7 +548,7 @@ export default {
     'kalender.monatLeer': 'In diesem Monat gibt es keine Aufzeichnung.',
     'zeitraum.verfahren.tests': 'So wurde gerechnet: Puls im Liegen ist das Mittel der letzten 2 Minuten vor dem Aufstehen. Im Stehen wird je ganze Minute gemittelt; genannt ist die größte Änderung gegenüber dem Puls im Liegen in Minute 2 bis 10 (die erste Minute bleibt außen vor, weil der Puls nach dem Aufstehen bei jedem Menschen kurz überschwingt). Blutdruck misst das Gerät nicht; die Werte sind selbst eingetragen. Alle Minutenwerte stehen im Messbericht der einzelnen Aufzeichnung.',
     'bericht.kurve.stunden': 'Puls je Stunde als Kurve',
-    'bericht.kurve.stunden.text': 'Eine Zeile je Uhrstunde, alle Zeilen mit derselben Skala. Feine senkrechte Linien alle 5 Minuten, kräftige alle 15 Minuten; waagrecht alle 10 Schläge je Minute. Getönt: Zeit ohne Signal.',
+    'bericht.kurve.stunden.text': 'Eine Zeile je Uhrstunde, gleiche Skala. Raster: 5 und 15 Minuten, 10 Schläge je Minute; getönt: ohne Signal; Nummern: Marken.',
     'bericht.kurve.stunde': 'Puls von {von} bis {bis}',
     'bericht.papier': 'Papier für Druck und PDF',
     'bericht.papier.hoch': 'Hochformat',

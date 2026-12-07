@@ -255,7 +255,7 @@ export function ansichtBericht(id) {
                     // Die Kurve steht nach dem Überblick (bericht.js: kurveNach).
                     a.kurveNach && punkte.length > 1 && el('section', {}, el('h2', { class: 'unter', text: t('bericht.kurve') }), streifen,
                         el('div', { class: 'streifen-fuss', style: 'padding-left:44px' }, el('span', { text: uhrzeit(kopf.beginn) }), el('span', { text: uhrzeit(kopf.beginn + spanne) }))),
-                    a.kurveNach && stunden.length > 0 && el('section', { class: 'kurve-stunden' }, el('h2', { class: 'unter', text: t('bericht.kurve.stunden') }),
+                    a.stundenNach && stunden.length > 0 && el('section', { class: 'kurve-stunden' }, el('h2', { class: 'unter', text: t('bericht.kurve.stunden') }),
                         el('p', { class: 'lauf klein', text: t('bericht.kurve.stunden.text') }),
                         stunden.map((s) => el('div', { class: 'stunde-zeile' }, el('div', { class: 'stunde-name klein', text: `${uhrzeit(s.von)}–${uhrzeit(s.bis)}` }), s.knoten))),
                 ]));
