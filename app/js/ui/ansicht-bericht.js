@@ -14,7 +14,7 @@ import { haltungsVerlauf, lageDerAufzeichnung } from '../kern/lage.js';
 import { zeichneGanzSeite, ganzMass, ganzBildGroesse } from './ekg-ganz.js';
 import { baueBericht, berichtAlsText } from '../bericht.js';
 import { baueZeitraumBericht, imZeitraum, zeitraumBeginn, eigenerZeitraum, tagText, hineinreichend } from '../bericht-zeitraum.js';
-import { verdichte, zeitRaster, wertebereich } from '../kern/skala.js';
+import { glaette, zeitRaster, wertebereich } from '../kern/skala.js';
 import { STILLE_MS } from '../kern/schlagreihe.js';
 import { woerterDerAufzeichnungen, passtZuWort } from '../kern/schlagworte.js';
 import { tagesUebersicht, tagesSaeulen } from '../kern/tage.js';
@@ -76,7 +76,7 @@ function zeichneUmMarken(blatt, punkteFuer, markenFuer, bereich = null) {
         if (teil.length < 2 || !bereich) { platz.closest('.marke-kurve-teil').hidden = true; continue; }       // Titel, Kurve und Haltung zusammen
         const spur = new Spur(platz, { fensterMs: bis - von, zeitFein: 60_000, zeitKraeftig: 5 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich,
             lueckeMs: Infinity, endpunkt: false, randLinks: 36, name: platz.dataset.name, achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
-        const dicht = verdichte(teil, { von, bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });
+        const dicht = glaette(teil, { von, bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });
         spur.setze(dicht.punkte, bis, { luecken: dicht.luecken, marken: markenFuer(von, bis, platz) });
         neu.push(spur);
     }
@@ -344,17 +344,20 @@ export function ansichtBericht(id) {
                     abschnittKnoten(a, ekg, quer, mass),
                     // Die Kurve steht nach dem Überblick (bericht.js: kurveNach).
                     a.kurveNach && punkte.length > 1 && el('section', {}, el('h2', { class: 'unter', text: t('bericht.kurve') }), streifen,
-                        el('div', { class: 'streifen-fuss', style: 'padding-left:44px' }, el('span', { text: uhrzeit(kopf.beginn) }), el('span', { text: uhrzeit(kopf.beginn + spanne) }))),
+                        el('div', { class: 'streifen-fuss', style: 'padding-left:44px' }, el('span', { text: uhrzeit(kopf.beginn) }), el('span', { text: uhrzeit(kopf.beginn + spanne) })),
+                        el('p', { class: 'lauf klein kurve-glatt' })),
                     a.stundenNach && stunden.length > 0 && el('section', { class: 'kurve-stunden' }, el('h2', { class: 'unter', text: t('bericht.kurve.stunden') }),
-                        el('p', { class: 'lauf klein', text: t('bericht.kurve.stunden.text') }),
+                        el('p', { class: 'lauf klein stunden-glatt', text: t('bericht.kurve.stunden.text') }),
                         haltungen.length > 0 && el('p', { class: 'lauf klein', text: t('bericht.kurve.stunden.haltung') }),
                         stunden.map((s) => el('div', { class: 'stunde-zeile' }, el('div', { class: 'stunde-name klein', text: `${uhrzeit(s.von)}–${uhrzeit(s.bis)}` }), s.knoten, haltungBand(haltungen, s.von, s.bis)))),
                 ]));
             if (punkte.length > 1) {
                 const spur = new Spur(streifen, { fensterMs: spanne, zeitFein: raster.fein, zeitKraeftig: raster.kraeftig, wertFein: 5, wertKraeftig: 10, mindestSpanne: 40, lueckeMs: Infinity,
                     endpunkt: false, randLinks: 44, name: t('detail.kurveName'), achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
-                const dicht = verdichte(punkte, { von: kopf.beginn, bis: kopf.beginn + spanne, spalten: Math.max(200, spur.breite - 44), lueckeMs: STILLE_MS });
+                const dicht = glaette(punkte, { von: kopf.beginn, bis: kopf.beginn + spanne, spalten: Math.max(200, spur.breite - 44), lueckeMs: STILLE_MS });
                 spur.setze(dicht.punkte, kopf.beginn + spanne, { luecken: dicht.luecken, marken: kopf.marken });
+                const unter = blatt.querySelector('.kurve-glatt');
+                if (unter) setzeText(unter, t('kurve.glatt', { eimer: dauerLang(dicht.eimerMs / 1000) }));
                 spuren.push(spur);
             }
             let min = Infinity, max = -Infinity;
@@ -369,8 +372,10 @@ export function ansichtBericht(id) {
                         lueckeMs: Infinity, endpunkt: false, randLinks: 36, name: t('bericht.kurve.stunde', { von: uhrzeit(s.von), bis: uhrzeit(s.bis) }),
                         achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
                     const teil = punkte.filter((p) => p.t >= s.von - STILLE_MS && p.t <= s.bis);
-                    const dicht = verdichte(teil, { von: s.von, bis: s.bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });
+                    const dicht = glaette(teil, { von: s.von, bis: s.bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });
                     spur.setze(dicht.punkte, s.bis, { luecken: dicht.luecken, marken: kopf.marken.map((m, i) => ({ ...m, nr: i + 1 })).filter((m) => m.t >= s.von && m.t < s.bis) });
+                    const unter = blatt.querySelector('.stunden-glatt');
+                    if (unter && !unter.dataset.fertig) { unter.dataset.fertig = '1'; setzeText(unter, `${t('bericht.kurve.stunden.text')} ${t('kurve.glatt', { eimer: dauerLang(dicht.eimerMs / 1000) })}`); }
                     spuren.push(spur);
                 }
             }

@@ -78,6 +78,40 @@ export function verdichte(punkte, { von, bis, spalten, lueckeMs }) {
     return { punkte: aus, luecken };
 }
 
+// Abschnittslängen für glaette(): die kürzeste, bei der ein Abschnitt mindestens PX_JE_EIMER Bildpunkte breit ist.
+export const EIMER_MS = [5_000, 10_000, 15_000, 30_000, 60_000, 120_000, 300_000, 600_000, 900_000, 1_800_000, 3_600_000];
+const PX_JE_EIMER = 3;
+
+/**
+ * Ruhige Kurve für ganze Aufzeichnungen (Nutzer 08.12.2026: die Kurve aus allen Sekundenwerten ist „nur ein Brei“): Die Zeit wird in
+ * gleich lange Abschnitte geteilt (eimerMs, an der Uhr ausgerichtet); je Abschnitt ein Punkt in der Mitte mit dem Mittel der Werte (w)
+ * und dem niedrigsten und höchsten Wert (min, max). Die Kurve zeichnet das Mittel als Linie und min…max als blasse Fläche – keine
+ * Spitze geht verloren. Lücken (Abstand > lueckeMs) unterbrechen die Linie wie bei verdichte().
+ * @returns {{punkte:Array<{t:number,w:number,min:number,max:number,n:number,bruch?:boolean}>, luecken:Array<{von:number,bis:number}>, eimerMs:number}}
+ */
+export function glaette(punkte, { von, bis, spalten, lueckeMs, eimerMs = null }) {
+    const ms = eimerMs ?? EIMER_MS.find((e) => ((bis - von) / e) * PX_JE_EIMER <= Math.max(1, spalten)) ?? EIMER_MS.at(-1);
+    const luecken = [], aus = [];
+    let eimer = null, vorher = null, bruch = true;
+    const leere = () => {
+        if (!eimer) return;
+        aus.push({ t: eimer.nr * ms + ms / 2, w: eimer.summe / eimer.n, min: eimer.min, max: eimer.max, n: eimer.n, ...(bruch ? { bruch: true } : {}) });
+        bruch = false; eimer = null;
+    };
+    for (const p of punkte) {
+        if (p.t < von || p.t > bis) continue;
+        if (vorher && p.t - vorher.t > lueckeMs) { leere(); luecken.push({ von: vorher.t, bis: p.t }); bruch = true; }
+        const nr = Math.floor(p.t / ms);
+        if (!eimer || eimer.nr !== nr) { leere(); eimer = { nr, summe: 0, n: 0, min: p.w, max: p.w }; }
+        eimer.summe += p.w; eimer.n++;
+        if (p.w < eimer.min) eimer.min = p.w;
+        if (p.w > eimer.max) eimer.max = p.w;
+        vorher = p;
+    }
+    leere();
+    return { punkte: aus, luecken, eimerMs: ms };
+}
+
 // Kräftige Zeitlinie und die feine, die sie glatt teilt (in Sekunden).
 const ZEIT_SCHRITTE_S = [[1, 0.2], [2, 0.5], [5, 1], [10, 2], [15, 5], [30, 10], [60, 10], [120, 30], [300, 60], [600, 120], [900, 300],
     [1800, 600], [3600, 600], [7200, 1800], [10800, 3600], [21600, 3600], [43200, 10800], [86400, 21600]];

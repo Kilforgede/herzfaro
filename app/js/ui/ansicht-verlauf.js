@@ -1,13 +1,13 @@
 // Ansichten „Verlauf“ (alle Aufzeichnungen) und „Einzelansicht“ (eine Aufzeichnung mit Kurve, Zahlen, Marken).
 // Gezeigt werden Messwerte und Umstände – keine Einordnung (AGENTS.md).
-import { el, fuelle } from './dom.js';
+import { el, fuelle, setzeText } from './dom.js';
 import { t, zahl, dauerLang, zeitpunkt, uhrzeit, datum, sprache, datumKurz, APP_NAME } from '../texte/index.js';
 import { Spur } from './spur.js';
 import { app } from '../app.js';
 import { liesNachrichten, liesLage } from '../speicher/rekorder.js';
 import { haltungsAbschnitte, meditationsProtokoll, kurztestProtokoll, ablaufProtokoll, text3015 } from '../bericht.js';
 import { lageDerAufzeichnung, haltungsVerlauf } from '../kern/lage.js';
-import { verdichte, zeitRaster, wertebereich } from '../kern/skala.js';
+import { glaette, zeitRaster, wertebereich } from '../kern/skala.js';
 import { STILLE_MS, bildeSchlaege } from '../kern/schlagreihe.js';
 import { klassifiziere, abschnitte, zeitKennzahlen, guete, KLASSE, ABSCHNITT_MS } from '../kern/kennzahlen.js';
 import { blattAendern, blattLoeschen, markenZeit } from './blatt.js';
@@ -313,7 +313,7 @@ export function ansichtDetail(id) {
             if (!(teil.length > 1 && markenBereich)) return;
             const spur = new Spur(platz, { fensterMs: bis - von, zeitFein: 60_000, zeitKraeftig: 5 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich: markenBereich,
                 lueckeMs: Infinity, endpunkt: false, randLinks: 36, name: t('bericht.marken.kurve', { von: uhrzeit(von), bis: uhrzeit(bis) }), achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
-            const dicht = verdichte(teil, { von, bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });
+            const dicht = glaette(teil, { von, bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });
             spur.setze(dicht.punkte, bis, { luecken: dicht.luecken, marken: kopf.marken.map((x, j) => ({ ...x, nr: j + 1 })).filter((x) => x.t >= von && x.t <= bis) });
             markenSpuren.set(feld, spur);
         };
@@ -327,7 +327,7 @@ export function ansichtDetail(id) {
             kopf.unterbrochen && el('p', { class: 'block leise klein', text: t('detail.unterbrochen') }),
             streifen,
             el('div', { class: 'streifen-fuss', style: 'padding-left:44px' }, el('span', { text: uhrzeit(kopf.beginn) }), el('span', { text: uhrzeit(kopf.beginn + spanne) })),
-            el('p', { class: 'block leise klein', style: 'margin-top:8px', text: t('detail.kaestchen', { zeit: dauerLang(raster.fein / 1000), wert: zahl(5) }) }),
+            el('p', { class: 'block leise klein kaestchen-text', style: 'margin-top:8px', text: t('detail.kaestchen', { zeit: dauerLang(raster.fein / 1000), wert: zahl(5) }) }),
             el('section', { class: 'block' },
                 el('ul', { class: 'zeilen' },
                     zeile(t('detail.dauer'), dauerLang(z?.dauerS ?? 0)),
@@ -420,8 +420,10 @@ export function ansichtDetail(id) {
                 el('button', { class: 'textknopf', type: 'button', text: t('detail.loeschen'), beiClick: () => blattLoeschen(kopf) })));
 
         // Erst jetzt steht die Breite fest: je Bildpunkt-Spalte bleiben kleinster und größter Wert.
-        const dicht = verdichte(punkte, { von: kopf.beginn, bis: kopf.beginn + spanne, spalten: Math.max(200, spur.breite - 44), lueckeMs: STILLE_MS });
+        const dicht = glaette(punkte, { von: kopf.beginn, bis: kopf.beginn + spanne, spalten: Math.max(200, spur.breite - 44), lueckeMs: STILLE_MS });
         spur.setze(dicht.punkte, kopf.beginn + spanne, { luecken: dicht.luecken, marken: kopf.marken });
+        const unterschrift = rumpf.querySelector('.kaestchen-text');
+        if (unterschrift) setzeText(unterschrift, `${t('detail.kaestchen', { zeit: dauerLang(raster.fein / 1000), wert: zahl(5) })} ${t('kurve.glatt', { eimer: dauerLang(dicht.eimerMs / 1000) })}`);
         schwankung?.zeichne();
     })();
 

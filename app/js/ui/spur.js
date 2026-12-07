@@ -83,7 +83,7 @@ export class Spur {
         const von = this.#jetzt - o.fensterMs;
         const sichtbar = this.#punkte.filter((p) => p.t >= von - o.lueckeMs && p.t <= this.#jetzt);
         let min = Infinity, max = -Infinity;
-        for (const p of sichtbar) { if (p.w < min) min = p.w; if (p.w > max) max = p.w; }
+        for (const p of sichtbar) { const u = p.min ?? p.w, o2 = p.max ?? p.w; if (u < min) min = u; if (o2 > max) max = o2; }      // mit Fläche: min…max
         this.#bereich = o.bereich ?? wertebereich(min, max, { schritt: o.wertKraeftig, mindestSpanne: o.mindestSpanne, vorher: this.#bereich });
         const { von: wVon, bis: wBis } = this.#bereich;
 
@@ -137,6 +137,27 @@ export class Spur {
             b.fillStyle = farbe('--tinte'); b.fillRect(kx - tb / 2, unten - 20, tb, 18);
             b.fillStyle = papier; b.fillText(text, kx, unten - 3);
         });
+
+        // Geglättete Kurve (kern/skala.js glaette): blasse Fläche vom niedrigsten bis zum höchsten Wert je Abschnitt, darauf das Mittel.
+        if (sichtbar.length && sichtbar[0].min !== undefined) {
+            b.fillStyle = farbe(o.farbe); b.globalAlpha = 0.22;
+            let lauf = [];
+            const flaeche = () => {
+                if (lauf.length) {
+                    const h = lauf.length === 1 ? 1.5 : 0;            // ein einzelner Abschnitt: schmaler Balken statt nichts
+                    b.beginPath(); b.moveTo(x(lauf[0].t) - h, y(lauf[0].max));
+                    for (const p of lauf) b.lineTo(x(p.t), y(p.max));
+                    b.lineTo(x(lauf.at(-1).t) + h, y(lauf.at(-1).max)); b.lineTo(x(lauf.at(-1).t) + h, y(lauf.at(-1).min));
+                    for (let k = lauf.length - 1; k >= 0; k--) b.lineTo(x(lauf[k].t), y(lauf[k].min));
+                    b.lineTo(x(lauf[0].t) - h, y(lauf[0].min)); b.closePath(); b.fill();
+                }
+                lauf = [];
+            };
+            let vor = null;
+            for (const p of sichtbar) { if (vor && (p.bruch || p.t - vor.t > o.lueckeMs)) flaeche(); lauf.push(p); vor = p; }
+            flaeche();
+            b.globalAlpha = 1;
+        }
 
         // Kurve: 2 px, unterbrochen an Lücken.
         b.strokeStyle = farbe(o.farbe);
