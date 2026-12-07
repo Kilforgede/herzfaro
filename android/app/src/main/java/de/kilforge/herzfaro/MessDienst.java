@@ -86,7 +86,7 @@ public final class MessDienst extends Service {
                 sperre.setReferenceCounted(false);
                 sperre.acquire(SPERRE_HOECHSTENS_MS);
             }
-        }
+        } else if (!sperre.isHeld()) sperre.acquire(SPERRE_HOECHSTENS_MS);   // nach Ablauf der Höchstdauer erneuern
         if (!laeuft) { Funk.von(this).zaehleNachrichten(); uhr.postDelayed(zaehle, 60_000); }
         laeuft = true;
         return START_NOT_STICKY;

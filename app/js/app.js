@@ -52,7 +52,8 @@ class App extends Ereignisse {
     test = null;               // laufende geführte Messung: Angaben wie in kern/stehtest.js, dazu phase: 'liegen' | 'aufstehen' | 'stehen'
     meditation = null;         // laufende geführte Meditation: { welche, titel, beginn, dauerS, teile, ton, aufgezeichnet }
     #stimme = new Stimme(); #halbzeitGesagt = false;
-    #letzteMessungT = null;    // Zeit der letzten Nachricht bei stehender Verbindung – für den Hinweis auf stille Lücken
+    #letzteMessungT = null;
+    #kontaktWeggetippt = false;    // Zeit der letzten Nachricht bei stehender Verbindung – für den Hinweis auf stille Lücken
     #ton = null; #signalUm = 0; #signalRest = 0; #anspannung = null;
     detailId = null;
     quelle = null;
@@ -231,12 +232,14 @@ class App extends Ereignisse {
         const werte = [];
         for (let i = this.ekgPunkte.length - 1; i >= 0 && this.ekgPunkte[i].t >= ende - KONTAKT_FENSTER_MS; i--) werte.push(this.ekgPunkte[i].w);
         const stand = kontaktStand(werte), da = this.hinweise.some((h) => h.art === 'ekg-ohne-kontakt');
-        if (stand === 'ohne' && !da) this.hinweis('ekg-ohne-kontakt');
+        if (stand === 'mit') this.#kontaktWeggetippt = false;
+        if (stand === 'ohne' && !da && !this.#kontaktWeggetippt) this.hinweis('ekg-ohne-kontakt');
         else if (stand === 'mit' && da) { this.hinweise = this.hinweise.filter((h) => h.art !== 'ekg-ohne-kontakt'); this._notiere('hinweis', 'ekg-kontakt-wieder'); this.melde('hinweise'); }
     }
 
     schliesseHinweis(h) {
         this.hinweise = this.hinweise.filter((x) => x !== h);
+        if (h.art === 'ekg-ohne-kontakt') this.#kontaktWeggetippt = true;      // erst nach wieder bestehendem Kontakt neu zeigen
         if (h.art === 'ablage-verloren') try { localStorage.removeItem(VERLUST); } catch {}
         this.melde('hinweise');
     }
@@ -255,7 +258,14 @@ class App extends Ereignisse {
             if (quelle === this.quelle && quelle.zustand === 'getrennt') { if (this.test) this.beendeTest({ abgebrochen: true }); else if (this.zeichnetAuf) this.beendeAufzeichnung(); }
             this._neuBeimMessen();
         });
-        quelle.bei('faehigkeiten', () => { this._notiere('faehigkeiten', JSON.stringify(quelle.faehigkeiten)); this.melde('werte'); });
+        quelle.bei('faehigkeiten', () => {
+            // Läuft kein EKG mehr, kann es auch nichts über den Kontakt sagen – den Hinweis nicht stehen lassen.
+            if (quelle.faehigkeiten.ekg !== 'laeuft' && this.hinweise.some((h) => h.art === 'ekg-ohne-kontakt')) {
+                this.hinweise = this.hinweise.filter((h) => h.art !== 'ekg-ohne-kontakt'); this.melde('hinweise');
+            }
+            this._notiere('faehigkeiten', JSON.stringify(quelle.faehigkeiten));
+            this.melde('werte');
+        });
         quelle.bei('geraet', () => { this._notiere('geraet', [quelle.geraet.hersteller, quelle.geraet.modell, quelle.geraet.firmware].join(' ')); this.melde('werte'); });
         quelle.bei('akku', () => this.melde('werte'));
         quelle.bei('messung', (m) => {

@@ -74,6 +74,7 @@ public final class Funk {
     private boolean gewollt;        // die Seite will verbunden sein (verbinde … trenne)
     private boolean selbst;         // die laufende Verbindung hat die App selbst wieder aufgebaut
     private boolean bereit;         // Dienste der laufenden Verbindung sind gefunden
+    private boolean hatteVerbindung; // seit dem letzten gewollten Trennen bestand schon eine Verbindung – nur dann selbst neu verbinden
     private int nachrichten;        // je Minute gezählt, nur für das Protokoll (Anzahl, keine Werte)
 
     /** Android koppelt gerade mit dem Gerät (ausgelöst von einem geschützten Zugriff, z. B. EKG beim H10). */
@@ -132,31 +133,45 @@ public final class Funk {
                 return;
             }
             if (gatt != null) schliesse();
+            if (!neueAdresse.equalsIgnoreCase(adresse)) hatteVerbindung = false;   // anderes Gerät: erst nach gelungener Verbindung selbst neu
             adresse = neueAdresse;
             beimVerbinden = antwort;
             BluetoothDevice geraet = a.getRemoteDevice(neueAdresse);
             gatt = geraet.connectGatt(ctx, false, rueckruf, BluetoothDevice.TRANSPORT_LE);
             haupt.postDelayed(() -> {
-                if (beimVerbinden == antwort) { schliesse(); beimVerbinden = null; antwort.fertig("NetworkError", null); }
+                if (beimVerbinden == antwort) {
+                    schliesse(); beimVerbinden = null; antwort.fertig("NetworkError", null);
+                    spaeterSelbst();                     // friert die Seite gleich ein, versucht es die App weiter
+                }
             }, 20_000);
         });
     }
 
-    public void trenne() {
+    public void trenne() { trenne(false); }
+
+    /** behalten = nur diese Verbindung trennen (Stille-Prüfung der Seite): danach darf die App selbst neu verbinden. */
+    public void trenne(boolean behalten) {
         haupt.post(() -> {
-            gewollt = false;
+            if (!behalten) { gewollt = false; hatteVerbindung = false; }
             Antwort warte = beimVerbinden; beimVerbinden = null;
-            if (warte != null) warte.fertig("NetworkError", null);       // sonst wartete die Seite ewig auf ihr connect()
+            if (warte != null) {                              // ein laufender Versuch: ganz schließen, sonst bliebe das GATT offen
+                schliesse();
+                warte.fertig("NetworkError", null);          // sonst wartete die Seite ewig auf ihr connect()
+                if (behalten) spaeterSelbst();
+                return;
+            }
             if (gatt == null) return;
-            if (selbst && !bereit) schliesse();       // ein wartendes Selbst-Verbinden einfach abbrechen
+            if (selbst && !bereit) { schliesse(); if (behalten) spaeterSelbst(); }   // ein wartendes Selbst-Verbinden abbrechen
             else gatt.disconnect();
         });
     }
 
+    private void spaeterSelbst() { haupt.postDelayed(() -> { if (gatt == null) verbindeSelbst(); }, 2_000); }
+
     // Nach einem ungewollten Abriss: im Hintergrund wieder verbinden (autoConnect wartet ohne Frist, bis der Gurt erreichbar ist).
     private void verbindeSelbst() {
         BluetoothAdapter a = adapter();
-        if (!gewollt || adresse == null || a == null || !a.isEnabled()) return;
+        if (!gewollt || !hatteVerbindung || adresse == null || a == null || !a.isEnabled()) return;
         selbst = true; bereit = false;
         gatt = a.getRemoteDevice(adresse).connectGatt(ctx, true, rueckruf, BluetoothDevice.TRANSPORT_LE);
         Log.i("HerzfaroFunk", "verbinde selbst wieder");
@@ -291,7 +306,7 @@ public final class Funk {
                     schliesse();
                     if (warte != null) warte.fertig("NetworkError", null);
                     else if (hoerer != null && !warSelbst) hoerer.getrennt(war);   // ein Abriss der Selbst-Verbindung ist schon gemeldet
-                    if (warte == null) haupt.postDelayed(() -> { if (gatt == null) verbindeSelbst(); }, 2_000);
+                    spaeterSelbst();
                 }
             });
         }
@@ -305,7 +320,10 @@ public final class Funk {
         public void onServicesDiscovered(BluetoothGatt g, int status) {
             haupt.post(() -> {
                 if (g != gatt) return;
-                if (status == BluetoothGatt.GATT_SUCCESS) bereit = true;
+                if (status == BluetoothGatt.GATT_SUCCESS) { bereit = true; hatteVerbindung = true; }
+                if (selbst && status != BluetoothGatt.GATT_SUCCESS && beimVerbinden == null) {
+                    schliesse(); spaeterSelbst(); return;          // Dienste nicht gefunden: nicht halb verbunden stehen bleiben
+                }
                 if (selbst && status == BluetoothGatt.GATT_SUCCESS) {
                     Log.i("HerzfaroFunk", "selbst wieder verbunden");
                     melde(HR_DIENST.toString(), HR_MESSUNG.toString(), true, (f, w) -> { });   // Puls wieder anmelden; EKG/Lage startet die Seite

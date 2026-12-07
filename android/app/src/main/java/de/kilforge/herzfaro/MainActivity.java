@@ -393,7 +393,7 @@ public final class MainActivity extends Activity {
                 break;
             }
             case "trenne":
-                funk.trenne();
+                funk.trenne(a.optBoolean("dienstBleibt"));
                 if (!a.optBoolean("dienstBleibt")) MessDienst.stoppe(this);   // die Stille-Prüfung verbindet gleich neu
                 antworte(id, null, null);
                 break;

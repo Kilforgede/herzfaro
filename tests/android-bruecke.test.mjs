@@ -10,7 +10,7 @@ const AKKU = volleUuid('battery_service'), AKKU_STAND = volleUuid('battery_level
 const warteKurz = () => new Promise((ok) => setTimeout(ok, 0));
 
 // Attrappe der nativen Seite: ein Gurt mit Puls-Dienst und Akku, ohne Geräteangaben und ohne Polar-Zusatz.
-function attrappe({ waehleFehler = null, wartend = null } = {}) {
+function attrappe({ waehleFehler = null, wartend = null, verbindeFehler = null } = {}) {
     const aufrufe = [];
     const dienste = { [HR]: [HRM], [AKKU]: [AKKU_STAND] };
     let empfang;
@@ -24,7 +24,7 @@ function attrappe({ waehleFehler = null, wartend = null } = {}) {
             switch (a.art) {
                 case 'bekannte': return antworte(null, [{ id: 'AA:BB', name: 'Gurt 1' }]);
                 case 'waehle': return waehleFehler ? antworte(waehleFehler) : antworte(null, { id: 'AA:BB', name: 'Gurt 1' });
-                case 'verbinde': return antworte(null);
+                case 'verbinde': return antworte(verbindeFehler ? verbindeFehler() : null);
                 case 'trenne': return antworte(null);
                 case 'hat': return antworte(dienste[a.dienst] && (a.merkmal === null || dienste[a.dienst].includes(a.merkmal)) ? null : 'NotFoundError');
                 case 'lies': return antworte(null, zuBase64(Uint8Array.of(87)));
@@ -185,4 +185,28 @@ test('Android-Brücke: getDevices liefert das zuletzt gewählte Gerät – Verbi
     assert.ok(!aufrufe.some((a) => a.art === 'waehle'), 'keine Auswahlliste');
     assert.ok(aufrufe.some((a) => a.art === 'verbinde' && a.geraet === 'AA:BB'));
     await gurt.trennen();
+});
+
+test('Android-Brücke: scheitert ein Neuverbinden der Seite, kommen Werte der selbst verbundenen App weiter an', async () => {
+    let scheitern = false;
+    const { bluetooth, empfang } = attrappe({ verbindeFehler: () => (scheitern ? 'NetworkError' : null) });
+    const [geraet] = await bluetooth.getDevices();
+    const server = await geraet.gatt.connect();
+    const merkmal = await (await server.getPrimaryService('heart_rate')).getCharacteristic('heart_rate_measurement');
+    const gesehen = [];
+    merkmal.addEventListener('characteristicvaluechanged', () => gesehen.push(merkmal.value.getUint8(1)));
+    await merkmal.startNotifications();
+    const wert = (puls) => empfang.ereignis({ art: 'wert', dienst: HR, merkmal: HRM, t: 1, wert: zuBase64(Uint8Array.of(0, puls)) });
+    wert(60);
+    empfang.ereignis({ art: 'getrennt', id: 'AA:BB' });
+    scheitern = true;
+    await assert.rejects(geraet.gatt.connect());        // die Seite versucht es, der Gurt ist noch weg (20-s-Frist der App)
+    wert(61);                                           // die App hat inzwischen selbst neu verbunden
+    scheitern = false;
+    await geraet.gatt.connect();                        // die Seite übernimmt; bis sie neu anfordert, gehen Werte an die bisherigen Merkmale
+    wert(62);
+    assert.deepEqual(gesehen, [60, 61, 62]);
+    // Dasselbe Gerät aus getDevices bleibt dasselbe Objekt – Abriss-Meldungen erreichen die, die daran horchen
+    const [nochmal] = await bluetooth.getDevices();
+    assert.equal(nochmal, geraet);
 });

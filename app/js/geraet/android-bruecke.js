@@ -47,6 +47,7 @@ export function baueBluetooth(bruecke) {
     const offen = new Map();
     let geraet = null;                         // das eine verbundene Gerät
     let merkmale = new Map();                  // "dienst|merkmal" → Merkmal der laufenden Verbindung
+    let alteMerkmale = new Map();              // die Merkmale der vorigen Verbindung (siehe connect)
 
     const rufe = (art, daten = {}) => new Promise((ok, nein) => {
         const id = naechste++;
@@ -88,8 +89,11 @@ export function baueBluetooth(bruecke) {
             // Was noch in der App wartet, gehört zur alten Verbindung: Werte weitergeben, eine späte Abriss-Meldung aber verwerfen –
             // sie würde sonst die Merkmale der neuen Verbindung löschen, und deren Werte gingen ins Leere.
             holeAb(bruecke, { ereignis: (e) => { if (e?.art !== 'getrennt') empfang.ereignis(e); } });
-            merkmale = new Map();               // nach jedem (Wieder-)Verbinden neue Merkmale, wie im Browser
             await rufe('verbinde', { geraet: this.device.id });
+            // Erst nach gelungenem Verbinden neue Merkmale, wie im Browser. Scheitert es, bleiben die alten: Verbindet die App danach selbst
+            // neu, kommen ihre Werte so weiter an. Bis die Seite ihre Merkmale neu angefordert hat, gehen Werte an die bisherigen.
+            alteMerkmale = merkmale;
+            merkmale = new Map();
             this.connected = true;
             return this;
         }
@@ -118,7 +122,8 @@ export function baueBluetooth(bruecke) {
         /** Wie im Browser: schon einmal gewählte Geräte (hier das zuletzt gewählte) – zum Wiederverbinden ohne Liste. */
         async getDevices() {
             const liste = (await rufe('bekannte')) ?? [];
-            return liste.map((g) => (geraet = new Geraet(g.id, g.name)));
+            // Dasselbe Gerät nicht neu anlegen: Sonst gingen Abriss-Meldungen an ein Objekt, an dem niemand mehr horcht.
+            return liste.map((g) => (geraet = geraet && geraet.id === g.id ? geraet : new Geraet(g.id, g.name)));
         },
     };
 
@@ -131,7 +136,8 @@ export function baueBluetooth(bruecke) {
         },
         ereignis(e) {
             if (e?.art === 'wert') {
-                const m = merkmale.get(e.dienst + '|' + e.merkmal);
+                const schluessel = e.dienst + '|' + e.merkmal;
+                const m = merkmale.get(schluessel) ?? alteMerkmale.get(schluessel);
                 if (!m) return;
                 m.value = new DataView(ausBase64(e.wert).buffer);
                 // ankunft = Uhrzeit am Handy, als die Nachricht ankam (nativ gemessen, auch wenn die Seite gerade eingefroren war)

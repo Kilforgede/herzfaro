@@ -425,4 +425,4 @@ div.schalt-zeile { cursor: default; }
 .zahlzeile > * { margin-right: 12px; }
 .zeilen > li > * + * { margin-left: 16px; }
 .aufz-stand > * + * { margin-left: 16px; }
-.aufz-stand .laeuft > * + * { margin-left: 10px; }
+.aufz-stand .laeuft::before { margin-right: 10px; }
