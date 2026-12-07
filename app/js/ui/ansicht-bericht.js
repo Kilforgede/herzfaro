@@ -69,7 +69,8 @@ function abschnittKnoten(a, ekg = [], quer = false, mass = MASSSTAEBE.ueblich) {
                     el('div', { class: 'haltung-innen' }, st.kurve.haltung.map((h) => el('span', { class: `haltung-stueck ${h.haltung}`,
                         style: `left:${(100 * (h.von - st.kurve.von) / (st.kurve.bis - st.kurve.von)).toFixed(2)}%;width:${(100 * (h.bis - h.von) / (st.kurve.bis - st.kurve.von)).toFixed(2)}%`, text: t('lage.' + h.haltung) }))))),
             !st.ohneEkg && el('div', { class: 'ekg-zeilen' }, ekgStreifen(ekg, st.von, st.bis, { name: st.titel, zeitText: (ms) => uhrzeit(ms, true), zeileMs: quer ? mass.zeileQuerMs : mass.zeileMs, mmJeS: mass.mmJeS, mmJeMv: mass.mmJeMv })))),
-        a.text?.map((absatz) => el('p', { class: 'lauf klein', text: absatz })));
+        a.verfahren ? el('div', { class: 'verfahren-text' }, (a.text ?? []).map((absatz) => el('p', { class: 'lauf klein', text: absatz })))
+            : a.text?.map((absatz) => el('p', { class: 'lauf klein', text: absatz })));
 }
 
 // Ansicht „Bericht über einen Zeitraum“: mehrere Aufzeichnungen auf einem Blatt (bericht-zeitraum.js).
