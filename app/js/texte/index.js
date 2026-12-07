@@ -63,11 +63,14 @@ export function dauerLang(sekunden) {
 
 /** Datum und Uhrzeit in der Schreibweise der Sprache. */
 export function zeitpunkt(ms) {
-    return new Intl.DateTimeFormat(aktuell, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(ms);
+    return new Intl.DateTimeFormat(aktuell, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: stunde(), minute: '2-digit' }).format(ms);
 }
 
+// Stunde zweistellig nur bei 24-Stunden-Uhr („09:05“); bei 12 Stunden wie dort üblich „9:05 AM“, nicht „09:05 AM“.
+const stunde = () => (new Intl.DateTimeFormat(aktuell, { hour: 'numeric' }).resolvedOptions().hour12 ? 'numeric' : '2-digit');
+
 export function uhrzeit(ms, mitSekunden = false) {
-    return new Intl.DateTimeFormat(aktuell, { hour: '2-digit', minute: '2-digit', ...(mitSekunden ? { second: '2-digit' } : {}) }).format(ms);
+    return new Intl.DateTimeFormat(aktuell, { hour: stunde(), minute: '2-digit', ...(mitSekunden ? { second: '2-digit' } : {}) }).format(ms);
 }
 
 /** Kurzes Datum für Tabellen: „5.12.2026“ (ohneJahr: „5.12.“). */

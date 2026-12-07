@@ -3,7 +3,7 @@
 import { el, fuelle, setzeText } from './dom.js';
 import { abschnittFremdimport } from './fremdimport.js';
 import { herzspurBild, pfeil } from './zeichen.js';
-import { t, zahl, dauer, uhrDauer, dauerLang } from '../texte/index.js';
+import { t, zahl, dauer, uhrDauer, dauerLang, uhrzeit } from '../texte/index.js';
 import { sekundenTakt } from './takt.js';
 import { zeigeRuhebild } from './ruhebild.js';
 import { TAGE_MINDESTENS } from '../kern/anspannung.js';
@@ -19,15 +19,21 @@ export function ansichtMessen() { return app.verbunden ? live() : start(); }
 // Start: noch kein Gurt verbunden.
 function start() {
     const kann = bluetoothVorhanden();
+    const fort = kann ? app.fortsetzbar : null;
     return { knoten: [
         herzspurBild(),
+        // Eben unterbrochen (Seite neu geladen): Weitermachen ist dann die Hauptaktion.
+        fort && el('section', { class: 'block fortsetzen' },
+            el('p', { class: 'lauf', text: t('start.fortsetzen.text', { beginn: uhrzeit(fort.beginn), ende: uhrzeit(fort.ende ?? fort.beginn) }) }),
+            el('button', { class: 'knopf', type: 'button', style: 'margin-top:14px', text: t('start.fortsetzen.knopf'), beiClick: () => app.verbindeUndSetzeFort(new BluetoothGurt()) })),
+        // Die Hauptaktion steht gleich unter der Überschrift – auch auf kleinen Handys ohne Scrollen erreichbar (Gerätetest 07.12.2026).
         el('section', { class: 'block' },
             el('h1', { class: 'titel', text: t(kann ? 'start.titel' : 'start.ohneBluetooth.titel') }),
-            el('p', { class: 'lauf leise', style: 'margin-top:12px', text: t(kann ? (inAndroidApp ? 'start.text.app' : 'start.text') : 'start.ohneBluetooth.text') })),
+            kann && el('button', { class: fort ? 'knopf still' : 'knopf', type: 'button', style: 'margin-top:16px', text: t('start.verbinden'), beiClick: () => app.verbinde(new BluetoothGurt()) }),
+            el('p', { class: 'lauf leise', style: 'margin-top:14px', text: t(kann ? (inAndroidApp ? 'start.text.app' : 'start.text') : 'start.ohneBluetooth.text') })),
         // Ohne Bluetooth ist das Einlesen der Datei einer anderen App die Hauptaktion (iPhone, Firefox, Safari).
         !kann && el('section', { class: 'block' }, abschnittFremdimport({ hauptknopf: true })),
         el('section', { class: 'block knopfreihe' },
-            kann && el('button', { class: 'knopf', type: 'button', text: t('start.verbinden'), beiClick: () => app.verbinde(new BluetoothGurt()) }),
             el('button', { class: 'knopf still', type: 'button', text: t('start.uebung'), beiClick: () => app.verbinde(new UebungsSensor()) }),
             el('button', { class: 'knopf still', type: 'button', text: t('meditation.knopf'), beiClick: () => app.zeige('meditation') })),
         // Uhren und Geräte, die nicht in der Liste stehen: Erklärung zum Aufklappen und die Auswahl aller Bluetooth-Geräte.
@@ -152,7 +158,7 @@ function live() {
             else { setzeText(anspannung, t('hrv.nichtAuswertbar')); setzeText(anspannungDazu, t('anspannung.dazu.nichtAuswertbar')); }
         }
         if (q.akku === null) setzeText(akku, t('zeile.unbekannt')); else mitEinheit(akku, zahl(q.akku), t('einheit.prozent'));
-        setzeText(gurt, q.geraet.name || [q.geraet.hersteller, q.geraet.modell].filter(Boolean).join(' ') || t('zeile.unbekannt'));
+        setzeText(gurt, q.art === 'uebung' ? t('uebung.geraet') : q.geraet.name || [q.geraet.hersteller, q.geraet.modell].filter(Boolean).join(' ') || t('zeile.unbekannt'));
         firmwareZeile.hidden = !q.geraet.firmware;
         setzeText(firmware, q.geraet.firmware ?? '');
 
@@ -174,10 +180,12 @@ function live() {
 
     return {
         knoten: [
-            q.art === 'uebung' && el('div', { class: 'block', style: 'margin-bottom:10px' }, el('span', { class: 'uebung-marke', text: t('uebung.marke') })),
-            el('div', { class: 'zahlzeile' }, zahlFeld, el('div', { class: 'zahl-einheit', text: t('live.einheit') })),
-            pulsStreifen,
-            el('div', { class: 'streifen-fuss' }, el('span', { text: t('live.fensterAnfang') }), el('span', { text: t('live.jetzt') })),
+            // Zahl und Kurve: untereinander, auf dem quer gehaltenen Handy nebeneinander (app.css, „Handy quer“).
+            el('div', { class: 'live-oben' },
+                q.art === 'uebung' && el('div', { class: 'block live-marke', style: 'margin-bottom:10px' }, el('span', { class: 'uebung-marke', text: t('uebung.marke') })),
+                el('div', { class: 'zahlzeile' }, zahlFeld, el('div', { class: 'zahl-einheit', text: t('live.einheit') })),
+                pulsStreifen,
+                el('div', { class: 'streifen-fuss' }, el('span', { text: t('live.fensterAnfang') }), el('span', { text: t('live.jetzt') }))),
             aufzeichnung,
             el('section', { style: 'margin-top:22px' }, wege),
             el('section', { class: 'block' },

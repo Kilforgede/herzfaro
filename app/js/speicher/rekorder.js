@@ -39,6 +39,12 @@ export class Rekorder extends Ereignisse {
             meditation,           // Angaben zu einer geführten Meditation (kern/meditation.js) oder null
             langzeit,             // Langzeit-Aufzeichnung: { zielMs } oder null
         });
+        this._haengeAn(quelle);
+        this.melde('stand', this.#kopf);
+        return this.#kopf;
+    }
+
+    _haengeAn(quelle) {
         this.#abmelden = [
             quelle.bei('messung', (m) => { this.#puffer.puls.push({ t: m.t, puls: m.puls, rr: m.rr }); if (m.rr.length && !this.#kopf.hat.abstaende) this._merke({ abstaende: true }); }),
             quelle.bei('lage', (b) => { this.#puffer.lage.push(b); if (!this.#kopf.hat.lage) this._merke({ lage: true }); }),
@@ -50,6 +56,27 @@ export class Rekorder extends Ereignisse {
             quelle.bei('geraet', (g) => { this.#kopf.geraet = { ...g }; this.#lager.aendereAufzeichnung(this.#kopf.id, { geraet: this.#kopf.geraet }).catch(() => {}); }),
         ];
         if (this.stueckMs > 0) this.#takt = setInterval(() => this.sichere(), this.stueckMs);
+    }
+
+    /**
+     * Setzt eine unterbrochene Aufzeichnung fort (Seite neu geladen, Browser geschlossen): Die neuen Stücke kommen hinten an, die
+     * Zeit dazwischen bleibt eine Lücke ohne Messwerte. Im Kopf steht unter „fortgesetzt“, wann es weiterging (Bericht).
+     */
+    async setzeFort(quelle, id) {
+        if (this.#kopf) throw new Error('laeuft-schon');
+        const alt = await this.#lager.liesAufzeichnung(id);
+        if (!alt || alt.status === 'laeuft') throw new Error('nicht-fortsetzbar');
+        this.#puffer = { puls: [], lage: [], ekg: [] };
+        this.#nr = {
+            puls: (await this.#lager.liesStuecke(id, 'puls')).length,
+            lage: (await this.#lager.liesStuecke(id, 'lage')).length,
+            ekg: (await this.#lager.liesStuecke(id, 'ekg')).length,
+        };
+        this.#kopf = await this.#lager.aendereAufzeichnung(id, {
+            status: 'laeuft', ende: null, unterbrochen: false, zusammenfassung: null,
+            fortgesetzt: [...(alt.fortgesetzt ?? []), { um: this.#jetzt(), vorher: alt.ende ?? null }].slice(-200),
+        });
+        this._haengeAn(quelle);
         this.melde('stand', this.#kopf);
         return this.#kopf;
     }

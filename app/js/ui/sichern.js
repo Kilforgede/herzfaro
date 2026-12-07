@@ -94,8 +94,9 @@ export function abschnittSichern() {
         el('button', { class: 'knopf still', type: 'submit', style: 'margin-top:12px', text: t('einlesen.los') }));
 
     // Ehrlich sagen, wenn der Browser nicht zugesagt hat, die Daten zu behalten (er darf sie dann bei knappem Speicher löschen).
-    const zusage = el('p', { class: 'lauf klein', style: 'margin-bottom:14px', hidden: true, text: t('sichern.ohneZusage') });
-    navigator.storage?.persisted?.().then((dauerhaft) => { zusage.hidden = dauerhaft || !app.lager.dauerhaft; }).catch(() => {});
+    // In der Android-App gibt es kein Browser-Menü zum Installieren: dort sagen, wann die Daten weg sind (App oder ihre Daten gelöscht).
+    const zusage = el('p', { class: 'lauf klein', style: 'margin-bottom:14px', hidden: !inAndroidApp, text: t(inAndroidApp ? 'sichern.inApp' : 'sichern.ohneZusage') });
+    if (!inAndroidApp) navigator.storage?.persisted?.().then((dauerhaft) => { zusage.hidden = dauerhaft || !app.lager.dauerhaft; }).catch(() => {});
 
     const belegt = el('p', { class: 'leise klein', style: 'margin-bottom:14px', hidden: true });
     navigator.storage?.estimate?.().then((e) => { if (e?.usage > 0) { belegt.hidden = false; setzeText(belegt, t('sichern.belegt', { groesse: groesse(e.usage) })); } }).catch(() => {});
@@ -103,7 +104,7 @@ export function abschnittSichern() {
     const knopf = (text, beiClick, klasse = 'knopf still') => { const k = el('button', { class: klasse, type: 'button', text, beiClick }); knoepfe.push(k); return k; };
     return el('section', { class: 'block' },
         el('h2', { class: 'unter', style: 'margin-bottom:10px', text: t('sichern.titel') }),
-        el('p', { class: 'lauf leise', style: 'margin-bottom:14px', text: t('sichern.text') }),
+        el('p', { class: 'lauf leise', style: 'margin-bottom:14px', text: t(inAndroidApp ? 'sichern.text.app' : 'sichern.text') }),
         zusage, belegt,
         el('div', { class: 'knopfreihe' }, knopf(t('sichern.datei'), alsDatei), knopf(t('sichern.kopieren'), alsTextCode)),
         el('h3', { class: 'klein', style: 'margin:20px 0 10px;font-weight:700', text: t('einlesen.titel') }),

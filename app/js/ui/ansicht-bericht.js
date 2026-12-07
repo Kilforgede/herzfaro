@@ -38,7 +38,7 @@ function abschnittKnoten(a, ekg = [], quer = false, mass = MASSSTAEBE.ueblich) {
         a.zeilen?.length && el('dl', {}, a.zeilen.map(([was, wert]) => [el('dt', { text: was }), el('dd', { text: wert })])),
         a.tabelle && (a.nurText
             ? el('p', { class: 'leise klein', text: t('bericht.verlauf.imText') })
-            : [el('div', { class: 'tabelle-rahmen' }, el('table', {}, el('thead', {}, el('tr', {}, a.tabelle.kopf.map((k) => el('th', { text: k })))),
+            : [el('div', { class: 'tabelle-rahmen' }, el('table', {}, el('thead', {}, el('tr', {}, a.tabelle.kopf.map((k) => el('th', { class: String(k).length > 22 ? 'lang' : null, text: k })))),
                 el('tbody', {}, a.tabelle.zeilen.slice(0, a.tabelle.kurzBis ?? Infinity).map((z) => el('tr', {}, z.map((w) => el('td', { ...(String(w).length > 24 ? { class: 'lang' } : {}), text: w }))))))),
                 a.tabelle.zeilen.length > (a.tabelle.kurzBis ?? Infinity) && el('p', { class: 'leise klein', text: t('bericht.mehrImText', { n: zahl(a.tabelle.zeilen.length - a.tabelle.kurzBis) }) })]),
         a.streifen?.map((st) => el('figure', { class: 'ekg-bild' }, el('figcaption', { class: 'klein', text: st.titel }),

@@ -75,8 +75,10 @@ function aufzeichnungsZeile(kopf) {
         el('span', { class: kopf.art ? 'name' : 'name ohne' }, kopf.art || t('verlauf.ohneNamen'),
             kopf.uebung && zusatzwort('verlauf.uebung'), kopf.quelleArt === 'datei' && zusatzwort('verlauf.datei'), kopf.unterbrochen && zusatzwort('verlauf.unterbrochen')),
         el('span', { class: 'rechts', text: laeuft ? t('verlauf.laeuft') : dauerLang(z?.dauerS ?? 0) }),
-        el('span', { class: 'unten', text: [uhrzeit(kopf.beginn), ...(kopf.schlagworte ?? [])].join(' · ') }),
-        el('span', { class: 'unten rechts', text: z?.pulsMin != null ? t('verlauf.puls', { von: zahl(z.pulsMin), bis: zahl(z.pulsMax) }) : '' })));
+        // Untere Zeile über die ganze Breite: Sonst macht die Pulsspanne die rechte Spalte so breit, dass Name und Marken umbrechen.
+        el('span', { class: 'unten-zeile' },
+            el('span', { class: 'unten', text: [uhrzeit(kopf.beginn), ...(kopf.schlagworte ?? [])].join(' · ') }),
+            el('span', { class: 'unten', text: z?.pulsMin != null ? t('verlauf.puls', { von: zahl(z.pulsMin), bis: zahl(z.pulsMax) }) : '' }))));
 }
 
 // Kalender: ein Monatsblatt (Montag bis Sonntag). Tage mit Aufzeichnung sind hervorgehoben und tragen einen Punkt je Aufzeichnung
@@ -254,7 +256,7 @@ export function ansichtDetail(id) {
 
         const zeile = (was, wert, einheit) => wert !== null && wert !== undefined && wert !== '' &&
             el('li', {}, el('span', { class: 'was', text: was }), el('span', { class: 'wert' }, String(wert), einheit && el('small', { text: einheit })));
-        const gurt = kopf.quelleArt === 'datei' ? t('fremd.geraet', { name: kopf.datei?.name || kopf.geraet?.name || '' })
+        const gurt = kopf.uebung ? t('uebung.geraet') : kopf.quelleArt === 'datei' ? t('fremd.geraet', { name: kopf.datei?.name || kopf.geraet?.name || '' })
             : [kopf.geraet?.hersteller, kopf.geraet?.modell].filter(Boolean).join(' ') || kopf.geraet?.name;
 
         fuelle(rumpf,

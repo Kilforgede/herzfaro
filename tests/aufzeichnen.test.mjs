@@ -141,3 +141,28 @@ test('Nach einem Absturz: laufende Aufzeichnung wird mit dem Gesicherten abgesch
     assert.equal(await lager.liesAufzeichnung(leer.id), null);
     assert.equal(await schliesseOffeneAb(lager), 0, 'ein zweiter Lauf findet nichts mehr');
 });
+
+test('Fortsetzen nach dem Neuladen: dieselbe Aufzeichnung läuft weiter, alte Stücke bleiben, die Pause ist eine Lücke', async () => {
+    const { uhr, lager, rekorder, sensor, laufe } = await aufbau();
+    const kopf = await rekorder.beginne(sensor, { art: 'Nacht' });
+    laufe(40); await rekorder.sichere();
+    assert.equal(await schliesseOffeneAb(lager), 1);             // Seite neu geladen: beim Start abgeschlossen
+    const vorher = await lager.liesAufzeichnung(kopf.id);
+    // Ein neuer Rekorder (neue Seite) setzt fort, nach einer Pause von 5 Minuten
+    const neu = new Rekorder({ lager, jetzt: () => uhr.t, stueckMs: 0 });
+    uhr.t += 300_000;
+    const weiter = await neu.setzeFort(sensor, kopf.id);
+    assert.equal(weiter.status, 'laeuft');
+    assert.equal(weiter.fortgesetzt.length, 1);
+    assert.equal(weiter.fortgesetzt[0].vorher, vorher.ende);
+    laufe(30);
+    const fertig = await neu.beende();
+    assert.equal(fertig.id, kopf.id);
+    assert.equal(fertig.unterbrochen, false);
+    assert.equal(fertig.art, 'Nacht', 'Name und Marken bleiben');
+    const n = await liesNachrichten(lager, kopf.id);
+    assert.ok(n.length >= 69 && n.length <= 72, 'alte und neue Nachrichten: ' + n.length);
+    assert.ok(n.every((x, i) => i === 0 || x.t >= n[i - 1].t), 'zeitlich geordnet');
+    assert.ok(fertig.zusammenfassung.stilleAnzahl >= 1, 'die Pause steht als Stille in der Zusammenfassung');
+    await assert.rejects(() => neu.setzeFort(sensor, 'gibt-es-nicht'), /nicht-fortsetzbar/);
+});

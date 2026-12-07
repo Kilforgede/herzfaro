@@ -27,6 +27,7 @@ function liesBestand() {
 const JUENGSTE_MS = 300_000;        // so lange bleiben Nachrichten und Lagewerte für die laufenden Anzeigen im Arbeitsspeicher
 const ANSAGEN = ['probe', 'test-beginn', 'aufstehen', 'aufstehen-nochmal', 'stehen', 'blutdruck', 'halbzeit', 'fertig', 'abgebrochen'];
 const SIGNAL_ABSTAND_MS = 12_000, SIGNAL_WIEDERHOLUNGEN = 6;       // Aufsteh-Signal: bis zu sechsmal nachgeholt, alle 12 Sekunden (die Ansage dauert 7)
+const FORTSETZEN_MS = 60 * 60_000;            // so lange nach einer Unterbrechung bietet die Startseite an, dieselbe Aufzeichnung fortzusetzen
 export const PULS_FRISCH_MS = 5_000;          // älter als das gilt der letzte Puls nicht mehr als „jetzt“
 
 // Zwei Fenster derselben Seite teilen sich die Ablage. Wer aufzeichnet, hält diese Sperre des Browsers; ein zweites Fenster hält
@@ -69,6 +70,7 @@ class App extends Ereignisse {
     #takt = null;
     #gibSperreFrei = null;
     #startet = false;          // eine Meditation oder geführte Messung wird gerade begonnen
+    fortsetzbar = null;        // Kopf einer eben unterbrochenen Aufzeichnung, die weiterlaufen kann (Seite neu geladen)
 
     async starte() {
         this.lager = await oeffneLager();
@@ -90,7 +92,12 @@ class App extends Ereignisse {
             if (verlust?.anzahl > 0) this.hinweis('ablage-verloren', t('hinweis.ablage-verloren.grund', { n: String(verlust.anzahl), zeit: zeitpunkt(verlust.zuletzt) }));
         } catch {}
         await this.merkeBestand();
-        if (unterbrochene) this.hinweis('unterbrochen-abgeschlossen');
+        if (unterbrochene) {
+            this.fortsetzbar = await this._suchFortsetzbar().catch(() => null);
+            if (!this.fortsetzbar) this.hinweis('unterbrochen-abgeschlossen');   // sonst sagt es die Startseite mit dem Knopf zum Weitermachen
+        }
+        // Neuladen oder Schließen, während aufgezeichnet wird: Der Browser fragt erst nach (er zeigt seinen eigenen Text).
+        addEventListener('beforeunload', (e) => { if (this.zeichnetAuf) { e.preventDefault(); e.returnValue = ''; } });
         this.aktualisiereBereiche();              // im Hintergrund: ältere Aufzeichnungen bekommen ihre Ruhe-Fenster nachgetragen
         // Seite wird verdeckt oder geschlossen: sofort sichern, was da ist, und Zusatz-Ströme des Gurts stoppen.
         addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.rekorder.sichere(); });
@@ -99,6 +106,20 @@ class App extends Ereignisse {
     }
 
     // Die Mess-Ansicht wird neu gebaut; andere Ansichten (Verlauf, Formulare) bleiben stehen und bekommen nur neue Werte.
+    // Die jüngste unterbrochene Aufzeichnung vom Gurt, wenn sie vor kurzem endete – keine Übung, keine geführte Messung
+    // (deren Ablauf lässt sich nicht fortsetzen) und keine eingelesene Datei.
+    async _suchFortsetzbar() {
+        const kopf = (await this.lager.listeAufzeichnungen())[0];
+        if (!kopf || kopf.status !== 'fertig' || !kopf.unterbrochen || kopf.uebung || kopf.quelleArt !== 'bluetooth' || kopf.test || kopf.meditation) return null;
+        return Date.now() - (kopf.ende ?? kopf.beginn) < FORTSETZEN_MS ? kopf : null;
+    }
+
+    /** Verbindet und setzt die unterbrochene Aufzeichnung fort, statt eine neue zu beginnen. */
+    async verbindeUndSetzeFort(quelle) {
+        const kopf = this.fortsetzbar;
+        await this.verbinde(quelle, { fortsetzen: kopf?.id ?? null });
+    }
+
     _neuBeimMessen() { this.melde(this.ansicht === 'messen' ? 'neu' : 'werte'); }
 
     /** Haltung und Ruhe über die letzte Minute (kern/lage.js); anzahl = 0, wenn der Lagesensor nicht läuft. */
@@ -236,7 +257,7 @@ class App extends Ereignisse {
         quelle.bei('nachholen', (n) => { if (n) { clearTimeout(this.#nachholenUhr); this.nachholen = { fertig: false, anzahl: n.anzahl }; this.melde('nachholen'); } else if (this.nachholen && !this.nachholen.fertig) { this.nachholen = null; this.melde('nachholen'); } });
     }
 
-    async verbinde(quelle) {
+    async verbinde(quelle, { fortsetzen = null } = {}) {
         this._haengeAn(quelle);
         try {
             await quelle.verbinden();
@@ -249,7 +270,11 @@ class App extends Ereignisse {
             else if (fehler?.name !== 'NotFoundError') this.hinweis('verbinden-fehler');   // NotFoundError = Liste ohne Auswahl geschlossen
             return;
         }
-        if (this.einstellungen.sofort) await this.starteAufzeichnung();
+        if (fortsetzen) await this._setzeFort(fortsetzen);
+        else {
+            if (quelle.art === 'bluetooth') this.fortsetzbar = null;   // mit dem Gurt neu begonnen: das Angebot verfällt
+            if (this.einstellungen.sofort) await this.starteAufzeichnung();
+        }
         // Lagesensor von selbst dazuschalten, wenn der Gurt einen hat: Liegen/Aufrecht und Ruhe/Bewegung gehören zu jeder Aufzeichnung.
         // Lässt der Gurt es nicht zu (gesperrt), wird es nicht bei jedem Verbinden neu versucht – das kostete jedes Mal die Verbindung.
         // Dasselbe gilt für das EKG (EKG soll von selbst starten und mit aufgezeichnet werden). Nacheinander, nie zugleich.
@@ -472,6 +497,15 @@ class App extends Ereignisse {
         await this.rekorder.setzeLangzeit({ zielMs });
         if (!this.rekorder.kopf.art) await this.rekorder.benenne({ art: t('langzeit.name') });
         this._notiere('langzeit', `Ziel ${Math.round(zielMs / 3600_000)} h`);
+    }
+
+    async _setzeFort(id) {
+        if (!this.quelle || this.zeichnetAuf) return;
+        this.#gibSperreFrei = await nimmSperre();
+        if (!this.#gibSperreFrei) { this.hinweis('anderes-fenster'); return; }
+        try { await this.rekorder.setzeFort(this.quelle, id); this.fortsetzbar = null; }
+        catch { this.#gibSperreFrei(); this.#gibSperreFrei = null; await this.starteAufzeichnung(); return; }   // geht es nicht, beginnt eine neue
+        this._neuBeimMessen();
     }
 
     /** Beginnt eine Aufzeichnung. art = Bezeichnung von vornherein; langzeit = { zielMs } für eine Langzeit-Aufzeichnung. */

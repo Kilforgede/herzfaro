@@ -58,7 +58,7 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overscroll-behavior-y: none; }   /* kein Neuladen durch Wischen nach unten */
 body {
     margin: 0; background: var(--papier); color: var(--tinte);
     font: 400 17px/1.45 var(--schrift); font-variant-numeric: tabular-nums;
@@ -89,6 +89,7 @@ button { font: inherit; color: inherit; }
 .fuss .symbol { display: block; }
 .fuss button[aria-current="page"] { color: var(--tinte); font-weight: 700; border-top-color: var(--spur); }
 .fuss button[aria-current="page"] .symbol { color: var(--spur); }
+
 
 /* ── Schrift-Rollen ──────────────────────────────────────── */
 .titel { font-size: 28px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; }
@@ -147,7 +148,7 @@ button { font: inherit; color: inherit; }
 
 /* ── Auswahl (Sprache, Ansicht) ──────────────────────────── */
 .wahl { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 2px solid var(--betont, var(--tinte)); border-radius: var(--rund); overflow: hidden; }
-.wahl button { min-height: var(--ziel); border: 0; background: none; cursor: pointer; min-width: 0; padding: 4px 6px; overflow-wrap: anywhere; }
+.wahl button { min-height: var(--ziel); border: 0; background: none; cursor: pointer; min-width: 0; padding: 4px 6px; overflow-wrap: break-word; -webkit-hyphens: auto; hyphens: auto; }   /* Silbentrennung statt „Everyt|hing“ */
 .wahl button + button { border-left: 2px solid var(--betont, var(--tinte)); }
 .wahl button[aria-pressed="true"] { background: var(--betont, var(--tinte)); color: var(--betont-tinte, var(--papier)); font-weight: 700; }
 
@@ -214,6 +215,7 @@ a.verweis { color: var(--tinte); text-underline-offset: 3px; display: inline-fle
 .liste .rechts { font-weight: 700; text-align: right; white-space: nowrap; }
 .liste .unten { color: var(--tinte-2); font-size: 15px; }
 .liste .unten.rechts { font-weight: 400; }
+.liste .unten-zeile { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
 .zusatzwort { display: inline-block; margin-left: 8px; border: 1px dashed var(--tinte-2); border-radius: 6px; padding: 0 7px; font-size: 14px; font-weight: 400; color: var(--tinte-2); vertical-align: 2px; }
 
 .streifen.verlauf { height: clamp(220px, 40vh, 340px); }
@@ -248,9 +250,11 @@ textarea.code { font: 400 14px/1.4 ui-monospace, monospace; color: var(--tinte);
 .tabelle-rahmen { overflow-x: auto; }
 .tabelle-rahmen td { font-size: 15px; white-space: nowrap; }
 .tabelle-rahmen td.lang { white-space: normal; min-width: 13em; }
-.tabelle-rahmen th { min-width: 4.5em; }
-@media print { .tabelle-rahmen { overflow: visible; } .tabelle-rahmen td, .tabelle-rahmen td.lang { white-space: normal; min-width: 0; } .tabelle-rahmen th { min-width: 0; } .bericht th, .bericht td { font-size: 9.5pt; } .bericht tr { break-inside: avoid; } }
+.tabelle-rahmen th { min-width: 6.5em; vertical-align: bottom; }   /* lange Spaltenköpfe: weniger Zeilen, dicht über den Werten */
+.tabelle-rahmen th.lang { min-width: 10em; }
+@media print { .tabelle-rahmen { overflow: visible; } .tabelle-rahmen td, .tabelle-rahmen td.lang { white-space: normal; min-width: 0; } .tabelle-rahmen th, .tabelle-rahmen th.lang { min-width: 0; } .bericht th, .bericht td { font-size: 9.5pt; } .bericht tr { break-inside: avoid; } }
 .bericht th, .bericht td { text-align: left; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--raster); vertical-align: top; }
+.bericht th { vertical-align: bottom; }   /* Spaltenköpfe sitzen über den Werten, auch wenn ein Nachbar mehrzeilig ist */
 .bericht th { font-weight: 400; color: var(--tinte-2); font-size: 15px; }
 .bericht td { font-weight: 700; }
 .bericht section > p { margin-top: 8px; }
@@ -323,6 +327,7 @@ button.kalender-tag.heute { border-color: var(--tinte); }
 
 /* ── Herzspur der Startseite: Papierstreifen, auf den sich einmal eine Spur zeichnet ── */
 .herzspur-bild { display: block; width: 100%; height: 112px; margin: 2px 0 22px; border-top: 1px solid var(--raster); border-bottom: 1px solid var(--raster); }
+@media (max-height: 640px) { .herzspur-bild { height: 72px; margin-bottom: 14px; } }   /* kleine Handys: die Hauptaktion bleibt sichtbar */
 .herzspur-fein { fill: none; stroke: var(--raster-fein); stroke-width: 1; }
 .herzspur-grob { fill: none; stroke: var(--raster); stroke-width: 1; }
 .herzspur-linie { fill: none; stroke: var(--spur); stroke-width: 2.6; stroke-linejoin: round; stroke-linecap: round;
@@ -384,3 +389,27 @@ div.schalt-zeile { cursor: default; }
     .ekg-ganz-blatt img { width: var(--breite-mm); max-width: 100%; border: 0; }
 }
 
+/* Handy quer (Nutzer 07.12.2026: „das Menü unten braucht da zu viel Platz“): Die Leiste wandert als schmale Spalte an den linken
+   Rand, Kopf und Zahl werden flacher – so bleibt die Höhe für die Kurve. Tippziele bleiben mindestens 56 px hoch. */
+@media (orientation: landscape) and (max-height: 500px) {
+    .app { max-width: 1100px; grid-template-columns: 84px minmax(0, 1fr); grid-template-rows: auto 1fr;
+        grid-template-areas: "fuss kopf" "fuss inhalt"; }
+    .kopf { grid-area: kopf; padding-top: calc(8px + env(safe-area-inset-top)); padding-bottom: 4px; }
+    .inhalt { grid-area: inhalt; }
+    .fuss { grid-area: fuss; position: sticky; top: 0; bottom: auto; align-self: start; height: 100vh; height: 100dvh;
+        grid-auto-flow: row; grid-auto-rows: minmax(64px, auto); align-content: center; border-top: 0; border-right: 1px solid var(--raster);
+        padding: 0 0 0 env(safe-area-inset-left); }
+    .fuss button { border-top: 0; margin-top: 0; border-left: 3px solid transparent; font-size: 13px; padding: 6px 2px; }
+    .fuss button[aria-current="page"] { border-left-color: var(--spur); }
+    .zahl { font-size: clamp(64px, 24vh, 112px); }
+    .streifen.puls { height: clamp(150px, 56vh, 260px); }
+    .streifen.verlauf { height: clamp(160px, 60vh, 280px); }
+    .herzspur-bild { height: 56px; margin-bottom: 12px; }
+    .live-oben { display: grid; grid-template-columns: minmax(150px, 34%) minmax(0, 1fr); grid-template-rows: auto 1fr auto;
+        grid-template-areas: "marke marke" "zahl streifen" ". fuss"; align-items: start; }
+    .live-oben .live-marke { grid-area: marke; }
+    .live-oben .zahlzeile { grid-area: zahl; padding-right: 8px; }
+    .live-oben .streifen { grid-area: streifen; margin-top: 0; border-left: 1px solid var(--raster); }
+    .live-oben .streifen-fuss { grid-area: fuss; }
+    .live-oben .zahl { min-width: 0; }
+}

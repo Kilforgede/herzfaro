@@ -42,6 +42,8 @@ export function saeubereKopf(roh) {
         quelleArt: text(roh.quelleArt, 20), uebung: roh.uebung === true,
         hat: { abstaende: roh.hat?.abstaende === true, lage: roh.hat?.lage === true, ekg: roh.hat?.ekg === true },
         nachgeliefert: Array.isArray(roh.nachgeliefert) ? roh.nachgeliefert.filter((n) => n && zahl(n.von) !== null && zahl(n.bis) !== null && zahl(n.anzahl) !== null).slice(0, 2000).map((n) => ({ von: n.von, bis: n.bis, anzahl: n.anzahl })) : [],
+        // nur bei fortgesetzten Aufzeichnungen vorhanden (speicher/rekorder.js setzeFort) – fehlt sonst, damit hin und zurück gleich bleibt
+        ...(Array.isArray(roh.fortgesetzt) && roh.fortgesetzt.length ? { fortgesetzt: roh.fortgesetzt.filter((f) => f && zahl(f.um) !== null).slice(0, 200).map((f) => ({ um: f.um, vorher: zahl(f.vorher) })) } : {}),
         test: saeubereTest(roh.test),
         meditation: saeubereMeditation(roh.meditation),
         langzeit: zahl(roh.langzeit?.zielMs) !== null && roh.langzeit.zielMs > 0 ? { zielMs: Math.min(roh.langzeit.zielMs, 30 * 86_400_000) } : null,
