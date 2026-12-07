@@ -633,4 +633,6 @@ export default {
     'mehr.impressum.adresse': 'https://kilforge.de/impressum.html',
     'mehr.datenschutz': 'Datenschutz',
     'mehr.datenschutz.adresse': 'https://kilforge.de/datenschutz.html',
+    'mehr.quelle': 'Quellcode (frei, GPL-3.0)',
+    'mehr.quelle.adresse': 'https://github.com/Kilforgede/herzfaro',
 };

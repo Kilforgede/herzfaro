@@ -120,7 +120,8 @@ function ansichtMehr() {
             el('p', { class: 'lauf leise klein verweise' },
                 el('a', { class: 'verweis', href: t('mehr.kilforge.adresse'), target: '_blank', rel: 'noopener noreferrer', text: 'kilforge.de' }), ' · ',
                 el('a', { class: 'verweis', href: t('mehr.impressum.adresse'), target: '_blank', rel: 'noopener noreferrer', text: t('mehr.impressum') }), ' · ',
-                el('a', { class: 'verweis', href: t('mehr.datenschutz.adresse'), target: '_blank', rel: 'noopener noreferrer', text: t('mehr.datenschutz') }))),
+                el('a', { class: 'verweis', href: t('mehr.datenschutz.adresse'), target: '_blank', rel: 'noopener noreferrer', text: t('mehr.datenschutz') }), ' · ',
+                el('a', { class: 'verweis', href: t('mehr.quelle.adresse'), target: '_blank', rel: 'noopener noreferrer', text: t('mehr.quelle') }))),
     ] };
 }
 
