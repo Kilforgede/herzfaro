@@ -142,3 +142,23 @@ export function spaltenMinMax(werte, i0, i1, jeZeile, spalten) {
     return { min, max };
 }
 
+
+// Kontakt der Elektroden, rein technisch: Ohne Hautkontakt steht das EKG des Polar H10 am Rand seines Messbereichs (am Gerät
+// des Nutzers beobachtet 07.12.2026: fest bei +19 297 bzw. −19 300 µV; mit Kontakt etwa −0,8 bis +1,4 mV). Das ist keine Aussage
+// über das Herz, sondern darüber, dass das Gerät gerade nichts messen kann (wissenschaft.md, Prüfliste Punkt 6).
+export const RAND_UV = 15_000;          // ab hier „am Rand“ – deutlich unter dem beobachteten Anschlag, weit über dem Ausschlag mit Kontakt
+export const KONTAKT_FENSTER_MS = 3_000;
+
+/** Anteil der Werte (µV), die am Rand des Messbereichs stehen. */
+export function anteilAmRand(werte, randUv = RAND_UV) {
+    let n = 0;
+    for (const w of werte) if (Math.abs(w) >= randUv) n++;
+    return werte.length ? n / werte.length : 0;
+}
+
+/** 'ohne' (mindestens die Hälfte am Rand), 'mit' (höchstens 10 %) oder null (dazwischen: den bisherigen Stand behalten). */
+export function kontaktStand(werte, randUv = RAND_UV) {
+    if (!werte.length) return null;
+    const a = anteilAmRand(werte, randUv);
+    return a >= 0.5 ? 'ohne' : a <= 0.1 ? 'mit' : null;
+}

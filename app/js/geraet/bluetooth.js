@@ -20,6 +20,7 @@ const PMD_ANTWORT_FRIST_MS = 5000;
 // Stille: Der genormte Puls-Dienst sendet etwa einmal je Sekunde. Kommt so lange nichts, obwohl die Verbindung als offen gilt, ist sie
 // in Wahrheit weg (Gerätetest 07.12.2026: Android meldete den Abriss erst nach 2 Minuten, die Seite zeigte weiter „verbunden“).
 const STILLE_MS = 30_000;
+const ANDERSWO_MS = 8_000;          // so lange auf den ersten Block warten, wenn der Gurt „läuft schon“ antwortet
 const STILLE_PRUEFEN_MS = 5_000;
 const PMD_ABBRUCH_FENSTER_MS = 3000;           // reißt die Verbindung so kurz nach einem GESCHEITERTEN Zusatz-Zugriff ab, gilt der Zusatz als gesperrt
 
@@ -368,8 +369,12 @@ export class BluetoothGurt extends Quelle {
                 this.melde('hinweis', { art: 'zusatz-abgelehnt', text: antwort.statusText });
                 return false;
             }
-            this.#strom[messart] = { rate, vorigerNs: null, versatzNs: null };
+            const strom = { rate, vorigerNs: null, versatzNs: null };
+            this.#strom[messart] = strom;
             this.setzeFaehigkeiten({ [name]: 'laeuft' });
+            // „Läuft schon“ kann auch heißen: Der Strom gehört einer anderen Verbindung (zweites Handy, andere App). Der H10 schickt
+            // die Daten dann nur dorthin (am Gerät beobachtet 07.12.2026). Kommt nichts, nicht weiter „läuft“ zeigen, sondern es sagen.
+            if (!antwort.ok) this._pruefeAnderswo(messart, name, strom);
             return true;
         } catch (fehler) {
             // Die Grundmessung bleibt in jedem Fall unberührt. Nicht von selbst noch einmal versuchen – sonst droht eine Schleife.
@@ -389,6 +394,15 @@ export class BluetoothGurt extends Quelle {
         } finally {
             this.#pmdUnterwegs--;
         }
+    }
+
+    async _pruefeAnderswo(messart, name, strom) {
+        await this.#warte(ANDERSWO_MS);
+        if (this.#strom[messart] !== strom || strom.vorigerNs !== null) return;     // inzwischen gestoppt, oder es kommen Daten
+        this.#strom[messart] = null;
+        this.#gewuenscht[name] = name === 'ekg' ? false : 0;
+        if (this.faehigkeiten[name] === 'laeuft') this.setzeFaehigkeiten({ [name]: 'moeglich' });
+        this.melde('hinweis', { art: 'zusatz-anderswo-' + name });
     }
 
     _stoppeStrom(messart, name) { return this._nacheinander(() => this._stoppeStromJetzt(messart, name)); }

@@ -9,6 +9,7 @@ import { bildeSchlaege } from './kern/schlagreihe.js';
 import { letztesFenster, LIVE_FENSTER_MS } from './kern/kennzahlen.js';
 import { STEHEN_MS, BLUTDRUCK_NACH_MIN } from './kern/stehtest.js';
 import { packeLage, entpackeLage } from './kern/stuecke.js';
+import { kontaktStand, KONTAKT_FENSTER_MS } from './kern/ekg.js';
 import { lageImZeitraum } from './kern/lage.js';
 import { saeubereSchlagworte } from './kern/schlagworte.js';
 import { ueblicheBereiche, standJetzt, entpackeRuhe } from './kern/anspannung.js';
@@ -222,6 +223,16 @@ class App extends Ereignisse {
         this.melde('hinweise');
     }
 
+    // Technischer Hinweis aus dem EKG (Entscheidung des Nutzers 07.12.2026): steht das Signal am Rand des Messbereichs, misst das Gerät
+    // gerade nichts – Puls und Abstände sind dann Störsignale. Verschwindet von selbst, sobald das EKG wieder im Bereich ist.
+    _pruefeKontakt(ende) {
+        const werte = [];
+        for (let i = this.ekgPunkte.length - 1; i >= 0 && this.ekgPunkte[i].t >= ende - KONTAKT_FENSTER_MS; i--) werte.push(this.ekgPunkte[i].w);
+        const stand = kontaktStand(werte), da = this.hinweise.some((h) => h.art === 'ekg-ohne-kontakt');
+        if (stand === 'ohne' && !da) this.hinweis('ekg-ohne-kontakt');
+        else if (stand === 'mit' && da) { this.hinweise = this.hinweise.filter((h) => h.art !== 'ekg-ohne-kontakt'); this._notiere('hinweis', 'ekg-kontakt-wieder'); this.melde('hinweise'); }
+    }
+
     schliesseHinweis(h) {
         this.hinweise = this.hinweise.filter((x) => x !== h);
         if (h.art === 'ablage-verloren') try { localStorage.removeItem(VERLUST); } catch {}
@@ -259,6 +270,7 @@ class App extends Ereignisse {
             for (let i = 0; i < block.werte.length; i++) this.ekgPunkte.push({ t: block.t + i * block.schrittMs, w: block.werte[i], bruch: i === 0 && block.luecke });
             const ende = this.ekgPunkte.at(-1).t;
             while (this.ekgPunkte.length && this.ekgPunkte[0].t < ende - EKG_FENSTER_MS - 1000) this.ekgPunkte.shift();
+            this._pruefeKontakt(ende);
             this.melde('ekg');
         });
         quelle.bei('lage', (block) => {

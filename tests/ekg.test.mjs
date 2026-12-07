@@ -92,3 +92,15 @@ test('Gesamtübersicht: Blätter zu 60 Zeilen ab der vollen Minute; je Spalte kl
     // Eine angefangene Zeile füllt nur ihren Teil der Spalten.
     assert.ok(Number.isNaN(spaltenMinMax(werte, 0, 4, 8, 4).max[3]));
 });
+
+test('Kontakt: EKG am Rand des Messbereichs = ohne Kontakt (am H10 beobachtet), normaler Ausschlag = mit, dazwischen offen', async () => {
+    const { kontaktStand, anteilAmRand } = await import('../app/js/kern/ekg.js');
+    const mit = Array.from({ length: 390 }, (_, i) => (i % 130 === 0 ? 1400 : -200 + (i % 7) * 10));    // 3 s mit R-Zacken um 1,4 mV
+    const ohne = Array(390).fill(19297);                                                               // Anschlag wie beobachtet
+    assert.equal(kontaktStand(mit), 'mit');
+    assert.equal(kontaktStand(ohne), 'ohne');
+    assert.equal(kontaktStand(Array(390).fill(-19300)), 'ohne');
+    assert.equal(kontaktStand([...mit.slice(0, 260), ...ohne.slice(0, 130)]), null, 'ein Drittel am Rand: Stand bleibt');
+    assert.equal(kontaktStand([]), null);
+    assert.equal(anteilAmRand([0, 15000, -15000, 14999]), 0.5);
+});

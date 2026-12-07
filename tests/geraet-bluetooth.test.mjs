@@ -408,3 +408,27 @@ test('Abriss in der Pause: was noch zurückgehalten ist, wird beim Abriss weiter
     assert.equal(protokoll.messungen[5].t, 1_005_000);
     assert.equal(protokoll.messungen[34].t, 1_034_000);
 });
+
+test('Zusatz „läuft schon“ ohne Daten: gehört einer anderen Verbindung – nicht weiter „läuft“ zeigen, sondern sagen', async () => {
+    const a = attrappe();
+    let freigabe;
+    const gurt = new BluetoothGurt({ bluetooth: a.bluetooth, jetzt: () => 1_000_000, warte: (ms) => (ms === 8_000 ? new Promise((ok) => { freigabe = ok; }) : tick()) });
+    const hinweise = [];
+    gurt.bei('hinweis', (h) => hinweise.push(h.art));
+    await gurt.verbinden();
+    // Status 6 = „läuft schon“ (am H10 beobachtet, wenn ein zweites Handy das EKG schon gestartet hat)
+    a.steuerung.beimSchreiben = async (b) => { setImmediate(() => a.steuerung.sende(0xf0, b[0], b[1], 0x06, 0x00)); };
+    assert.equal(await gurt.starteEkg(), true);
+    assert.equal(gurt.faehigkeiten.ekg, 'laeuft');
+    freigabe(); await tick(); await tick();
+    assert.equal(gurt.faehigkeiten.ekg, 'moeglich');
+    assert.deepEqual(hinweise, ['zusatz-anderswo-ekg']);
+
+    // Kommen dagegen Daten (z. B. eigener Strom nach kurzem Abriss), bleibt es bei „läuft“
+    assert.equal(await gurt.starteEkg(), true);
+    a.daten.sende(0x00, 0x00, 0xca, 0x9a, 0x3b, 0, 0, 0, 0, 0x00, 0xf4, 0x01, 0x00, 0x0c, 0xfe, 0xff);
+    freigabe(); await tick(); await tick();
+    assert.equal(gurt.faehigkeiten.ekg, 'laeuft');
+    assert.equal(hinweise.length, 1);
+    await gurt.trennen();
+});

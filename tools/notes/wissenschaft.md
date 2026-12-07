@@ -444,6 +444,19 @@ Das Kubios-Handbuch, verfasst von den Autoren des Verfahrens, druckt: verpasster
 4. Startbefehl und Raten des Lagesensors; Richtung der drei Achsen am Körper; Grenzwinkel Liegen/aufrecht und das Verhalten beim Sitzen, Stehen, Halbliegen.
 5. Blocklänge des EKG bei der von Chrome ausgehandelten Paketgröße; Erkennung verlorener Blöcke am Zeitstempel; laufen Puls, EKG und Lage gleichzeitig stabil, auch neben einer Polar-App?
 6. Verhalten des Gurts bei trockenen Elektroden und beim Abnehmen: fehlende, doppelte oder doppelt lange Abstände, Hautkontakt-Bits, Puffer nach dem Wiederverbinden, Verzögerung zwischen Schlag und Nachricht.
+   **Teilweise geprüft 07.12.2026 (H10 des Nutzers, Zweithandy, Android-App):** Sensor vom Gurt abgeklipst → er sendet **weiter jede
+   Sekunde** Puls und Schlagabstände, das Hautkontakt-Bit bleibt „nicht unterstützt“ (auch getragen). Die Abstände sind Rauschen (springen
+   etwa zwischen 0,26 und 1,8 s), der gemeldete Puls driftet nach oben. Folgen: (1) Die Stille-Prüfung (30 s ohne Nachricht) greift beim
+   Abnehmen des H10 nicht – sie ist nur für echtes Verstummen. (2) Das Verfahren von Lipponen & Tarvainen nimmt solches Dauerrauschen
+   **nicht** aus (1–2 % ausgenommen, Güte „gut“), weil seine Schwellen aus demselben Fenster stammen (91 Schläge) – bekannte Grenze, Kubios
+   trennt dafür eine eigene „Rauschabschnitt“-Erkennung ab (Kubios-Handbuch, ohne veröffentlichte Regel). (3) Eine Erkennung nur aus den
+   Abständen kann Rauschen nicht von sehr unregelmäßigem Rhythmus unterscheiden (Schaffarczyk 2022) – ein solcher Live-Hinweis wäre
+   ein verdeckter Rhythmus-Hinweis (Abschnitt 2 der AGENTS.md). **EKG beim Abklipsen (gemessen, 130 Hz):** mit Kontakt etwa
+   −0,8 bis +1,4 mV; abgeklipst steht es binnen 2 s **fest am Rand des Messbereichs (+19 297 µV, beim Wiederanklipsen kurz −19 300 µV)**,
+   danach driftet es mit ±4–5 mV Störung zurück. Daraus der technische Hinweis „Gerät misst gerade nichts“ (Entscheidung des Nutzers 07.12.2026:
+   nur aus dem EKG, nicht aus den Abständen): mindestens die Hälfte der Werte der letzten 3 s mit |Wert| ≥ 15 mV → Hinweis; höchstens 10 % →
+   Hinweis weg (`kern/ekg.js` `kontaktStand`). Eigene Festlegung am Gerät, keine Literaturquelle; die Driftphase danach wird nicht erkannt.
+   Außerdem: Hat ein zweites Handy das EKG gestartet, antwortet der H10 dem anderen mit Status 6 („läuft schon“) und schickt ihm keine Daten.
 7. Wiederverbinden innerhalb der Sitzung ohne neue Geste; Stopp-Befehle beim Schließen der Seite; kein Seiten-Neuladen durch ein App-Update während der Aufzeichnung.
 8. Größte Textmenge, die die Zwischenablage in Chrome auf Android überträgt; Antwort auf `persist()`; Verhalten bei vollem Speicher.
 9. Batterieverbrauch bei Dauer-Übertragung von Lage und EKG.

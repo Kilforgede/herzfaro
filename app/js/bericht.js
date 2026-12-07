@@ -155,6 +155,7 @@ export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), 
         t('bericht.verfahren.puls'),
         reihe.t.length ? t('bericht.verfahren.schwankung', { alpha: zahl(VERFAHREN.alpha, 1), fenster: zahl(VERFAHREN.fenster), median: zahl(VERFAHREN.medianFenster) }) : null,
         t('bericht.verfahren.luecken'),
+        kopf.quelleArt !== 'datei' && !kopf.uebung ? t('bericht.verfahren.kontakt') : null,
         kopf.quelleArt === 'datei' && kopf.datei ? t(kopf.datei.einheitAus === 'fit' ? 'bericht.verfahren.fit' : 'bericht.verfahren.datei', {
             name: kopf.datei.name, einheit: t(kopf.datei.einheit === 's' ? 'fremd.einheit.s' : 'fremd.einheit.ms'),
             beginn: `${zeitpunkt(kopf.beginn)} (${t('bericht.verfahren.datei.beginn.' + kopf.datei.beginnAus)})`, n: zahl(kopf.datei.ausgelassen),
