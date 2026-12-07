@@ -115,6 +115,11 @@ export function baueBluetooth(bruecke) {
             geraet = new Geraet(gewaehlt.id, gewaehlt.name);
             return geraet;
         },
+        /** Wie im Browser: schon einmal gewählte Geräte (hier das zuletzt gewählte) – zum Wiederverbinden ohne Liste. */
+        async getDevices() {
+            const liste = (await rufe('bekannte')) ?? [];
+            return liste.map((g) => (geraet = new Geraet(g.id, g.name)));
+        },
     };
 
     const empfang = {

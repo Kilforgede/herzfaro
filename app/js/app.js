@@ -3,6 +3,7 @@
 //              'werte' → nur Zahlen und Kurven nachführen (jede Sekunde und bei jeder Nachricht des Gurts)
 //              'hinweise' → Liste der technischen Hinweise hat sich geändert
 import { Ereignisse } from './geraet/ereignisse.js';
+import { BluetoothGurt } from './geraet/bluetooth.js';
 import { rrZuMs } from './kern/hr-messung.js';
 import { bildeSchlaege } from './kern/schlagreihe.js';
 import { letztesFenster, LIVE_FENSTER_MS } from './kern/kennzahlen.js';
@@ -14,7 +15,7 @@ import { ueblicheBereiche, standJetzt, entpackeRuhe } from './kern/anspannung.js
 import { t, zeitpunkt, sprache } from './texte/index.js';
 import { Stimme } from './stimme.js';
 import { oeffneLager } from './speicher/lager.js';
-import { Rekorder, schliesseOffeneAb, ergaenzeRuhe } from './speicher/rekorder.js';
+import { Rekorder, schliesseOffeneAb, ergaenzeRuhe, liesNachrichten } from './speicher/rekorder.js';
 import { ladeEinstellungen, speichereEinstellungen } from './ui/einstellungen.js';
 
 export const PULS_FENSTER_MS = 120_000;
@@ -103,6 +104,20 @@ class App extends Ereignisse {
         addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') this.rekorder.sichere(); });
         addEventListener('pagehide', () => { this.rekorder.sichere(); this.quelle?.stoppeStroemeSofort?.(); });
         this.melde('neu');
+        this._verbindeVonSelbst();
+    }
+
+    // Eben unterbrochen und das Gerät ist schon bekannt (Android-App; im Browser nur, wo getDevices freigeschaltet ist):
+    // ohne Auswahlliste mit demselben Gerät verbinden und weiter aufzeichnen. Klappt es nicht (Gurt nicht in Reichweite),
+    // bleibt still das Angebot auf der Startseite – kein Fehlerhinweis für etwas, worum niemand gebeten hat.
+    async _verbindeVonSelbst() {
+        const kopf = this.fortsetzbarJetzt;
+        if (!kopf || this.quelle || !globalThis.navigator?.bluetooth?.getDevices) return;
+        let geraete = [];
+        try { geraete = await navigator.bluetooth.getDevices(); } catch { return; }
+        const bekannt = geraete.find((g) => g.name && g.name === kopf.geraet?.name);
+        if (!bekannt || this.quelle) return;
+        await this.verbinde(new BluetoothGurt({ bekannt }), { fortsetzen: kopf.id, leise: true });
     }
 
     // Die Mess-Ansicht wird neu gebaut; andere Ansichten (Verlauf, Formulare) bleiben stehen und bekommen nur neue Werte.
@@ -263,7 +278,7 @@ class App extends Ereignisse {
         quelle.bei('nachholen', (n) => { if (n) { clearTimeout(this.#nachholenUhr); this.nachholen = { fertig: false, anzahl: n.anzahl }; this.melde('nachholen'); } else if (this.nachholen && !this.nachholen.fertig) { this.nachholen = null; this.melde('nachholen'); } });
     }
 
-    async verbinde(quelle, { fortsetzen = null } = {}) {
+    async verbinde(quelle, { fortsetzen = null, leise = false } = {}) {
         this._haengeAn(quelle);
         try {
             await quelle.verbinden();
@@ -272,6 +287,7 @@ class App extends Ereignisse {
             this.quelle = null;
             this._regleTakt();
             this.melde('neu');
+            if (leise) return;
             if (fehler?.name === 'KeinPuls') this.hinweis('kein-puls');                   // das gewählte Gerät sendet keinen Puls
             else if (fehler?.name !== 'NotFoundError') this.hinweis('verbinden-fehler');   // NotFoundError = Liste ohne Auswahl geschlossen
             return;
@@ -507,14 +523,32 @@ class App extends Ereignisse {
 
     async _setzeFort(id) {
         if (!this.quelle || this.zeichnetAuf) return;
+        // Nur mit demselben Gerät: Wer einen anderen Gurt wählt (z. B. den eines anderen), beginnt eine neue Aufzeichnung.
+        // (Vor dem Nehmen der Sperre prüfen – frei geben und gleich neu nehmen gelingt nicht sofort.)
+        const vorher = this.fortsetzbar?.geraet?.name, jetzt = this.quelle.geraet?.name;
+        if (vorher && jetzt && vorher !== jetzt) { this.fortsetzbar = null; await this.starteAufzeichnung(); return; }
         this.#gibSperreFrei = await nimmSperre();
         if (!this.#gibSperreFrei) { this.hinweis('anderes-fenster'); return; }
-        // Nur mit demselben Gerät: Wer einen anderen Gurt wählt (z. B. den eines anderen), beginnt eine neue Aufzeichnung.
-        const vorher = this.fortsetzbar?.geraet?.name, jetzt = this.quelle.geraet?.name;
-        if (vorher && jetzt && vorher !== jetzt) { this.#gibSperreFrei(); this.#gibSperreFrei = null; this.fortsetzbar = null; await this.starteAufzeichnung(); return; }
-        try { await this.rekorder.setzeFort(this.quelle, id); this.fortsetzbar = null; }
-        catch { this.#gibSperreFrei(); this.#gibSperreFrei = null; await this.starteAufzeichnung(); return; }   // geht es nicht, beginnt eine neue
+        try { await this.rekorder.setzeFort(this.quelle, id); this.fortsetzbar = null; await this._holeJuengsteZurueck(id); }
+        catch {
+            // Geht es nicht, beginnt eine neue – mit der schon gehaltenen Sperre (frei geben und neu nehmen gelingt nicht sofort).
+            try { await this.rekorder.beginne(this.quelle, {}); }
+            catch { this.#gibSperreFrei(); this.#gibSperreFrei = null; this.hinweis('speicher-voll'); }
+        }
         this._neuBeimMessen();
+    }
+
+    // Nach dem Neuladen ist die laufende Anzeige leer: die letzten Minuten aus der fortgesetzten Aufzeichnung zurückholen, damit die
+    // Herzlinie den alten Stand und die Lücke zeigt (Nutzer 07.12.2026) – und die laufende Schwankung nicht von vorn beginnt.
+    async _holeJuengsteZurueck(id) {
+        const jetzt = Date.now();
+        const alt = (await liesNachrichten(this.lager, id).catch(() => [])).filter((m) => m.t >= jetzt - JUENGSTE_MS && m.t < jetzt);
+        if (!alt.length) return;
+        const ab = (this.juengste[0]?.t ?? Infinity);
+        const frueher = alt.filter((m) => m.t < ab);
+        this.juengste = [...frueher.map((m) => ({ t: m.t, rr: m.rr })), ...this.juengste];
+        this.pulsPunkte = [...frueher.filter((m) => m.puls > 0 && m.t >= jetzt - PULS_FENSTER_MS - 10_000).map((m) => ({ t: m.t, w: m.puls })), ...this.pulsPunkte];
+        this.melde('werte');
     }
 
     /** Beginnt eine Aufzeichnung. art = Bezeichnung von vornherein; langzeit = { zielMs } für eine Langzeit-Aufzeichnung. */

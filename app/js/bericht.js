@@ -148,7 +148,7 @@ export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), 
         [t('detail.gurt'), kopf.uebung ? t('uebung.geraet') : kopf.quelleArt === 'datei' ? t('fremd.geraet', { name: kopf.datei?.name || kopf.geraet?.name || t('zeile.unbekannt') })
             : [kopf.geraet?.hersteller, kopf.geraet?.modell, kopf.geraet?.firmware && `${t('zeile.firmware')} ${kopf.geraet.firmware}`].filter(Boolean).join(', ') || kopf.geraet?.name || t('zeile.unbekannt')],
         [t('bericht.app'), `${APP_NAME} ${FASSUNG}`],
-        kopf.fortgesetzt?.length && [t('bericht.fortgesetzt'), kopf.fortgesetzt.map((f) => f.vorher ? t('bericht.fortgesetzt.wert', { von: uhrzeit(f.vorher), bis: uhrzeit(f.um) }) : uhrzeit(f.um)).join(', ')],
+        kopf.fortgesetzt?.length && [t('bericht.fortgesetzt'), kopf.fortgesetzt.map((f) => { const kurz = f.vorher && f.um - f.vorher < 600_000; return f.vorher ? t('bericht.fortgesetzt.wert', { von: uhrzeit(f.vorher, kurz), bis: uhrzeit(f.um, kurz) }) : uhrzeit(f.um); }).join(', ')],
         kopf.nachgeliefert?.length && [t('bericht.nachgeliefert'), t('bericht.nachgeliefert.wert', { n: zahl(kopf.nachgeliefert.length), dauer: dauerLang(kopf.nachgeliefert.reduce((s, n) => s + (n.bis - n.von), 0) / 1000) })],
         [t('bericht.daten'), [t('bericht.daten.puls'), kopf.hat?.abstaende && t('bericht.daten.abstaende'), kopf.hat?.lage && t('bericht.daten.lage'), kopf.hat?.ekg && t('bericht.daten.ekg')].filter(Boolean).join(', ')],
     ].filter(Boolean), text: [

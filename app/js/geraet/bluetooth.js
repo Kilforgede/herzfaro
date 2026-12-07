@@ -30,7 +30,7 @@ const text = (dv) => new TextDecoder().decode(dv).replace(/\0+$/, '').trim();
 
 export class BluetoothGurt extends Quelle {
     art = 'bluetooth';
-    #bt; #jetzt; #warte;
+    #bt; #jetzt; #warte; #bekannt = null;
     #ordner = new Zeitordner(); #ordnerUhr = null; #holtNach = false; #alle = false;
     #geraet = null; #server = null;
     #gewolltGetrennt = false; #verbindeLaeuft = false; #versuch = 0;
@@ -47,8 +47,10 @@ export class BluetoothGurt extends Quelle {
 
     /** @param {{bluetooth?:object, jetzt?:()=>number, warte?:(ms:number)=>Promise<void>}} [optionen] zum Einhängen von Attrappen in Tests */
     /** alle = true zeigt in der Auswahl jedes Bluetooth-Gerät in der Nähe – für Geräte, die ihren Puls-Dienst nicht ankündigen. */
-    constructor({ bluetooth, jetzt = () => Date.now(), warte = (ms) => new Promise((ok) => setTimeout(ok, ms)), alle = false } = {}) {
+    /** bekannt = ein schon erlaubtes Gerät (navigator.bluetooth.getDevices()) – dann ohne Auswahlliste verbinden. */
+    constructor({ bluetooth, jetzt = () => Date.now(), warte = (ms) => new Promise((ok) => setTimeout(ok, ms)), alle = false, bekannt = null } = {}) {
         super();
+        this.#bekannt = bekannt;
         this.#alle = alle;
         this.#bt = bluetooth ?? (typeof navigator !== 'undefined' ? navigator.bluetooth : undefined);
         this.#jetzt = jetzt;
@@ -61,7 +63,7 @@ export class BluetoothGurt extends Quelle {
         this.#gewolltGetrennt = false;
         this.setzeZustand('waehle');
         try {
-            this.#geraet = await this.#bt.requestDevice(this.#alle
+            this.#geraet = this.#bekannt ?? await this.#bt.requestDevice(this.#alle
                 ? { acceptAllDevices: true, optionalServices: ['heart_rate', 'battery_service', 'device_information', PMD_DIENST] }
                 : { filters: [{ services: ['heart_rate'] }], optionalServices: ['battery_service', 'device_information', PMD_DIENST] });
         } catch (fehler) {

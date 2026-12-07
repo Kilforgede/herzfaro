@@ -22,6 +22,7 @@ function attrappe({ waehleFehler = null, wartend = null } = {}) {
             aufrufe.push(a);
             const antworte = (fehler, ergebnis = null) => setTimeout(() => empfang.antwort(a.id, fehler, ergebnis), 0);
             switch (a.art) {
+                case 'bekannte': return antworte(null, [{ id: 'AA:BB', name: 'Gurt 1' }]);
                 case 'waehle': return waehleFehler ? antworte(waehleFehler) : antworte(null, { id: 'AA:BB', name: 'Gurt 1' });
                 case 'verbinde': return antworte(null);
                 case 'trenne': return antworte(null);
@@ -171,5 +172,17 @@ test('Android-Brücke: nach der Stille-Prüfung verbindet die Seite neu – ein 
     gurt.gibNachgeholtesFrei();
     assert.equal(messungen.length, 1);
     assert.equal(gurt.zustand, 'verbunden');
+    await gurt.trennen();
+});
+
+test('Android-Brücke: getDevices liefert das zuletzt gewählte Gerät – Verbinden damit ohne Auswahlliste', async () => {
+    const { bluetooth, aufrufe } = attrappe();
+    const [bekannt] = await bluetooth.getDevices();
+    assert.equal(bekannt.name, 'Gurt 1');
+    const gurt = new BluetoothGurt({ bluetooth, bekannt });
+    await gurt.verbinden();
+    assert.equal(gurt.zustand, 'verbunden');
+    assert.ok(!aufrufe.some((a) => a.art === 'waehle'), 'keine Auswahlliste');
+    assert.ok(aufrufe.some((a) => a.art === 'verbinde' && a.geraet === 'AA:BB'));
     await gurt.trennen();
 });

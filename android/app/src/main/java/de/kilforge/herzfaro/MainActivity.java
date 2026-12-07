@@ -372,6 +372,15 @@ public final class MainActivity extends Activity {
 
     private void fuehreAus(int id, JSONObject a) throws Exception {
         switch (a.getString("art")) {
+            case "bekannte": {
+                // Wie getDevices() im Browser: die Geräte, die schon einmal gewählt wurden – hier das zuletzt gewählte (waehle merkt es sich).
+                android.content.SharedPreferences gemerkt = getSharedPreferences("geraet", MODE_PRIVATE);
+                JSONArray liste = new JSONArray();
+                String adresse = gemerkt.getString("adresse", null);
+                if (adresse != null) liste.put(new JSONObject().put("id", adresse).put("name", gemerkt.getString("name", "")));
+                antworte(id, null, liste.toString());
+                break;
+            }
             case "waehle":
                 mitBluetooth(() -> waehle(id, a.optBoolean("alle"), a.optJSONArray("dienste")), () -> antworte(id, "NotFoundError", null));
                 break;
