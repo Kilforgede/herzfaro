@@ -106,6 +106,22 @@ test('Fremddatei: als fertige Aufzeichnung anlegen, sichern und wieder einlesen'
     assert.deepEqual(await liesNachrichten(ziel, kopf.id), await liesNachrichten(lager, kopf.id));
 });
 
+test('Fremddatei: Aufzeichnung aus einer FIT-Datei übersteht Sichern und Einlesen mit Herkunftsangaben', async () => {
+    const lager = new SpeicherLager();
+    const werte = reihe(200), beginn = 1_700_000_000_000;
+    const kopf = await legeAusDateiAn(lager, {
+        nachrichten: alsNachrichten(werte, beginn), beginn,
+        datei: { name: 'uhr.fit', einheit: 'ms', einheitAus: 'fit', spalte: null, ausgelassen: 0, beginnAus: 'fit' },
+    });
+    const { bytes } = await sichere(lager);
+    const ziel = new SpeicherLager();
+    await liesEin(ziel, bytes);
+    const zurueck = (await ziel.listeAufzeichnungen())[0];
+    assert.deepEqual(zurueck.datei, kopf.datei);
+    assert.equal(zurueck.datei.einheitAus, 'fit');
+    assert.equal(zurueck.datei.beginnAus, 'fit');
+});
+
 test('Fremddatei: lange Pause ergibt leere Nachrichten im Sekundentakt statt einer Stille', async () => {
     const { fasseZusammen } = await import('../app/js/kern/schlagreihe.js');
     const werte = [...reihe(20), 5200, ...reihe(20)];

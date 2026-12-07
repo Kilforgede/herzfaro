@@ -24,7 +24,7 @@ Ausdrucken.
   daraus neu.
 - **Möglichst viele Sensoren und Geräte.** Grundlage ist der genormte Dienst; Zusätze einzelner Geräte (EKG und Lage des H10) erkennt
   die App beim Verbinden. Ohne Bluetooth im Browser (iPhone, Firefox, Safari) lassen sich Schlagabstände aus Dateien anderer Apps
-  einlesen.
+  einlesen (Textdateien wie Elite HRV oder Kubios, FIT-Dateien von Garmin und anderen Uhren).
 
 ## Browser
 
@@ -81,7 +81,7 @@ through measurements such as “lying and standing”, shows values and signal q
   first load.
 - **Every method has a source** – see `tools/notes/wissenschaft.md` (German) and `research_notes/` (English).
 - Web Bluetooth works in Chromium browsers on Android, Windows, macOS and ChromeOS. Without it (iPhone, Firefox, Safari), viewing,
-  reports, backup and importing interval files from other apps still work.
+  reports, backup and importing interval files from other apps (text files such as Elite HRV or Kubios, FIT files from Garmin and other watches) still work.
 
 Run `npm start` (http://localhost:8140) and `npm run pruef`. The user interface is available in German and English.
 
