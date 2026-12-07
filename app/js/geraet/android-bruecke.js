@@ -140,7 +140,8 @@ export function baueBluetooth(bruecke) {
                 geraet.dispatchEvent(Object.assign(new Event('kopplung'), { zustand: e.zustand }));
             } else if (e?.art === 'getrennt' && geraet && (!e.id || e.id === geraet.id)) {
                 geraet.gatt.connected = false;
-                merkmale = new Map();
+                // Die Merkmale bleiben bis zum nächsten connect(): Die App verbindet bei eingefrorener Seite selbst neu (Funk.java), und
+                // was sie danach empfängt, steht in derselben Warteschlange hinter dieser Meldung – es soll nicht verloren gehen.
                 geraet.dispatchEvent(new Event('gattserverdisconnected'));
             }
         },

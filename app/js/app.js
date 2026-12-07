@@ -13,7 +13,7 @@ import { kontaktStand, KONTAKT_FENSTER_MS } from './kern/ekg.js';
 import { lageImZeitraum } from './kern/lage.js';
 import { saeubereSchlagworte } from './kern/schlagworte.js';
 import { ueblicheBereiche, standJetzt, entpackeRuhe } from './kern/anspannung.js';
-import { t, zeitpunkt, sprache } from './texte/index.js';
+import { t, zeitpunkt, sprache, uhrzeit } from './texte/index.js';
 import { Stimme } from './stimme.js';
 import { oeffneLager } from './speicher/lager.js';
 import { Rekorder, schliesseOffeneAb, ergaenzeRuhe, liesNachrichten } from './speicher/rekorder.js';
@@ -29,6 +29,7 @@ function liesBestand() {
 const JUENGSTE_MS = 300_000;        // so lange bleiben Nachrichten und Lagewerte für die laufenden Anzeigen im Arbeitsspeicher
 const ANSAGEN = ['probe', 'test-beginn', 'aufstehen', 'aufstehen-nochmal', 'stehen', 'blutdruck', 'halbzeit', 'fertig', 'abgebrochen'];
 const SIGNAL_ABSTAND_MS = 12_000, SIGNAL_WIEDERHOLUNGEN = 6;       // Aufsteh-Signal: bis zu sechsmal nachgeholt, alle 12 Sekunden (die Ansage dauert 7)
+const STILLE_LUECKE_MS = 60_000;      // so lange ohne Nachricht bei stehender Verbindung → Hinweis, sobald wieder etwas kommt
 const FORTSETZEN_MS = 60 * 60_000;            // so lange nach einer Unterbrechung bietet die Startseite an, dieselbe Aufzeichnung fortzusetzen
 export const PULS_FRISCH_MS = 5_000;          // älter als das gilt der letzte Puls nicht mehr als „jetzt“
 
@@ -51,6 +52,7 @@ class App extends Ereignisse {
     test = null;               // laufende geführte Messung: Angaben wie in kern/stehtest.js, dazu phase: 'liegen' | 'aufstehen' | 'stehen'
     meditation = null;         // laufende geführte Meditation: { welche, titel, beginn, dauerS, teile, ton, aufgezeichnet }
     #stimme = new Stimme(); #halbzeitGesagt = false;
+    #letzteMessungT = null;    // Zeit der letzten Nachricht bei stehender Verbindung – für den Hinweis auf stille Lücken
     #ton = null; #signalUm = 0; #signalRest = 0; #anspannung = null;
     detailId = null;
     quelle = null;
@@ -247,6 +249,7 @@ class App extends Ereignisse {
         this.hinweise = this.hinweise.filter((h) => h.art.startsWith('speicher'));
         quelle.bei('zustand', () => {
             this._notiere('zustand', quelle.zustand);
+            if (quelle.zustand !== 'verbunden') this.#letzteMessungT = null;      // Abriss hat seinen eigenen Hinweis
             this._regleTakt();
             // Hört die Quelle von sich aus auf, wird die Aufzeichnung mit dem Vorhandenen abgeschlossen.
             if (quelle === this.quelle && quelle.zustand === 'getrennt') { if (this.test) this.beendeTest({ abgebrochen: true }); else if (this.zeichnetAuf) this.beendeAufzeichnung(); }
@@ -256,6 +259,13 @@ class App extends Ereignisse {
         quelle.bei('geraet', () => { this._notiere('geraet', [quelle.geraet.hersteller, quelle.geraet.modell, quelle.geraet.firmware].join(' ')); this.melde('werte'); });
         quelle.bei('akku', () => this.melde('werte'));
         quelle.bei('messung', (m) => {
+            // Lange nichts angekommen, obwohl die Verbindung stand: meist hat das Handy die Seite oder App bei ausgeschaltetem Bildschirm
+            // angehalten (am Gerät beobachtet 07.12.2026). Technischer Hinweis danach, damit „verbunden“ nicht über eine Lücke täuscht.
+            const vor = this.#letzteMessungT;
+            if (quelle === this.quelle) this.#letzteMessungT = Math.max(vor ?? 0, m.t);
+            if (quelle === this.quelle && vor !== null && m.t - vor >= STILLE_LUECKE_MS && quelle.art !== 'uebung') {
+                this.hinweis('stille-luecke', t('hinweis.stille-luecke.zeit', { von: uhrzeit(vor), bis: uhrzeit(m.t) }));
+            }
             if (m.puls > 0) {
                 this.letzterPuls = { t: m.t, w: m.puls };
                 this.pulsPunkte.push(this.letzterPuls);

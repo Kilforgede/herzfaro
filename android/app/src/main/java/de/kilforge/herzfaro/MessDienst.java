@@ -29,6 +29,15 @@ public final class MessDienst extends Service {
     private static volatile boolean laeuft;
     private static final long SPERRE_HOECHSTENS_MS = 60L * 60 * 60 * 1000;   // Sicherung: auch eine 48-h-Aufzeichnung passt hinein
     private PowerManager.WakeLock sperre;
+    private final android.os.Handler uhr = new android.os.Handler(android.os.Looper.getMainLooper());
+    // Je Minute ins Systemprotokoll, wie viele Nachrichten des Geräts ankamen – nur die Anzahl, keine Messwerte. Zeigt bei Lücken,
+    // ob schon Android nichts mehr lieferte oder erst die Seite.
+    private final Runnable zaehle = new Runnable() {
+        @Override public void run() {
+            android.util.Log.i("HerzfaroFunk", "Nachrichten in der letzten Minute: " + Funk.von(MessDienst.this).zaehleNachrichten());
+            uhr.postDelayed(this, 60_000);
+        }
+    };
 
     /**
      * Startet den Dienst, falls er noch nicht läuft. Beim Wiederverbinden nach einem Abriss bei ausgeschaltetem Bildschirm läuft er
@@ -78,6 +87,7 @@ public final class MessDienst extends Service {
                 sperre.acquire(SPERRE_HOECHSTENS_MS);
             }
         }
+        if (!laeuft) { Funk.von(this).zaehleNachrichten(); uhr.postDelayed(zaehle, 60_000); }
         laeuft = true;
         return START_NOT_STICKY;
     }
@@ -85,6 +95,7 @@ public final class MessDienst extends Service {
     @Override
     public void onDestroy() {
         laeuft = false;
+        uhr.removeCallbacks(zaehle);
         if (sperre != null && sperre.isHeld()) sperre.release();
         sperre = null;
         super.onDestroy();

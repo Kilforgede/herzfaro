@@ -65,6 +65,17 @@ public final class Funk {
     private Antwort beimVerbinden;
     private Hoerer hoerer;
 
+    // Selbst wieder verbinden: Bei ausgeschaltetem Bildschirm friert Android die Seite ein; deren Wiederverbinden läuft dann erst,
+    // wenn jemand die App öffnet (am Gerät beobachtet 07.12.2026: Abriss 15:29, Seite verband erst 15:38). Darum versucht es die App
+    // selbst (autoConnect: Android wartet stromsparend, bis der Gurt wieder in Reichweite ist) und meldet den Puls wieder an.
+    // Die Seite übernimmt die Verbindung, wenn sie aufwacht (verbinde mit derselben Adresse).
+    private static final UUID HR_DIENST = UUID.fromString("0000180d-0000-1000-8000-00805f9b34fb");
+    private static final UUID HR_MESSUNG = UUID.fromString("00002a37-0000-1000-8000-00805f9b34fb");
+    private boolean gewollt;        // die Seite will verbunden sein (verbinde … trenne)
+    private boolean selbst;         // die laufende Verbindung hat die App selbst wieder aufgebaut
+    private boolean bereit;         // Dienste der laufenden Verbindung sind gefunden
+    private int nachrichten;        // je Minute gezählt, nur für das Protokoll (Anzahl, keine Werte)
+
     /** Android koppelt gerade mit dem Gerät (ausgelöst von einem geschützten Zugriff, z. B. EKG beim H10). */
     private boolean koppelt;
 
@@ -110,6 +121,12 @@ public final class Funk {
         haupt.post(() -> {
             BluetoothAdapter a = adapter();
             if (a == null || !a.isEnabled()) { antwort.fertig("NetworkError", null); return; }
+            gewollt = true;
+            // Hat die App selbst schon wieder verbunden (oder wartet darauf), übernimmt die Seite diese Verbindung.
+            if (selbst && gatt != null && neueAdresse.equalsIgnoreCase(adresse)) {
+                if (bereit) antwort.fertig(null, null); else beimVerbinden = antwort;
+                return;
+            }
             if (gatt != null) schliesse();
             adresse = neueAdresse;
             beimVerbinden = antwort;
@@ -122,13 +139,30 @@ public final class Funk {
     }
 
     public void trenne() {
-        haupt.post(() -> { if (gatt != null) gatt.disconnect(); });
+        haupt.post(() -> {
+            gewollt = false;
+            if (gatt == null) return;
+            if (selbst && !bereit) schliesse();       // ein wartendes Selbst-Verbinden einfach abbrechen
+            else gatt.disconnect();
+        });
     }
+
+    // Nach einem ungewollten Abriss: im Hintergrund wieder verbinden (autoConnect wartet ohne Frist, bis der Gurt erreichbar ist).
+    private void verbindeSelbst() {
+        BluetoothAdapter a = adapter();
+        if (!gewollt || adresse == null || a == null || !a.isEnabled()) return;
+        selbst = true; bereit = false;
+        gatt = a.getRemoteDevice(adresse).connectGatt(ctx, true, rueckruf, BluetoothDevice.TRANSPORT_LE);
+        Log.i("HerzfaroFunk", "verbinde selbst wieder");
+    }
+
+    /** Für das Protokoll: wie viele Nachrichten kamen seit dem letzten Aufruf (keine Werte). */
+    public int zaehleNachrichten() { int n = nachrichten; nachrichten = 0; return n; }
 
     private void schliesse() {
         koppelt = false;
         if (gatt != null) { try { gatt.close(); } catch (Exception ignoriert) { } }
-        gatt = null;
+        gatt = null; selbst = false; bereit = false;
         Zugriff z = laufend; laufend = null;
         if (z != null) z.antwort.fertig("NetworkError", null);
         while (!reihe.isEmpty()) reihe.poll().antwort.fertig("NetworkError", null);
@@ -246,10 +280,12 @@ public final class Funk {
                     if (!g.requestMtu(MTU)) g.discoverServices();
                 } else if (neu == BluetoothProfile.STATE_DISCONNECTED) {
                     String war = adresse;
+                    boolean warSelbst = selbst;
                     Antwort warte = beimVerbinden; beimVerbinden = null;
                     schliesse();
                     if (warte != null) warte.fertig("NetworkError", null);
-                    else if (hoerer != null) hoerer.getrennt(war);
+                    else if (hoerer != null && !warSelbst) hoerer.getrennt(war);   // ein Abriss der Selbst-Verbindung ist schon gemeldet
+                    if (warte == null) haupt.postDelayed(() -> { if (gatt == null) verbindeSelbst(); }, 2_000);
                 }
             });
         }
@@ -262,7 +298,13 @@ public final class Funk {
         @Override
         public void onServicesDiscovered(BluetoothGatt g, int status) {
             haupt.post(() -> {
-                if (g != gatt || beimVerbinden == null) return;
+                if (g != gatt) return;
+                if (status == BluetoothGatt.GATT_SUCCESS) bereit = true;
+                if (selbst && status == BluetoothGatt.GATT_SUCCESS) {
+                    Log.i("HerzfaroFunk", "selbst wieder verbunden");
+                    melde(HR_DIENST.toString(), HR_MESSUNG.toString(), true, (f, w) -> { });   // Puls wieder anmelden; EKG/Lage startet die Seite
+                }
+                if (beimVerbinden == null) return;
                 Antwort a = beimVerbinden; beimVerbinden = null;
                 if (status == BluetoothGatt.GATT_SUCCESS) a.fertig(null, null);
                 else { schliesse(); a.fertig("NetworkError", null); }
@@ -296,7 +338,7 @@ public final class Funk {
         public void onCharacteristicChanged(BluetoothGatt g, BluetoothGattCharacteristic c, byte[] wert) {
             long ankunft = System.currentTimeMillis();
             String dienst = c.getService().getUuid().toString(), merkmal = c.getUuid().toString();
-            haupt.post(() -> { if (hoerer != null) hoerer.wert(dienst, merkmal, wert, ankunft); });
+            haupt.post(() -> { nachrichten++; if (hoerer != null) hoerer.wert(dienst, merkmal, wert, ankunft); });
         }
 
         @Override
@@ -306,7 +348,7 @@ public final class Funk {
             byte[] wert = c.getValue() == null ? new byte[0] : c.getValue().clone();
             long ankunft = System.currentTimeMillis();
             String dienst = c.getService().getUuid().toString(), merkmal = c.getUuid().toString();
-            haupt.post(() -> { if (hoerer != null) hoerer.wert(dienst, merkmal, wert, ankunft); });
+            haupt.post(() -> { nachrichten++; if (hoerer != null) hoerer.wert(dienst, merkmal, wert, ankunft); });
         }
     };
 }
