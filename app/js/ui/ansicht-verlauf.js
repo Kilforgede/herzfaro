@@ -1,7 +1,7 @@
 // Ansichten „Verlauf“ (alle Aufzeichnungen) und „Einzelansicht“ (eine Aufzeichnung mit Kurve, Zahlen, Marken).
 // Gezeigt werden Messwerte und Umstände – keine Einordnung (AGENTS.md).
 import { el, fuelle } from './dom.js';
-import { t, zahl, dauerLang, zeitpunkt, uhrzeit, datum, sprache, datumKurz } from '../texte/index.js';
+import { t, zahl, dauerLang, zeitpunkt, uhrzeit, datum, sprache, datumKurz, APP_NAME } from '../texte/index.js';
 import { Spur } from './spur.js';
 import { app } from '../app.js';
 import { liesNachrichten, liesLage } from '../speicher/rekorder.js';
@@ -18,6 +18,8 @@ import { monatsBlatt, nachTagen, monatWeiter, tagSchluessel } from '../kern/kale
 import { ortszeit, entpackeRuhe, ueblicheBereiche, zelleFuer, stufeFuer, TAGE_MINDESTENS, EINSCHWING_MS, FENSTER_MS } from '../kern/anspannung.js';
 import { ekgBetrachter } from './ekg-betrachter.js';
 import { pulsUmMarken } from '../kern/marken.js';
+import { schlagabstaendeAlsText } from '../kern/rrdatei.js';
+import { ladeHerunter } from './sichern.js';
 import { pfeil } from './zeichen.js';
 import { woerterDerAufzeichnungen, passtZuWort } from '../kern/schlagworte.js';
 
@@ -369,6 +371,14 @@ export function ansichtDetail(id) {
             el('section', { class: 'block knopfreihe' },
                 el('button', { class: 'knopf', type: 'button', text: t('bericht.knopf'), beiClick: () => app.zeige('bericht', kopf.id) }),
                 el('button', { class: 'knopf still', type: 'button', text: t('detail.aendern'), beiClick: () => blattAendern(kopf) }),
+                // Schlagabstände als Textdatei für ein Auswerteprogramm (kern/rrdatei.js) – nur, wenn es welche gibt.
+                z?.mitAbstaenden && el('button', { class: 'textknopf', type: 'button', text: t('rrdatei.knopf'), beiClick: () => {
+                    const { text } = schlagabstaendeAlsText(nachrichten, { beginn: kopf.beginn, kopfzeilen: [
+                        t('rrdatei.kopf', { app: APP_NAME, art: kopf.art || t('verlauf.ohneNamen'), beginn: zeitpunkt(kopf.beginn) }),
+                        t('rrdatei.spalten'), kopf.uebung ? t('uebung.marke') : t('rrdatei.geraet', { name: [kopf.geraet?.hersteller, kopf.geraet?.modell].filter(Boolean).join(' ') || kopf.geraet?.name || t('zeile.unbekannt') })] });
+                    const d = new Date(kopf.beginn), zwei = (n) => String(n).padStart(2, '0');
+                    ladeHerunter(new TextEncoder().encode(text), `${APP_NAME.toLowerCase()}-schlagabstaende-${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}-${zwei(d.getHours())}${zwei(d.getMinutes())}.txt`, 'text/plain');
+                } }),
                 el('button', { class: 'textknopf', type: 'button', text: t('detail.loeschen'), beiClick: () => blattLoeschen(kopf) })));
 
         // Erst jetzt steht die Breite fest: je Bildpunkt-Spalte bleiben kleinster und größter Wert.

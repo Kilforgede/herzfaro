@@ -13,9 +13,9 @@ const TEXT_HOECHSTENS = 800_000;
 const groesse = (bytes) => (bytes < 1_000_000 ? t('groesse.kb', { n: zahl(Math.max(1, Math.round(bytes / 1000))) }) : t('groesse.mb', { n: zahl(bytes / 1_000_000, 1) }));
 const woerter = () => ({ marken: app.einstellungen.marken, arten: app.einstellungen.arten, schlagworte: app.einstellungen.schlagworte ?? [] });
 
-function ladeHerunter(bytes, name) {
-    if (speichereNativ(bytes, name)) return;               // Android-App: Speichern-Dialog des Systems
-    const adresse = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+export function ladeHerunter(bytes, name, art = 'application/octet-stream') {
+    if (speichereNativ(bytes, name, art)) return;          // Android-App: Speichern-Dialog des Systems
+    const adresse = URL.createObjectURL(new Blob([bytes], { type: art }));
     const verweis = el('a', { href: adresse, download: name, hidden: true });
     document.body.append(verweis);
     verweis.click();
