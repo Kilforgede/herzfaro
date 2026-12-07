@@ -59,5 +59,12 @@ function faerbeLeiste() {
     if (typeof document === 'undefined' || typeof getComputedStyle === 'undefined') return;
     const art = getComputedStyle(document.documentElement), farbe = (art.getPropertyValue('--kopf-grund') || art.getPropertyValue('--papier')).trim();
     if (farbe) for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.setAttribute('content', farbe);
+    // In der Android-App gibt es keine Browser-Leiste: Die App färbt Status- und Navigationsleiste selbst (MainActivity.leiste).
+    try { if (farbe) globalThis.HerzfaroAndroid?.leiste?.(farbe); } catch {}
+}
+
+// Stellt das Gerät von hell auf dunkel um (Einstellung „wie das Gerät“), ändern sich die Farben – die Leiste zieht mit.
+if (typeof matchMedia !== 'undefined') {
+    try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', faerbeLeiste); } catch {}
 }
 

@@ -2,7 +2,7 @@
 // geraet/bluetooth.js damit UNVERÄNDERT läuft (Verbinden, Puls mit Schlagabständen, Akku, Abriss).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { baueBluetooth, volleUuid, zuBase64, ausBase64 } from '../app/js/geraet/android-bruecke.js';
+import { baueBluetooth, volleUuid, zuBase64, ausBase64, holeAb } from '../app/js/geraet/android-bruecke.js';
 import { BluetoothGurt } from '../app/js/geraet/bluetooth.js';
 
 const HR = volleUuid('heart_rate'), HRM = volleUuid('heart_rate_measurement');
@@ -100,4 +100,30 @@ test('Android-Brücke: Ankunftszeit aus der App gilt – ein Stoß nach Pause be
     assert.equal(messungen.length, 30);
     messungen.forEach((m, i) => assert.equal(m.t, beginn + i * 1000));
     await gurt.trennen();
+});
+
+test('Android-Brücke: Warteschlange – nach einer Pause kommen Werte und Abriss in der richtigen Reihenfolge an', async () => {
+    const { bluetooth, empfang } = attrappe();
+    let uhr = 1_700_000_000_000;
+    const gurt = new BluetoothGurt({ bluetooth, jetzt: () => uhr, warte: () => new Promise(() => {}) });   // kein Wiederverbinden im Test
+    const messungen = [], zustaende = [];
+    gurt.bei('messung', (m) => messungen.push(m));
+    gurt.bei('zustand', (z) => zustaende.push(z));
+    await gurt.verbinden();
+    // In der App gesammelt, während die Seite eingefroren war: 20 Werte, dann der Abriss
+    uhr += 25_000;
+    const beginn = uhr - 24_000;
+    const wartend = [];
+    for (let i = 0; i < 20; i++) wartend.push({ art: 'wert', dienst: HR, merkmal: HRM, t: beginn + i * 1000, wert: zuBase64(Uint8Array.of(0x10, 62, 1000 & 0xff, 1000 >> 8)) });
+    wartend.push({ art: 'getrennt', id: 'AA:BB' });
+    let inhalt = JSON.stringify(wartend);
+    const bruecke = { hole: () => { const r = inhalt; inhalt = '[]'; return r; } };
+    assert.equal(holeAb(bruecke, empfang), 21);
+    assert.equal(holeAb(bruecke, empfang), 0, 'danach ist die Warteschlange leer');
+    assert.equal(messungen.length, 20, 'beim Abriss wird alles Zurückgehaltene weitergegeben');
+    assert.equal(messungen[0].t, beginn);
+    assert.equal(zustaende.at(-1), 'unterbrochen');
+    // Kaputte Antwort der App: nichts passiert
+    assert.equal(holeAb({ hole: () => 'kein json' }, empfang), 0);
+    assert.equal(holeAb({}, empfang), 0);
 });

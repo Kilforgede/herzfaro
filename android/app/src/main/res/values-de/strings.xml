@@ -6,6 +6,7 @@
     <string name="dienst_text">Die Aufzeichnung läuft auch bei ausgeschaltetem Bildschirm weiter.</string>
     <string name="wahl_titel">Sensor wählen</string>
     <string name="wahl_sucht">Suche läuft … Gurt anlegen und die Elektroden anfeuchten.</string>
+    <string name="wahl_zuletzt">%1$s (zuletzt benutzt)</string>
     <string name="wahl_abbrechen">Abbrechen</string>
     <string name="ohne_name">(ohne Namen)</string>
     <string name="keine_app">Keine App gefunden, die das öffnen kann.</string>

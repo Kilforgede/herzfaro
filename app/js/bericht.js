@@ -11,7 +11,7 @@ import { streifenStellen, MASSSTAEBE } from './kern/ekg.js';
 import { werteMeditationAus } from './kern/meditation.js';
 import { stundenUebersicht, laengsterAbstand, STUNDEN_AB_MS } from './kern/stunden.js';
 
-export const FASSUNG = '0.4 (07.12.2026)';
+export const FASSUNG = '0.4 (2026-12-07)';   // Datum in ISO-Schreibweise: in jeder Sprache eindeutig
 
 const rund = (w) => zahl(Math.round(w));
 const mitVorzeichen = (w) => (Math.round(w) >= 0 ? '+' : '−') + zahl(Math.abs(Math.round(w)));

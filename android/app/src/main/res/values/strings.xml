@@ -7,6 +7,7 @@
     <string name="dienst_text">Recording keeps running while the screen is off.</string>
     <string name="wahl_titel">Choose a sensor</string>
     <string name="wahl_sucht">Searching … Put the strap on and moisten the electrodes.</string>
+    <string name="wahl_zuletzt">%1$s (last used)</string>
     <string name="wahl_abbrechen">Cancel</string>
     <string name="ohne_name">(no name)</string>
     <string name="keine_app">No app found to open this.</string>

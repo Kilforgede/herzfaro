@@ -167,6 +167,28 @@ public final class MainActivity extends Activity {
         });
     }
 
+    @SuppressWarnings("deprecation")
+    private void faerbeLeisten(int c) {
+        // Ab Android 15 liegen die Leisten über dem Rand der Seite (randFreihalten): dessen Grund ist die Farbe darunter.
+        if (web != null) web.setBackgroundColor(c);
+        getWindow().getDecorView().setBackgroundColor(c);
+        if (Build.VERSION.SDK_INT < 35) { getWindow().setStatusBarColor(c); getWindow().setNavigationBarColor(c); }
+        double hell = (0.299 * android.graphics.Color.red(c) + 0.587 * android.graphics.Color.green(c) + 0.114 * android.graphics.Color.blue(c)) / 255;
+        boolean dunkleSymbole = hell > 0.6;
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.view.WindowInsetsController k = getWindow().getInsetsController();
+            if (k != null) {
+                int beide = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                k.setSystemBarsAppearance(dunkleSymbole ? beide : 0, beide);
+            }
+        } else {
+            View d = getWindow().getDecorView();
+            int f = d.getSystemUiVisibility() & ~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+            if (dunkleSymbole) f |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            d.setSystemUiVisibility(f);
+        }
+    }
+
     // Zurück schließt die App nicht, sondern legt sie in den Hintergrund – eine laufende Aufzeichnung geht weiter.
     // Ab Android 13 über den neuen Rückruf: Für Apps mit targetSdk 36 ruft Android 16 onBackPressed gar nicht mehr auf und
     // würde die App sonst beenden (und damit die Messung).
@@ -329,6 +351,14 @@ public final class MainActivity extends Activity {
             });
         }
 
+        /** Status- und Navigationsleiste in der Farbe des Kopfes der Seite (hell/dunkel, Stil); Symbole hell oder dunkel je nach Grund. */
+        @JavascriptInterface
+        public void leiste(String farbe) {
+            final int c;
+            try { c = android.graphics.Color.parseColor(farbe.trim()); } catch (Exception e) { return; }
+            runOnUiThread(() -> faerbeLeisten(c));
+        }
+
         @JavascriptInterface
         public void wach(boolean an) {
             runOnUiThread(() -> {
@@ -458,9 +488,18 @@ public final class MainActivity extends Activity {
             return;
         }
 
-        List<String> adressen = new ArrayList<>();
+        List<String> adressen = new ArrayList<>(), namen = new ArrayList<>();
         ArrayAdapter<String> liste = new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, new ArrayList<>());
         boolean[] beantwortet = {false};
+        // Das zuletzt gewählte Gerät steht sofort oben – ein Tipp, ohne auf die Suche zu warten. Gemerkt wird nur auf diesem Handy
+        // (Adresse und Name, keine Messwerte); ist das Gerät nicht in Reichweite, scheitert das Verbinden wie sonst auch.
+        android.content.SharedPreferences gemerkt = getSharedPreferences("geraet", MODE_PRIVATE);
+        String letzteAdresse = gemerkt.getString("adresse", null), letzterName = gemerkt.getString("name", "");
+        if (!alle && letzteAdresse != null) {
+            adressen.add(letzteAdresse);
+            namen.add(letzterName);
+            liste.add(getString(R.string.wahl_zuletzt, letzterName.isEmpty() ? letzteAdresse : letzterName));
+        }
 
         ScanCallback suche = new ScanCallback() {
             @Override
@@ -470,6 +509,7 @@ public final class MainActivity extends Activity {
                 String name = r.getScanRecord() != null && r.getScanRecord().getDeviceName() != null ? r.getScanRecord().getDeviceName() : r.getDevice().getName();
                 if (alle && (name == null || name.isEmpty())) return;    // ohne Namen ist bei „alle Geräte“ nichts wiederzuerkennen
                 adressen.add(adresse);
+                namen.add(name == null ? "" : name);
                 liste.add(name == null || name.isEmpty() ? getString(R.string.ohne_name) + "  " + adresse : name);
             }
 
@@ -494,7 +534,9 @@ public final class MainActivity extends Activity {
                 .setAdapter(liste, (d, welches) -> {
                     beantwortet[0] = true;
                     String adresse = adressen.get(welches);
-                    String name = liste.getItem(welches);
+                    String name = namen.get(welches);
+                    if (name.isEmpty()) name = liste.getItem(welches);
+                    gemerkt.edit().putString("adresse", adresse).putString("name", name == null ? "" : name).apply();
                     antworte(id, null, "{\"id\":" + JSONObject.quote(adresse) + ",\"name\":" + JSONObject.quote(name == null ? "" : name) + "}");
                 })
                 .setNegativeButton(R.string.wahl_abbrechen, null)

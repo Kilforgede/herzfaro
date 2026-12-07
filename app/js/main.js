@@ -39,6 +39,7 @@ fuelle(wurzel,
 function zeichneFuss() {
     const aktiv = app.ansicht === 'detail' || app.ansicht === 'bericht' || app.ansicht === 'zeitraum' ? 'verlauf' : app.ansicht === 'test' || app.ansicht === 'langzeit' || app.ansicht === 'meditation' ? 'messen' : app.ansicht;
     fuss.hidden = !!app.test || !!app.meditation;      // während der geführten Messung oder Meditation gibt es nur sie
+    wurzel.classList.toggle('ohne-fuss', fuss.hidden);  // quer: dann auch keine leere Spalte links (app.css, „Handy quer“)
     fuelle(fuss, ['messen', 'verlauf', 'mehr'].map((name) => el('button', {
         type: 'button', 'aria-current': aktiv === name ? 'page' : null, beiClick: () => app.zeige(name),
     }, symbol(name), el('span', { text: t('nav.' + name) }))));

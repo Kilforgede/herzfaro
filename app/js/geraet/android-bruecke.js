@@ -149,6 +149,18 @@ export function speichereNativ(bytes, name, art = 'application/octet-stream') {
     return true;
 }
 
+/**
+ * Holt die Ereignisse ab, die in der App warten (MainActivity.hole: JSON-Liste, danach leer), und gibt sie der Reihe nach weiter.
+ * @returns {number} wie viele es waren
+ */
+export function holeAb(bruecke, empfang) {
+    let liste;
+    try { liste = JSON.parse(bruecke.hole?.() ?? '[]'); } catch { return 0; }
+    if (!Array.isArray(liste)) return 0;
+    for (const e of liste) { try { empfang.ereignis(e); } catch { /* ein kaputtes Ereignis hält die übrigen nicht auf */ } }
+    return liste.length;
+}
+
 if (nativ) {
     // Immer ersetzen, auch wenn es schon eins gibt: Ältere WebViews (z. B. 83 auf Android 8) bringen ein eigenes navigator.bluetooth
     // mit, das in einer App nicht funktioniert (requestDevice scheitert mit SecurityError).
@@ -157,11 +169,7 @@ if (nativ) {
         Object.defineProperty(globalThis.navigator, 'bluetooth', { value: bluetooth, configurable: true });
         // Ereignisse holt die Seite selbst bei der App ab (MainActivity.sende/hole): angestoßen von der App und zur Sicherheit
         // jede Sekunde – nach einer Bildschirm-Pause kommt so alles Gesammelte mit seinen Ankunftszeiten auf einmal.
-        const abholen = () => {
-            let liste = [];
-            try { liste = JSON.parse(nativ.hole?.() ?? '[]'); } catch { liste = []; }
-            for (const e of liste) empfang.ereignis(e);
-        };
+        const abholen = () => holeAb(nativ, empfang);
         globalThis.__herzfaroNativ = { ...empfang, abholen };
         if (nativ.hole) setInterval(abholen, 1000);
     }
