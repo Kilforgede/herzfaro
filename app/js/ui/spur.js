@@ -124,13 +124,17 @@ export class Spur {
 
         // Marken des Nutzers: senkrechte Linie mit laufender Nummer (die Texte stehen in der Liste darunter).
         b.textAlign = 'center';
-        this.#marken.forEach((m, i) => {
-            const px = Math.round(x(m.t)) + 0.5;
-            if (px < 0 || px > breite) return;
+        // Liegen Marken dicht beieinander, weichen die Nummern stufenweise nach oben aus, statt sich zu überdecken.
+        const enden = [], stufen = Math.max(1, Math.floor((hoehe - 4) / 20));
+        this.#marken.map((m, i) => ({ m, i, px: Math.round(x(m.t)) + 0.5 })).filter((k) => k.px >= 0 && k.px <= breite).sort((a, c) => a.px - c.px).forEach(({ m, i, px }) => {
             b.strokeStyle = farbe('--tinte-2'); b.lineWidth = 1.5; b.setLineDash([4, 4]); linie(px, 0, px, hoehe); b.setLineDash([]);
             const text = String(m.nr ?? i + 1), tb = Math.max(18, b.measureText(text).width + 8), kx = Math.min(breite - tb / 2 - 2, Math.max(tb / 2 + 2, px));
-            b.fillStyle = farbe('--tinte'); b.fillRect(kx - tb / 2, hoehe - 20, tb, 18);
-            b.fillStyle = papier; b.fillText(text, kx, hoehe - 3);
+            let stufe = 0;
+            while (stufe < stufen - 1 && enden[stufe] !== undefined && enden[stufe] > kx - tb / 2 - 2) stufe++;
+            enden[stufe] = kx + tb / 2;
+            const unten = hoehe - 20 * stufe;
+            b.fillStyle = farbe('--tinte'); b.fillRect(kx - tb / 2, unten - 20, tb, 18);
+            b.fillStyle = papier; b.fillText(text, kx, unten - 3);
         });
 
         // Kurve: 2 px, unterbrochen an Lücken.
