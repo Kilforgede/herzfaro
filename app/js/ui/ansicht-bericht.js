@@ -176,7 +176,7 @@ export function ansichtZeitraum() {
 
 export function ansichtBericht(id) {
     const rumpf = el('div', {}, el('p', { class: 'block leise', text: t('detail.laedt') }));
-    let gilt = true, spuren = [], aufraeumen = () => {};
+    let gilt = true, spuren = [], aufraeumen = () => {}, papierFarben = () => {}, druckHoerer = () => {};
     const entferneSpuren = () => { for (const s of spuren) s.entferne(); spuren = []; };
 
     (async () => {
@@ -188,6 +188,13 @@ export function ansichtBericht(id) {
         if (!gilt) return;
 
         const blatt = el('article', { class: 'bericht' });
+        // Drucken: die Kurven sind Bilder (canvas) und behalten ihre Farben – in der dunklen Ansicht wären Raster und Felder schwarz
+        // auf dem Papier (Nutzer-PDF 08.12.2026). Vor dem Drucken bekommt das Blatt Papierfarben und die Kurven werden neu gezeichnet.
+        // In der Android-App meldet niemand das Ende des Druckens; dort bleiben die Papierfarben, bis man den Bericht verlässt.
+        papierFarben = (an) => { blatt.classList.toggle('papier', an); for (const s of spuren) s._zeichne(); };
+        const vorDruck = () => papierFarben(true), nachDruck = () => papierFarben(false);
+        window.addEventListener('beforeprint', vorDruck); window.addEventListener('afterprint', nachDruck);
+        druckHoerer = () => { window.removeEventListener('beforeprint', vorDruck); window.removeEventListener('afterprint', nachDruck); };
         const stand = el('p', { class: 'lauf klein', role: 'status', hidden: true });
         const zumSelbstKopieren = el('textarea', { class: 'code', readonly: true, rows: 8, hidden: true });
         const nameFeld = el('input', { type: 'text', maxlength: 80, autocomplete: 'off', value: app.einstellungen.berichtName ?? '' });
@@ -327,7 +334,7 @@ export function ansichtBericht(id) {
                     el('span', { class: 'leise klein', text: t('bericht.grenzeFeld.text') })),
                 papier,
                 el('div', { class: 'knopfreihe', style: 'margin-top:14px' },
-                    el('button', { class: 'knopf', type: 'button', text: t('bericht.drucken'), beiClick: () => window.print() }),
+                    el('button', { class: 'knopf', type: 'button', text: t('bericht.drucken'), beiClick: () => { papierFarben(true); window.print(); } }),
                     el('button', { class: 'knopf still', type: 'button', text: t('bericht.kopieren'), beiClick: kopiere })),
                 stand, zumSelbstKopieren),
             el('div', { class: 'block' }, blatt, ganz));
@@ -335,5 +342,5 @@ export function ansichtBericht(id) {
         zeichne();
     })();
 
-    return { knoten: [rumpf], entferne: () => { gilt = false; entferneSpuren(); setzePapier(null); aufraeumen(); } };
+    return { knoten: [rumpf], entferne: () => { gilt = false; entferneSpuren(); setzePapier(null); aufraeumen(); druckHoerer(); } };
 }

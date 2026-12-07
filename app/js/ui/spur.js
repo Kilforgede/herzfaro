@@ -7,7 +7,6 @@
 import { wertebereich, rasterlinien, naechsterPunkt } from '../kern/skala.js';
 import { el } from './dom.js';
 
-const farbe = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 export class Spur {
     #o; #behaelter; #leinwand; #bild; #zeiger; #beobachter;
@@ -68,6 +67,8 @@ export class Spur {
     entferne() { this.#beobachter.disconnect(); this.#leinwand.remove(); this.#zeiger.remove(); }
 
     _zeichne() {
+        // Farben vom Behälter lesen, nicht vom ganzen Dokument: der Bericht setzt beim Drucken Papierfarben nur für sein Blatt.
+        const farbe = (name) => getComputedStyle(this.#behaelter).getPropertyValue(name).trim();
         const o = this.#o, b = this.#bild;
         const breite = this.#behaelter.clientWidth, hoehe = this.#behaelter.clientHeight;
         if (!breite || !hoehe) return;
