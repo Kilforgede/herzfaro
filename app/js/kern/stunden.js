@@ -8,7 +8,10 @@ import { haltungAus, RUHE_BIS_MG, ANTEIL_RUHIG, VERWEIL_MS } from './lage.js';
 export const STUNDEN_AB_MS = 2 * 3600_000;      // ab dieser Dauer steht die Stundenübersicht im Bericht
 const STUNDE = 3600_000, LAGE_HOECHSTENS_MS = 5000, PULS_HOECHSTENS_MS = 3000, PULS_ERSTER_MS = 1000;
 // Beginn der Uhrstunde – aus den Minuten gerechnet, damit die doppelte Stunde der Zeitumstellung im Herbst zwei Zeilen bekommt.
-const stundeVon = (t) => { const d = new Date(t); return t - d.getMinutes() * 60_000 - d.getSeconds() * 1000 - d.getMilliseconds(); };
+// Erst auf ganze Millisekunden abrunden: Zeitpunkte des Lagesensors haben Bruchteile (Mitte eines Blocks) – der Bruchteil blieb sonst
+// stehen, und jeder Lage-Eintrag bekam seine eigene „Stunde“ (Bericht mit Hunderten Zeilen). Abziehen statt setMinutes(0): so bleiben
+// die beiden gleich benannten Stunden bei der Zeitumstellung im Herbst getrennt.
+const stundeVon = (t) => { const ganz = Math.floor(t), d = new Date(ganz); return ganz - d.getMinutes() * 60_000 - d.getSeconds() * 1000 - d.getMilliseconds(); };
 const leer = () => ({ summe: 0, anzahl: 0, messMs: 0, min: Infinity, max: -Infinity, liegendMs: 0, aufrechtMs: 0 });
 const fertig = (von, e, mitLage) => ({ von, pulsMin: e.anzahl ? e.min : null, pulsMittel: e.anzahl ? e.summe / e.anzahl : null, pulsMax: e.anzahl ? e.max : null,
     messzeitS: Math.round(e.messMs / 1000), liegendS: mitLage ? Math.round(e.liegendMs / 1000) : null, aufrechtS: mitLage ? Math.round(e.aufrechtMs / 1000) : null });

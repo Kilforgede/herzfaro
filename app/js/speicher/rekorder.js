@@ -255,7 +255,7 @@ export async function berechneVerteilung(lager, id, nachrichten = null, lage = n
 /** Puls nach dem Aufrichten (kern/aufrichten.js) – abgeleitet, für den Bericht über einen Zeitraum; nicht bei „Liegen und Stehen“. */
 export async function berechneAufrichten(lager, id, nachrichten = null, lage = null) {
     const kopf = await lager.liesAufzeichnung(id);
-    if (kopf?.test?.art === 'stehen') return packeAufrichten([]);
+    if (kopf?.test?.art === 'stehen' || kopf?.test?.art === 'ablauf') return packeAufrichten([]);
     const n = nachrichten ?? await liesNachrichten(lager, id);
     // Wie Einzelbericht und Einzelansicht: Lage mit falscher Zeit außerhalb der Aufzeichnung zählt nicht.
     const l = lageDerAufzeichnung(lage ?? await liesLage(lager, id), kopf?.beginn ?? -Infinity, kopf?.ende ?? n.at(-1)?.t ?? Infinity, RAND_AUFZEICHNUNG_MS);

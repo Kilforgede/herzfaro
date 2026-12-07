@@ -21,7 +21,7 @@ const MINDEST_SCHLAEGE_JE_ZYKLUS = 3;
 export const HALTUNGEN = Object.freeze(['liegend', 'sitzend']);
 
 // Puls als Mittel der Pulswerte des Geräts – für Gurte ohne Schlagabstände.
-function pulsAusWerten(nachrichten, a, b) {
+export function pulsAusWerten(nachrichten, a, b) {
     let summe = 0, anzahl = 0;
     for (const n of nachrichten) if (n.t > a && n.t <= b && n.puls > 0) { summe += n.puls; anzahl++; }
     return anzahl >= ((b - a) / 1000) * 0.8 ? summe / anzahl : null;

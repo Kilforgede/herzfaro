@@ -38,8 +38,10 @@ export function zeigeRuhebild() {
     document.body.append(knoten);
     knoten.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
     // Verbindung weg, Aufzeichnung zu Ende oder die geführte Messung verlangt etwas: zurück zur App.
-    const mitMeditation = !!app.meditation;
-    const pruefe = () => { if ((mitMeditation ? !app.meditation : !app.verbunden) || app.hinweise.length || (app.test && app.test.phase === 'aufstehen')) schliesseRuhebild(); };
+    // Beim eigenen Ablauf auch bei jedem Wechsel: Wer den nächsten Schritt nicht kennt, soll ihn sehen.
+    const mitMeditation = !!app.meditation, ablaufSchritt = app.test?.art === 'ablauf' ? app.test.phase : null;
+    const pruefe = () => { if ((mitMeditation ? !app.meditation : !app.verbunden) || app.hinweise.length || (app.test && app.test.phase === 'aufstehen')
+        || (ablaufSchritt !== null && app.test?.phase !== ablaufSchritt)) schliesseRuhebild(); };
     const ab = [app.bei('neu', pruefe), app.bei('hinweise', pruefe)];
     offen = { knoten, takt: setInterval(zeichne, 20_000), abmelden: () => ab.forEach((a) => a()) };
     zeichne();

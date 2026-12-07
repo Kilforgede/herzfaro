@@ -29,25 +29,43 @@ export function ekgBetrachter(kopf) {
         const zeileS = Math.max(3, Math.min(10, Math.floor((inhalt.clientWidth / PX_JE_MM - RAND_MM) / MM_JE_S))), fensterMs = ZEILEN * zeileS * 1000;
         const hoechstens = Math.max(0, Math.ceil((bis - von - fensterMs) / 1000));
         let stelle = 0;                                             // Sekunden seit Beginn des EKG
-        const zeit = el('p', { class: 'ekg-betrachter-zeit', role: 'status' }), zeilen = el('div', { class: 'ekg-zeilen' }), dazu = el('p', { class: 'leise klein', style: 'margin-top:6px' });
+        const zeit = el('p', { class: 'ekg-betrachter-zeit', role: 'status' }), zeilen = el('div', { class: 'ekg-zeilen' }), dazu = el('p', { class: 'leise klein', style: 'margin-top:12px' });
         const schieber = el('input', { type: 'range', min: 0, max: hoechstens, step: 1, value: 0, 'aria-label': t('ekgSicht.stelle') });
+        // Wo EKG liegt: Ende eines Blocks; Ausschnitte ohne EKG (Bildschirm aus, EKG nicht eingeschaltet) werden beim Blättern übersprungen.
+        const endeVon = (blk) => blk.t + blk.werte.length * blk.schrittMs;
+        const hatEkg = (a, b) => bloecke.some((blk) => blk.t < b && endeVon(blk) > a);
+        const naechstes = (ab) => bloecke.find((blk) => endeVon(blk) > ab);
         const zeichne = () => {
             const a = von + stelle * 1000, b = Math.min(bis, a + fensterMs);
             setzeText(zeit, `${uhrzeit(a, true)} – ${uhrzeit(b, true)}`);
-            fuelle(zeilen, ekgStreifen(bloecke, a, b, { name: t('ekgSicht.titel'), zeitText: (ms) => uhrzeit(ms, true), zeileMs: zeileS * 1000 }) ?? el('p', { class: 'leise', text: t('ekgSicht.leer') }));
+            const streifen = hatEkg(a, b) ? ekgStreifen(bloecke, a, b, { name: t('ekgSicht.titel'), zeitText: (ms) => uhrzeit(ms, true), zeileMs: zeileS * 1000 }) : null;
+            const weiter = !streifen && naechstes(b);
+            fuelle(zeilen, streifen ?? el('div', { class: 'ekg-betrachter-leer' }, el('p', { class: 'leise', text: t('ekgSicht.luecke') }),
+                weiter && el('button', { class: 'knopf still', type: 'button', text: t('ekgSicht.naechstes', { zeit: uhrzeit(weiter.t, true) }), beiClick: () => gehe((weiter.t - von) / 1000) })));
+            // Die Höhe bleibt, auch wenn ein Ausschnitt kein oder weniger EKG hat – sonst springt der Schieber unter dem Finger weg.
+            if (streifen) zeilen.style.minHeight = `${Math.max(parseFloat(zeilen.style.minHeight) || 0, zeilen.offsetHeight)}px`;
             const drin = (kopf.marken ?? []).filter((m) => m.t >= a && m.t <= b);
-            dazu.hidden = !drin.length;
             setzeText(dazu, drin.length ? t('ekgSicht.marken', { liste: drin.map((m) => `„${m.text}“ ${uhrzeit(m.t, true)}`).join(', ') }) : '');
         };
         const gehe = (s) => { stelle = Math.max(0, Math.min(hoechstens, Math.round(s))); schieber.value = String(stelle); cancelAnimationFrame(bild); bild = requestAnimationFrame(zeichne); };
+        // Zurück/Weiter um einen Bildschirm; landet das in einer Zeit ohne EKG, geht es zum nächsten (vorigen) EKG.
+        const blaettere = (richtung) => {
+            let ziel = stelle * 1000 + richtung * fensterMs;
+            if (!hatEkg(von + ziel, von + ziel + fensterMs)) {
+                if (richtung > 0) { const n = naechstes(von + ziel); if (n) ziel = n.t - von; }
+                else { const v = [...bloecke].reverse().find((blk) => blk.t < von + ziel); if (v) ziel = endeVon(v) - von - fensterMs; }
+            }
+            gehe(ziel / 1000);
+        };
         schieber.addEventListener('input', () => gehe(Number(schieber.value)));
         const marken = (kopf.marken ?? []).filter((m) => m.t >= von && m.t <= bis);
         fuelle(inhalt,
-            zeit, zeilen, dazu,
+            zeit, zeilen,
             hoechstens > 0 && [schieber,
                 el('div', { class: 'knopfreihe zwei', style: 'margin-top:10px' },
-                    el('button', { class: 'knopf still', type: 'button', text: t('ekgSicht.zurueck'), beiClick: () => gehe(stelle - fensterMs / 1000) }),
-                    el('button', { class: 'knopf still', type: 'button', text: t('ekgSicht.weiter'), beiClick: () => gehe(stelle + fensterMs / 1000) }))],
+                    el('button', { class: 'knopf still', type: 'button', text: t('ekgSicht.zurueck'), beiClick: () => blaettere(-1) }),
+                    el('button', { class: 'knopf still', type: 'button', text: t('ekgSicht.weiter'), beiClick: () => blaettere(1) }))],
+            dazu,
             marken.length > 0 && el('div', { style: 'margin-top:12px' }, el('p', { class: 'leise klein', text: t('ekgSicht.zuMarke') }),
                 el('div', { class: 'ekg-betrachter-marken' }, marken.slice(0, 60).map((m) =>
                     el('button', { class: 'textknopf', type: 'button', text: `${uhrzeit(m.t, true)} ${m.text}`, beiClick: () => gehe((m.t - von - fensterMs / 2) / 1000) })))),

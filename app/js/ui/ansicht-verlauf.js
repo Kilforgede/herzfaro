@@ -5,7 +5,7 @@ import { t, zahl, dauerLang, zeitpunkt, uhrzeit, datum, sprache, datumKurz } fro
 import { Spur } from './spur.js';
 import { app } from '../app.js';
 import { liesNachrichten, liesLage } from '../speicher/rekorder.js';
-import { haltungsAbschnitte, meditationsProtokoll, kurztestProtokoll, text3015 } from '../bericht.js';
+import { haltungsAbschnitte, meditationsProtokoll, kurztestProtokoll, ablaufProtokoll, text3015 } from '../bericht.js';
 import { lageDerAufzeichnung } from '../kern/lage.js';
 import { verdichte, zeitRaster } from '../kern/skala.js';
 import { STILLE_MS, bildeSchlaege } from '../kern/schlagreihe.js';
@@ -262,7 +262,7 @@ export function ansichtDetail(id) {
         const lageIn = lageDerAufzeichnung(lage, kopf.beginn, kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn);
         const z = kopf.zusammenfassung, haltung = haltungsAbschnitte(lageIn, nachrichten);
         // Puls nach dem Aufrichten (kern/aufrichten.js) – nicht bei „Liegen und Stehen“, das hat sein eigenes Protokoll.
-        const aufrichten = haltung.length > 1 && kopf.test?.art !== 'stehen' ? aufrichtenAusLage(nachrichten, lageIn) : [];
+        const aufrichten = haltung.length > 1 && kopf.test?.art !== 'stehen' && kopf.test?.art !== 'ablauf' ? aufrichtenAusLage(nachrichten, lageIn) : [];
         betrachter = kopf.hat?.ekg ? ekgBetrachter(kopf) : null;
         const punkte = nachrichten.filter((n) => n.puls > 0).map((n) => ({ t: n.t, w: n.puls }));
         const ende = kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn;
@@ -316,6 +316,14 @@ export function ansichtDetail(id) {
                         el('span', { class: 'text', text: kurz === '–' ? lang : t('kurz.atmen.zeile', { lang, kurz, unterschied }) })))),
                     p.text.map((absatz) => el('p', { class: 'lauf leise klein', style: 'margin-top:10px', text: absatz })));
             })(),
+            // Eigener Ablauf: dieselben Abschnitte wie im Bericht, Tabellen als Zeilenliste (auf dem Handy lesbarer als Spalten).
+            kopf.test?.art === 'ablauf' && ablaufProtokoll(kopf, nachrichten).map((p) => el('section', { class: 'block' },
+                el('h2', { class: 'unter', style: 'margin-bottom:8px', text: p.titel }),
+                p.zeilen?.length > 0 && el('ul', { class: 'zeilen' }, p.zeilen.map(([was, wert]) => el('li', {}, el('span', { class: 'was', text: was }), el('span', { class: 'wert', text: wert })))),
+                p.tabelle && el('ol', { class: 'marken-liste ohne-nummer', style: 'margin-top:10px' }, p.tabelle.zeilen.map((z) => el('li', {},
+                    el('span', { class: 'zeit', text: z[0] }),
+                    el('span', { class: 'text', text: z.slice(1).map((w, k) => (k === 0 ? w : `${p.tabelle.kopf[k + 1]}: ${w}`)).join(' · ') })))),
+                p.text.map((absatz) => el('p', { class: 'lauf leise klein', style: 'margin-top:10px', text: absatz })))),
             kopf.meditation && (() => {
                 const p = meditationsProtokoll(kopf, nachrichten);
                 return el('section', { class: 'block' },

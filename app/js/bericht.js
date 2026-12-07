@@ -11,6 +11,7 @@ import { streifenStellen, MASSSTAEBE, ekgDerAufzeichnung, RAND_AUFZEICHNUNG_MS }
 import { werteMeditationAus } from './kern/meditation.js';
 import { werteRuheAus, werteAtmenAus, ZYKLEN } from './kern/kurztest.js';
 import { aufrichtenAusLage, MINUTEN_ZEIGEN } from './kern/aufrichten.js';
+import { werteAblaufAus } from './kern/ablauf.js';
 import { EINSCHWING_MS, FENSTER_MS } from './kern/anspannung.js';
 import { stundenUebersicht, laengsterAbstand, pulsGrenzen, STUNDEN_AB_MS, PULS_UEBER, PULS_UNTER, GRENZ_ARTEN } from './kern/stunden.js';
 
@@ -115,6 +116,7 @@ export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), 
 
     if (kopf.meditation) teile.push(meditationsProtokoll(kopf, nachrichten));
     if (kopf.test?.art === 'ruhe' || kopf.test?.art === 'atmen') teile.push(kurztestProtokoll(kopf, nachrichten));
+    if (kopf.test?.art === 'ablauf') teile.push(...ablaufProtokoll(kopf, nachrichten));
 
     // Haltung laut Lagesensor – nur, wenn er lief. Je Abschnitt der mittlere Puls: ein Messwert, keine Einordnung.
     const haltung = haltungsAbschnitte(lage, nachrichten);
@@ -132,7 +134,8 @@ export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), 
     }
 
     // Pulsänderung nach dem Aufrichten im Alltag (Lagesensor) – nicht bei der geführten Messung, die hat ihr eigenes Protokoll.
-    const aufrichten = haltung.length > 1 && kopf.test?.art !== 'stehen' ? aufrichtenAusLage(nachrichten, lage) : [];
+    // Nicht bei geführten Wechseln – „Liegen und Stehen“ und der eigene Ablauf haben ihr eigenes Protokoll.
+    const aufrichten = haltung.length > 1 && kopf.test?.art !== 'stehen' && kopf.test?.art !== 'ablauf' ? aufrichtenAusLage(nachrichten, lage) : [];
     if (aufrichten.length) {
         const zelle = (a, minute) => { const m = a.minuten.find((x) => x.minute === minute); return !m ? '–' : m.puls === null ? t('hrv.nichtAuswertbar') : m.aenderung === null ? rund(m.puls) : `${rund(m.puls)} (${mitVorzeichen(m.aenderung)})`; };
         teile.push({ titel: t('aufrichten.titel'),
@@ -255,6 +258,40 @@ export function kurztestProtokoll(kopf, nachrichten) {
         tabelle: e.ausSchlagabstaenden ? { kopf: [t('kurz.atmen.spalte.zug'), t('kurz.atmen.spalte.laengster'), t('kurz.atmen.spalte.kuerzester'), t('kurz.atmen.spalte.unterschied')],
             zeilen: e.zyklen.map((z) => (z.gewertet ? [zahl(z.nr), rund(z.laengsterMs), rund(z.kuerzesterMs), rund(z.unterschied)] : [zahl(z.nr), t('kurz.atmen.nichtGewertet'), '–', '–'])) } : null,
         text: [t('kurz.atmen.verfahren'), !e.ausSchlagabstaenden && t('kurz.ohneAbstaende')].filter(Boolean) };
+}
+
+/**
+ * Messprotokoll eines eigenen Ablaufs (kern/ablauf.js): Abschnitte, Puls nach jedem Wechsel, tiefes Atmen – als Liste von Abschnitten
+ * des Berichts. Zahlen mit Verfahren, ohne Normwert.
+ */
+export function ablaufProtokoll(kopf, nachrichten) {
+    const test = kopf.test, e = werteAblaufAus(nachrichten, test), nichts = t('hrv.nichtAuswertbar');
+    const name = (art) => t('ablauf.schritt.' + art);
+    const teile = [{ titel: t('ablauf.protokoll'),
+        zeilen: [test.abgebrochen && [t('bericht.hinweis'), t('kurz.abgebrochen')],
+            [t('ablauf.geplant'), test.schritte.map((s) => s.art === 'atmen' ? name(s.art) : `${name(s.art)} ${t('ablauf.minuten', { n: zahl(s.min) })}`).join(' → ')]].filter(Boolean),
+        tabelle: { kopf: [t('ablauf.spalte.nr'), t('ablauf.spalte.schritt'), t('ablauf.spalte.ab'), t('detail.dauer'), t('bericht.spalte.puls'), ...(e.ausSchlagabstaenden ? [t('meditation.spalte.rmssd')] : [])],
+            zeilen: e.abschnitte.map((a) => [zahl(a.nr), name(a.art), uhrzeit(a.von, true), dauerLang(a.dauerS) + (a.vollstaendig ? '' : ' ' + t('ablauf.vorzeitig')),
+                a.puls === null ? nichts : rund(a.puls), ...(e.ausSchlagabstaenden ? [a.rmssd === null ? nichts : rund(a.rmssd)] : [])]) },
+        text: [t('ablauf.verfahren'), !e.ausSchlagabstaenden && t('kurz.ohneAbstaende')].filter(Boolean) }];
+    const wechsel = e.abschnitte.filter((a) => a.wechsel);
+    if (wechsel.length) {
+        const zelle = (a, minute) => { const m = a.wechsel.minuten.find((x) => x.minute === minute); return !m ? '–' : m.puls === null ? nichts : m.aenderung === null ? rund(m.puls) : `${rund(m.puls)} (${mitVorzeichen(m.aenderung)})`; };
+        teile.push({ titel: t('ablauf.wechsel.titel'),
+            tabelle: { kopf: [t('ablauf.spalte.nr'), t('ablauf.spalte.wechsel'), t('ablauf.spalte.vorher'), ...MINUTEN_ZEIGEN.map((m) => t('aufrichten.spalte.minute', { n: zahl(m) }))],
+                zeilen: wechsel.map((a) => [zahl(a.nr), `${name(e.abschnitte[a.nr - 2]?.art ?? '')} → ${name(a.art)}`,
+                    a.wechsel.vorherPuls === null ? nichts : rund(a.wechsel.vorherPuls), ...MINUTEN_ZEIGEN.map((m) => zelle(a, m))]) },
+            text: [t('ablauf.wechsel.verfahren')] });
+    }
+    const atmen = e.abschnitte.filter((a) => a.atmen);
+    if (atmen.length && e.ausSchlagabstaenden) {
+        teile.push({ titel: t('ablauf.atmen.titel'),
+            tabelle: { kopf: [t('ablauf.spalte.nr'), t('kurz.atmen.unterschied'), t('kurz.atmen.ei'), t('kurz.atmen.gewertet')],
+                zeilen: atmen.map((a) => [zahl(a.nr), a.atmen.gewertet ? `${rund(a.atmen.unterschied)} ${t('einheit.jeMinute')}` : nichts,
+                    a.atmen.gewertet ? zahl(a.atmen.ei, 2) : nichts, t('hrv.nVon', { n: zahl(a.atmen.gewertet), gesamt: zahl(ZYKLEN) })]) },
+            text: [t('kurz.atmen.verfahren')] });
+    }
+    return teile;
 }
 
 /** Abschnitte gleicher Haltung (kern/lage.js), je mit dem mittleren Puls aus den Pulswerten des Gurts. */

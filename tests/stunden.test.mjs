@@ -130,3 +130,12 @@ test('Pulsverteilung aus einer Sicherung: auch unsinnig hohe Pulswerte aus Fremd
     const v = pulsVerteilung([{ t: um(9), puls: 600 }, { t: um(9) + 1000, puls: 70 }]);
     assert.deepEqual(saeubereVerteilung(JSON.parse(JSON.stringify(v))), v);
 });
+
+test('Stunden: Lage-Zeitpunkte mit Bruchteilen von Millisekunden ergeben keine zusätzlichen Zeilen', () => {
+    const beginn = new Date(2026, 11, 7, 10, 56).getTime();
+    const nachrichten = Array.from({ length: 3.5 * 3600 }, (_, i) => ({ t: beginn + (i + 1) * 1000, puls: 70 }));
+    const lage = Array.from({ length: 3.5 * 3600 }, (_, i) => ({ t: beginn + i * 1000 + 480.3 + (i % 7) * 0.137, x: 0, y: 0, z: 1000 }));
+    const s = stundenUebersicht(nachrichten, lage);
+    assert.equal(s.stunden.length, 5);                       // 10, 11, 12, 13, 14 Uhr – 10:56 bis 14:26
+    assert.ok(s.stunden.every((h) => h.pulsMittel === 70));
+});

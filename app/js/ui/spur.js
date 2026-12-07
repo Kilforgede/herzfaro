@@ -29,6 +29,7 @@ export class Spur {
      * @param {string} o.name            Beschreibung für Vorlese-Programme
      * @param {boolean} [o.endpunkt]     letzten Punkt als Marke zeichnen (live)
      * @param {number} [o.randLinks]     freier Rand links in Bildpunkten, damit die Kurve nicht durch die Achsenzahlen läuft (ganze Aufzeichnung)
+     * @param {{von:number,bis:number}} [o.bereich]  fester Wertebereich (mehrere Streifen mit gleicher Skala, z. B. je Stunde im Bericht)
      */
     constructor(behaelter, o) {
         this.#o = { farbe: '--spur', endpunkt: true, randLinks: 0, ...o };
@@ -82,7 +83,7 @@ export class Spur {
         const sichtbar = this.#punkte.filter((p) => p.t >= von - o.lueckeMs && p.t <= this.#jetzt);
         let min = Infinity, max = -Infinity;
         for (const p of sichtbar) { if (p.w < min) min = p.w; if (p.w > max) max = p.w; }
-        this.#bereich = wertebereich(min, max, { schritt: o.wertKraeftig, mindestSpanne: o.mindestSpanne, vorher: this.#bereich });
+        this.#bereich = o.bereich ?? wertebereich(min, max, { schritt: o.wertKraeftig, mindestSpanne: o.mindestSpanne, vorher: this.#bereich });
         const { von: wVon, bis: wBis } = this.#bereich;
 
         const randRechts = o.endpunkt ? 14 : 0;                    // Platz, damit die Marke des letzten Punkts nicht am Rand klebt

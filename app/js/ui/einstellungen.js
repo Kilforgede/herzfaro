@@ -1,5 +1,6 @@
 // Einstellungen der App – liegen nur im Speicher dieses Browsers (localStorage), nie auf einem Server.
 import { geraeteSprache, SPRACHEN } from '../texte/index.js';
+import { saeubereSchritte, VORSCHLAG } from '../kern/ablauf.js';
 
 const SCHLUESSEL = 'herzspur.einstellungen';
 // sofort = Aufzeichnung beginnt mit dem Verbinden; marken/arten/schlagworte = zuletzt benutzte eigene Wörter (Vorschläge)
@@ -29,10 +30,12 @@ export function ladeEinstellungen(speicher = globalThis.localStorage) {
     e.hintergrund = e.hintergrund === true;
     e.stimme = e.stimme !== false;
     e.berichtName = typeof e.berichtName === 'string' ? e.berichtName.slice(0, 80) : '';
-    e.berichtPapier = e.berichtPapier === 'hoch' || e.berichtPapier === 'quer' ? e.berichtPapier : '';
+    e.berichtPapier = ['hoch', 'quer', 'gemischt'].includes(e.berichtPapier) ? e.berichtPapier : '';     // '' = hoch (ansicht-bericht.js)
     e.berichtMass = e.berichtMass === 'sparsam' ? 'sparsam' : 'ueblich';
     e.berichtGanz = e.berichtGanz === true;
     e.berichtGrenze = eigeneGrenze(e.berichtGrenze);
+    e.ablauf = saeubereSchritte(e.ablauf);                // zuletzt zusammengestellter eigener Ablauf (kern/ablauf.js)
+    if (!e.ablauf.length) e.ablauf = VORSCHLAG.map((x) => ({ ...x }));
     delete e.pruefSenden; delete e.pruefGesendet;      // Reste der früheren Testfassung (Prüfdaten) – nicht mehr gebraucht
     for (const liste of ['marken', 'arten', 'schlagworte']) e[liste] = Array.isArray(e[liste]) ? e[liste].filter((w) => typeof w === 'string').slice(0, 12) : [];
     return e;

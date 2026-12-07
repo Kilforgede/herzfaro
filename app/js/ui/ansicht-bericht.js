@@ -13,17 +13,19 @@ import { MASSSTAEBE, ganzSeiten, ganzZeilen, ekgDerAufzeichnung } from '../kern/
 import { zeichneGanzSeite, ganzMass } from './ekg-ganz.js';
 import { baueBericht, berichtAlsText } from '../bericht.js';
 import { baueZeitraumBericht, imZeitraum, zeitraumBeginn, eigenerZeitraum, tagText, hineinreichend } from '../bericht-zeitraum.js';
-import { verdichte, zeitRaster } from '../kern/skala.js';
+import { verdichte, zeitRaster, wertebereich } from '../kern/skala.js';
 import { STILLE_MS } from '../kern/schlagreihe.js';
 import { woerterDerAufzeichnungen, passtZuWort } from '../kern/schlagworte.js';
 import { tagesUebersicht, tagesSaeulen } from '../kern/tage.js';
 import { pulsJeTagBild } from './tage-bild.js';
 
 // Papier für Druck und PDF: Hochformat oder Querformat. Die Seitenregel gilt nur, solange ein Bericht offen ist.
-// Ohne eigene Wahl: Hat der Bericht EKG, stehen die EKG-Seiten quer (10 statt 6 Sekunden je Zeile) und der Text hoch – über benannte
-// Seiten (CSS `page`, Chrome ab 85). Ältere Browser kennen sie nicht und drucken dann alles quer, wie früher.
-const istQuer = (mitEkg) => (app.einstellungen.berichtPapier ? app.einstellungen.berichtPapier === 'quer' : mitEkg);
-const istGemischt = (mitEkg) => mitEkg && !app.einstellungen.berichtPapier;
+// Ohne eigene Wahl alles hoch: Der Druck am Android-Handy hält sich nicht an die Ausrichtung aus der Seite – quer angelegte EKG-Seiten
+// kamen dort verkleinert auf Hochformat heraus (Nutzer 07.12.2026). Die EKG-Streifen sind dann für Hochformat angelegt (6 s je Zeile).
+// Auf Wunsch „gemischt“: EKG-Seiten quer (10 s je Zeile), Text hoch – über benannte Seiten (CSS `page`, Chrome ab 85, am Rechner).
+const STUNDEN_ZEILEN_AB_MS = 90 * 60_000;      // ab dieser Dauer steht die Kurve zusätzlich je Uhrstunde im Bericht
+const istGemischt = (mitEkg) => mitEkg && app.einstellungen.berichtPapier === 'gemischt';
+const istQuer = (mitEkg) => app.einstellungen.berichtPapier === 'quer' || istGemischt(mitEkg);
 function setzePapier(quer, gemischt = false) {
     let regel = document.getElementById('druck-seite');
     if (quer === null) { regel?.remove(); return; }
@@ -31,14 +33,14 @@ function setzePapier(quer, gemischt = false) {
     regel.textContent = `@media print { @page { size: ${quer ? 'landscape' : 'portrait'}; margin: ${quer ? '9mm' : '12mm'}; } }`
         + (gemischt ? ' @media print { @page text { size: portrait; margin: 12mm; } .bericht > :not(.mit-streifen) { page: text; } }' : '');
 }
-// wahl: 'hoch' | 'quer' | '' (gemischt – nur angeboten, wenn der Bericht EKG hat)
+// wahl: 'hoch' | 'quer' | 'gemischt' (nur angeboten, wenn der Bericht EKG hat)
 function papierWahl(wahl, beiWahl, mitEkg = false) {
-    const moeglich = [...(mitEkg ? [['', t('bericht.papier.gemischt')]] : []), ['hoch', t('bericht.papier.hoch')], ['quer', t('bericht.papier.quer')]];
+    const moeglich = [['hoch', t('bericht.papier.hoch')], ['quer', t('bericht.papier.quer')], ...(mitEkg ? [['gemischt', t('bericht.papier.gemischt')]] : [])];
     return el('div', { class: 'feld', style: 'margin-top:14px' }, el('span', { text: t('bericht.papier') }),
         el('div', { class: 'wahl', role: 'group', 'aria-label': t('bericht.papier') }, moeglich.map(([wert, text]) =>
             el('button', { type: 'button', text, 'aria-pressed': String(wert === wahl), beiClick: () => { app.aendereEinstellung({ berichtPapier: wert }); beiWahl(); } }))));
 }
-const papierStand = (mitEkg) => (istGemischt(mitEkg) ? '' : istQuer(mitEkg) ? 'quer' : 'hoch');
+const papierStand = (mitEkg) => (istGemischt(mitEkg) ? 'gemischt' : istQuer(mitEkg) ? 'quer' : 'hoch');
 
 // Ein Abschnitt des Berichts als Knoten: Zeilen, Tabelle, EKG-Streifen, Absätze.
 function abschnittKnoten(a, ekg = [], quer = false, mass = MASSSTAEBE.ueblich) {
@@ -159,7 +161,8 @@ export function ansichtZeitraum() {
 
 export function ansichtBericht(id) {
     const rumpf = el('div', {}, el('p', { class: 'block leise', text: t('detail.laedt') }));
-    let gilt = true, spur = null, aufraeumen = () => {};
+    let gilt = true, spuren = [], aufraeumen = () => {};
+    const entferneSpuren = () => { for (const s of spuren) s.entferne(); spuren = []; };
 
     (async () => {
         const kopf = await app.lager.liesAufzeichnung(id);
@@ -214,7 +217,7 @@ export function ansichtBericht(id) {
         };
 
         const zeichne = () => {
-            spur?.entferne();
+            entferneSpuren();
             const quer = istQuer(ekg.length > 0);
             const massstab = app.einstellungen.berichtMass === 'sparsam' ? 'sparsam' : 'ueblich', mass = MASSSTAEBE[massstab];
             setzePapier(quer, istGemischt(ekg.length > 0));
@@ -231,6 +234,13 @@ export function ansichtBericht(id) {
             const punkte = nachrichten.filter((n) => n.puls > 0).map((n) => ({ t: n.t, w: n.puls }));
             const ende = kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn, spanne = Math.max(60_000, ende - kopf.beginn), raster = zeitRaster(spanne);
             const streifen = el('div', { class: 'streifen verlauf' });
+            // Lange Aufzeichnungen zusätzlich je Uhrstunde eine Zeile mit gleichem Raster und gleicher Skala – auf der Übersicht wären
+            // 20 Stunden nur noch ein Band (Nutzer 07.12.2026). Eine Zeile = 60 Minuten, feine Linie alle 5, kräftige alle 15 Minuten.
+            const stunden = [];
+            if (spanne > STUNDEN_ZEILEN_AB_MS && punkte.length > 1) {
+                const erste = new Date(kopf.beginn); erste.setMinutes(0, 0, 0);
+                for (let von = erste.getTime(); von < kopf.beginn + spanne; von += 3600_000) stunden.push({ von, bis: von + 3600_000, knoten: el('div', { class: 'streifen stunde' }) });
+            }
             fuelle(blatt,
                 el('h1', { class: 'titel', text: bericht.titel }),
                 el('p', { class: 'lauf klein', style: 'margin-top:6px', text: bericht.hinweis }),
@@ -238,13 +248,31 @@ export function ansichtBericht(id) {
                     // Die Kurve steht nach dem Abschnitt zum Puls.
                     nr === 2 && punkte.length > 1 && el('section', {}, el('h2', { class: 'unter', text: t('bericht.kurve') }), streifen,
                         el('div', { class: 'streifen-fuss', style: 'padding-left:44px' }, el('span', { text: uhrzeit(kopf.beginn) }), el('span', { text: uhrzeit(kopf.beginn + spanne) }))),
+                    nr === 2 && stunden.length > 0 && el('section', { class: 'kurve-stunden' }, el('h2', { class: 'unter', text: t('bericht.kurve.stunden') }),
+                        el('p', { class: 'lauf klein', text: t('bericht.kurve.stunden.text') }),
+                        stunden.map((s) => el('div', { class: 'stunde-zeile' }, el('div', { class: 'stunde-name klein', text: `${uhrzeit(s.von)}–${uhrzeit(s.bis)}` }), s.knoten))),
                     abschnittKnoten(a, ekg, quer, mass),
                 ]));
             if (punkte.length > 1) {
-                spur = new Spur(streifen, { fensterMs: spanne, zeitFein: raster.fein, zeitKraeftig: raster.kraeftig, wertFein: 5, wertKraeftig: 10, mindestSpanne: 40, lueckeMs: Infinity,
+                const spur = new Spur(streifen, { fensterMs: spanne, zeitFein: raster.fein, zeitKraeftig: raster.kraeftig, wertFein: 5, wertKraeftig: 10, mindestSpanne: 40, lueckeMs: Infinity,
                     endpunkt: false, randLinks: 44, name: t('detail.kurveName'), achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
                 const dicht = verdichte(punkte, { von: kopf.beginn, bis: kopf.beginn + spanne, spalten: Math.max(200, spur.breite - 44), lueckeMs: STILLE_MS });
                 spur.setze(dicht.punkte, kopf.beginn + spanne, { luecken: dicht.luecken, marken: kopf.marken });
+                spuren.push(spur);
+            }
+            if (stunden.length) {
+                let min = Infinity, max = -Infinity;
+                for (const p of punkte) { if (p.w < min) min = p.w; if (p.w > max) max = p.w; }
+                const bereich = wertebereich(min, max, { schritt: 20, mindestSpanne: 40 });
+                for (const s of stunden) {
+                    const spur = new Spur(s.knoten, { fensterMs: 3600_000, zeitFein: 5 * 60_000, zeitKraeftig: 15 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich,
+                        lueckeMs: Infinity, endpunkt: false, randLinks: 36, name: t('bericht.kurve.stunde', { von: uhrzeit(s.von), bis: uhrzeit(s.bis) }),
+                        achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
+                    const teil = punkte.filter((p) => p.t >= s.von - STILLE_MS && p.t <= s.bis);
+                    const dicht = verdichte(teil, { von: s.von, bis: s.bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });
+                    spur.setze(dicht.punkte, s.bis, { luecken: dicht.luecken, marken: kopf.marken.filter((m) => m.t >= s.von && m.t < s.bis) });
+                    spuren.push(spur);
+                }
             }
         };
         nameFeld.addEventListener('change', () => { app.aendereEinstellung({ berichtName: nameFeld.value.trim().slice(0, 80) }); zeichne(); });
@@ -273,5 +301,5 @@ export function ansichtBericht(id) {
         zeichne();
     })();
 
-    return { knoten: [rumpf], entferne: () => { gilt = false; spur?.entferne(); setzePapier(null); aufraeumen(); } };
+    return { knoten: [rumpf], entferne: () => { gilt = false; entferneSpuren(); setzePapier(null); aufraeumen(); } };
 }

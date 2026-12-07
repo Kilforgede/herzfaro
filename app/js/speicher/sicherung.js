@@ -8,6 +8,7 @@ import { saeubereKurztest } from '../kern/kurztest.js';
 import { saeubereRuhe } from '../kern/anspannung.js';
 import { saeubereVerteilung } from '../kern/stunden.js';
 import { saeubereAufrichten } from '../kern/aufrichten.js';
+import { saeubereAblauf } from '../kern/ablauf.js';
 import { saeubereMeditation } from '../kern/meditation.js';
 import { saeubereSchlagworte } from '../kern/schlagworte.js';
 
@@ -47,7 +48,7 @@ export function saeubereKopf(roh) {
         nachgeliefert: Array.isArray(roh.nachgeliefert) ? roh.nachgeliefert.filter((n) => n && zahl(n.von) !== null && zahl(n.bis) !== null && zahl(n.anzahl) !== null).slice(0, 2000).map((n) => ({ von: n.von, bis: n.bis, anzahl: n.anzahl })) : [],
         // nur bei fortgesetzten Aufzeichnungen vorhanden (speicher/rekorder.js setzeFort) – fehlt sonst, damit hin und zurück gleich bleibt
         ...(Array.isArray(roh.fortgesetzt) && roh.fortgesetzt.length ? { fortgesetzt: roh.fortgesetzt.filter((f) => f && zahl(f.um) !== null).slice(0, 200).map((f) => ({ um: f.um, vorher: zahl(f.vorher) })) } : {}),
-        test: saeubereTest(roh.test) ?? saeubereKurztest(roh.test),
+        test: saeubereTest(roh.test) ?? saeubereKurztest(roh.test) ?? saeubereAblauf(roh.test),
         meditation: saeubereMeditation(roh.meditation),
         langzeit: zahl(roh.langzeit?.zielMs) !== null && roh.langzeit.zielMs > 0 ? { zielMs: Math.min(roh.langzeit.zielMs, 30 * 86_400_000) } : null,
         ...(roh.datei ? { datei: saeubereDatei(roh.datei) } : {}),   // nur bei Aufzeichnungen aus der Datei einer anderen App

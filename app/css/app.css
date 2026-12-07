@@ -222,9 +222,25 @@ a.verweis { color: var(--tinte); text-underline-offset: 3px; display: inline-fle
 .zusatzwort { display: inline-block; margin-left: 8px; border: 1px dashed var(--tinte-2); border-radius: 6px; padding: 0 7px; font-size: 14px; font-weight: 400; color: var(--tinte-2); vertical-align: 2px; }
 
 .streifen.verlauf { height: clamp(220px, 40vh, 340px); }
+/* Eigener Ablauf: je Schritt eine Zeile – Nummer, Name, Dauer mit − und +, Entfernen. Tippziele wie überall mindestens --ziel. */
+.ablauf-liste { margin: 10px 0 0; padding: 0; list-style: none; counter-reset: schritt; border-top: 1px solid var(--raster); }
+.ablauf-liste > li { counter-increment: schritt; display: grid; grid-template-columns: 30px 1fr auto; column-gap: 10px; row-gap: 4px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--raster); }
+.ablauf-liste > li::before { grid-column: 1; grid-row: 1; }
+.ablauf-liste > li > .name { grid-column: 2; grid-row: 1; }
+.ablauf-liste > li > .entf { grid-column: 3; grid-row: 1; }
+.ablauf-liste > li > .stufen, .ablauf-liste > li > .dauer { grid-column: 2 / 4; grid-row: 2; justify-self: start; }
+.ablauf-liste > li::before { content: counter(schritt); background: var(--tinte); color: var(--papier); font-size: 14px; text-align: center; border-radius: 3px; padding: 1px 0; }
+.ablauf-liste .name { font-weight: 700; }
+.ablauf-liste .stufen { display: grid; grid-auto-flow: column; align-items: center; gap: 4px; }   /* Grid: gap im Flex-Kasten erst ab Chrome 84 */
+.ablauf-liste .dauer { min-width: 4.2em; text-align: center; font-variant-numeric: tabular-nums; }
+.stufe { min-width: var(--ziel); min-height: var(--ziel); border: 2px solid var(--tinte); border-radius: var(--rund); background: none; color: var(--tinte); font-size: 22px; line-height: 1; cursor: pointer; }
+.stufe[disabled] { opacity: 0.35; cursor: default; }
+.ablauf-liste > li > .entf { border-color: transparent; }
 .marken-liste { margin: 10px 0 0; padding: 0; list-style: none; counter-reset: marke; border-top: 1px solid var(--raster); }
 .marken-liste > li { counter-increment: marke; display: grid; grid-template-columns: 30px auto 1fr; gap: 12px; align-items: baseline; padding: 12px 0; border-bottom: 1px solid var(--raster); }
 .marken-liste > li::before { content: counter(marke); background: var(--tinte); color: var(--papier); font-size: 14px; text-align: center; border-radius: 3px; padding: 1px 0; }
+.marken-liste.ohne-nummer > li { grid-template-columns: auto 1fr; }
+.marken-liste.ohne-nummer > li::before { content: none; display: none; }
 .marken-liste .zeit { color: var(--tinte-2); }
 .marken-liste .text { font-weight: 700; overflow-wrap: anywhere; }
 .notiz { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -262,6 +278,11 @@ textarea.code { font: 400 14px/1.4 ui-monospace, monospace; color: var(--tinte);
 .bericht td { font-weight: 700; }
 .bericht section > p { margin-top: 8px; }
 .bericht .streifen { margin-left: calc(-1 * var(--rand)); margin-right: calc(-1 * var(--rand)); }
+/* Kurve je Uhrstunde: gleiche Skala und gleiches Raster in jeder Zeile, eine Zeile bricht nie über zwei Seiten */
+.stunde-zeile { margin-top: 10px; break-inside: avoid; }
+.bericht section.kurve-stunden { break-inside: auto; }      /* viele Stunden: darf über Seiten laufen, nur eine Zeile nicht */
+.stunde-name { color: var(--tinte-2); }
+.streifen.stunde { height: 130px; margin-top: 2px; }
 
 @media print {
     :root, :root[data-thema] { --papier: #fff; --papier-tief: #eee; --raster: #bbb; --raster-fein: #ddd; --tinte: #000; --tinte-2: #333; --tinte-3: #444; --spur: #3a2a9c; color-scheme: light; }
@@ -271,6 +292,8 @@ textarea.code { font: 400 14px/1.4 ui-monospace, monospace; color: var(--tinte);
     .inhalt { padding: 0; }
     .block { padding: 0; }
     .bericht .streifen { margin-left: 0; margin-right: 0; }
+    .streifen.stunde { height: 30mm; }
+    .streifen.verlauf { height: 60mm; }
     @page { margin: 12mm; }      /* der Bericht setzt Ausrichtung und Rand selbst (ansicht-bericht.js: setzePapier) */
 }
 .tag { font-size: 17px; font-weight: 700; padding: 18px var(--rand) 8px; color: var(--tinte-2); }
@@ -382,6 +405,7 @@ div.schalt-zeile { cursor: default; }
 
 /* ── Ganzes EKG verkleinert: ein Blatt je Stunde als Bild (ui/ekg-ganz.js) ── */
 .ekg-ganz { margin-top: 26px; }
+.ekg-betrachter-leer { display: grid; place-items: center; align-content: center; gap: 12px; min-height: 120px; text-align: center; }
 .ekg-ganz-blatt { margin: 14px 0 0; }
 .ekg-ganz-blatt figcaption { margin-bottom: 4px; color: var(--tinte-2); }
 .ekg-ganz-blatt img { display: block; width: 100%; height: auto; background: #fff; border: 1px solid var(--raster); }

@@ -10,6 +10,7 @@ import { letztesFenster, LIVE_FENSTER_MS } from './kern/kennzahlen.js';
 import { STEHEN_MS, BLUTDRUCK_NACH_MIN } from './kern/stehtest.js';
 import { RUHE_GESAMT_MS, ATMEN_RUHIG_MS, ATMEN_GESAMT_MS, ZYKLEN, EIN_MS, HALTUNGEN } from './kern/kurztest.js';
 import { EINSCHWING_MS } from './kern/anspannung.js';
+import { saeubereSchritte, schrittMs } from './kern/ablauf.js';
 import { packeLage, entpackeLage } from './kern/stuecke.js';
 import { kontaktStand, KONTAKT_FENSTER_MS } from './kern/ekg.js';
 import { lageImZeitraum } from './kern/lage.js';
@@ -52,7 +53,7 @@ class App extends Ereignisse {
     einstellungen = ladeEinstellungen();
     ansicht = 'messen';        // 'messen' | 'test' | 'verlauf' | 'detail' | 'mehr'
     test = null;               // laufende geführte Messung: Angaben wie in kern/stehtest.js, dazu phase: 'liegen' | 'aufstehen' | 'stehen'
-    testWahl = 'stehen';       // welche geführte Messung die Ansicht „test“ vorbereitet: 'stehen' | 'ruhe' | 'atmen'
+    testWahl = 'stehen';       // welche geführte Messung die Ansicht „test“ vorbereitet: 'stehen' | 'ruhe' | 'atmen' | 'ablauf'
     meditation = null;         // laufende geführte Meditation: { welche, titel, beginn, dauerS, teile, ton, aufgezeichnet }
     #stimme = new Stimme(); #halbzeitGesagt = false;
     #letzteMessungT = null;
@@ -440,6 +441,9 @@ class App extends Ereignisse {
     /** Spielt das Signal einmal vor – damit man vor dem Hinlegen weiß, ob Ton und Vibrieren ankommen. */
     probiereSignal() { this._oeffneTon(); return this._signal(2, 'probe'); }
 
+    /** Spielt das Wechsel-Signal des eigenen Ablaufs vor (drei Töne, ohne Ansage). */
+    probiereTon() { this._oeffneTon(); return this._signal(3); }
+
     // ───────────────────────── Geführte Meditation ─────────────────────────
 
     /**
@@ -513,10 +517,49 @@ class App extends Ereignisse {
         this.melde('neu');
     }
 
-    _testAngaben() { const { phase: _p, blutdruckGemeldet: _b, ...angaben } = this.test; return angaben; }
+    _testAngaben() { const { phase: _p, blutdruckGemeldet: _b, taktGeplant: _g, taktFuer: _f, ...angaben } = this.test; return angaben; }
 
     /** Öffnet die Vorbereitung einer geführten Messung: 'stehen' (Liegen und Stehen), 'ruhe' (Ruhemessung), 'atmen' (Tiefes Atmen). */
-    waehleTest(art) { this.testWahl = ['stehen', 'ruhe', 'atmen'].includes(art) ? art : 'stehen'; this.zeige('test'); }
+    waehleTest(art) { this.testWahl = ['stehen', 'ruhe', 'atmen', 'ablauf'].includes(art) ? art : 'stehen'; this.zeige('test'); }
+
+    /**
+     * Beginnt einen eigenen Ablauf (kern/ablauf.js): die Schritte der Reihe nach, bei jedem Wechsel ein Signal und eine Marke.
+     * Die Zusammenstellung wird für das nächste Mal gemerkt. Braucht einen Tipp des Nutzers (Töne).
+     */
+    async starteAblauf(schritte) {
+        const liste = saeubereSchritte(schritte);
+        if (!liste.length || !this.verbunden || this.test || this.meditation || this.#startet || this.rekorder.kopf?.langzeit) return;
+        this.#startet = true;
+        try {
+            this._oeffneTon();
+            this.aendereEinstellung({ ablauf: liste });
+            if (this.zeichnetAuf) await this.beendeAufzeichnung();
+            const beginn = Date.now(), test = { art: 'ablauf', schritte: liste, beginn, wechsel: [beginn], ende: null, abgebrochen: false };
+            this.#gibSperreFrei = await nimmSperre();
+            if (!this.#gibSperreFrei) { this.hinweis('anderes-fenster'); return; }
+            try { await this.rekorder.beginne(this.quelle, { art: t('ablauf.name'), test }); }
+            catch { this.#gibSperreFrei(); this.#gibSperreFrei = null; this.hinweis('speicher-voll'); return; }
+            this.test = { ...test, phase: 0 };
+            this.rekorder.setzeMarke(t('ablauf.schritt.' + liste[0].art), beginn).catch(() => {});
+            if (liste[0].art === 'atmen') { this.test.taktFuer = 0; this._atemTakt(ZYKLEN, EIN_MS, 0); }
+            this.melde('neu');
+        } finally { this.#startet = false; }
+    }
+
+    // Eigener Ablauf, jede Sekunde: den nächsten Schritt beginnen, wenn die Zeit des laufenden um ist. Der Wechsel zählt zur geplanten
+    // Zeit (nicht zum Takt, der bis zu einer Sekunde später kommt) – so passen Atemtöne, Marke und Protokoll genau zusammen.
+    _ablaufTakt(test, jetzt) {
+        const i = test.phase, ende = test.wechsel[i] + schrittMs(test.schritte[i]), naechster = test.schritte[i + 1];
+        if (naechster?.art === 'atmen' && test.taktFuer !== i + 1 && jetzt >= ende - 10_000) { test.taktFuer = i + 1; this._atemTakt(ZYKLEN, EIN_MS, ende - jetzt); }
+        if (jetzt < ende) return;
+        if (!naechster) { this.beendeTest(); return; }
+        test.wechsel.push(ende); test.phase = i + 1;
+        // Beim Atmen ist der erste helle Ton das Zeichen; sonst drei Töne und Vibrieren wie bei „Liegen und Stehen“.
+        if (naechster.art !== 'atmen') this._signal(3);
+        this.rekorder.setzeMarke(t('ablauf.schritt.' + naechster.art), ende).catch(() => {});
+        this.rekorder.setzeTest(this._testAngaben()).catch(() => {});
+        this.melde('neu');
+    }
 
     /**
      * Beginnt eine kurze geführte Messung (kern/kurztest.js): 'ruhe' – 90 s einschwingen, 2 min messen; 'atmen' – 1 min ruhig,
@@ -565,6 +608,7 @@ class App extends Ereignisse {
     _testTakt() {
         const test = this.test, jetzt = Date.now();
         if (!test) return;
+        if (test.art === 'ablauf') { this._ablaufTakt(test, jetzt); return; }
         if (test.art === 'ruhe') {
             if (test.phase === 'einschwingen' && jetzt - test.beginn >= EINSCHWING_MS) { test.phase = 'messen'; this.melde('neu'); }
             else if (jetzt - test.beginn >= RUHE_GESAMT_MS) this.beendeTest();
@@ -610,7 +654,7 @@ class App extends Ereignisse {
         if (!test) return;
         this.test = null;
         test.ende = Date.now(); test.abgebrochen = abgebrochen;
-        const { phase: _p, blutdruckGemeldet: _b, taktGeplant: _g, ...angaben } = test;
+        const { phase: _p, blutdruckGemeldet: _b, taktGeplant: _g, taktFuer: _f, ...angaben } = test;
         await this.rekorder.setzeTest(angaben).catch(() => {});
         // Die gesprochenen Ansagen „fertig“/„abgebrochen“ sind für „Liegen und Stehen“ geschrieben (hinsetzen, liegen bleiben) –
         // bei den kurzen Messungen nur der Signalton.
@@ -619,7 +663,7 @@ class App extends Ereignisse {
         else if (this.einstellungen.stimme) this.#stimme.sprich('abgebrochen', sprache());
         for (const schwinger of this.#atemToene) try { schwinger.stop(); } catch { /* schon verklungen */ }
         this.#atemToene = [];
-        const kopf = await this.beendeAufzeichnung({ art: test.art === 'stehen' ? t('test.name') : t('kurz.' + test.art + '.name') });
+        const kopf = await this.beendeAufzeichnung({ art: test.art === 'stehen' ? t('test.name') : test.art === 'ablauf' ? t('ablauf.name') : t('kurz.' + test.art + '.name') });
         this.hinweis(test.art !== 'stehen' ? (abgebrochen ? 'kurz-abgebrochen' : 'kurz-fertig') : abgebrochen ? 'test-abgebrochen' : 'test-fertig');
         if (kopf) this.zeige('detail', kopf.id); else this.zeige('messen');
     }

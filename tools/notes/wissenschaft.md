@@ -180,6 +180,14 @@ Beim Ruhepuls taugt der Bevölkerungsvergleich nur als Rahmen. Je 10 Schläge me
 
 Für Menschen mit ME/CFS oder Long COVID gehören Belastungstests versteckt oder deutlich gewarnt, weil Anstrengung eine Verschlechterung auslösen kann. Für die Unterscheidung von Panik und Rhythmusstörung gibt es kein geprüftes Verfahren aus dem Puls allein; hier bleibt nur die Marke mit gespeicherter Kurve für den Arzt.
 
+**Eigener Ablauf (gebaut 07.12.2026, `kern/ablauf.js`; Entscheidung des Nutzers #17).** Kein neues Verfahren: Die Person reiht
+Schritte aneinander (liegen/sitzen/stehen je 1–30 min, „tief atmen“ 1 min). Puls und RMSSD je Abschnitt wie überall (`kern/kennzahlen.js`,
+Abschnitt 4), Pulsänderung nach jedem Wechsel wie im Messprotokoll „Liegen und Stehen“ (Abschnitt 2: Ausgangswert letzte 2 Minuten,
+Minutenmittel, höchstens 10 Minuten), tiefes Atmen wie oben. **Eigene Festlegungen, nicht aus der Literatur:** Der Wechsel zählt ab dem
+Signal der App (nicht ab einer Bestätigung der Person); war der vorige Abschnitt kürzer als 2 Minuten, ist er ganz der Ausgangswert; beim
+Atem-Schritt und gleich danach keine Pulsänderung (das Atmen verändert den Puls absichtlich). Für Wechsel zwischen Sitzen und Stehen oder
+von Liegen zu Sitzen gibt es keine geprüften Zeitpunkte wie beim Stehtest – die Minuten 1/3/5/10 werden nur als Messwerte gezeigt.
+
 **Pulsänderung nach dem Aufrichten im Alltag (gebaut 07.12.2026, `kern/aufrichten.js`).** Rechenweg wie das Messprotokoll „Liegen und
 Stehen“ (oben: Liegepuls über 2 Minuten, Minutenmittel, Änderung, höchstens 10 Minuten). **[F]** Eigene Festlegungen: jeder Wechsel liegend
 (mindestens 2 Minuten) → aufrecht (mindestens 1 Minute) laut Lagesensor; Zeitpunkt = Beginn des aufrechten Abschnitts (Verweilzeit 30 s,

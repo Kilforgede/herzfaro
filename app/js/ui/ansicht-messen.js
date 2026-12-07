@@ -88,6 +88,7 @@ function live() {
         !app.rekorder.kopf?.langzeit && weg('test', () => app.waehleTest('stehen')),      // würde die Langzeit-Aufzeichnung beenden
         !app.rekorder.kopf?.langzeit && weg('ruhe', () => app.waehleTest('ruhe')),
         !app.rekorder.kopf?.langzeit && weg('atmen', () => app.waehleTest('atmen')),
+        !app.rekorder.kopf?.langzeit && weg('ablauf', () => app.waehleTest('ablauf')),
         weg('meditation', () => app.zeige('meditation')),
         app.zeichnetAuf && weg('ruhebild', zeigeRuhebild));
 
