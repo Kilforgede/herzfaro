@@ -1,7 +1,7 @@
 // Schlagabstände einer Aufzeichnung als Textdatei – damit eine Ärztin sie in ein eigenes Auswerteprogramm laden kann. Reine
 // Datenausgabe: die Abstände, wie der Gurt sie gemeldet hat (1/1024 s, nicht gefiltert, nichts ausgenommen), dazu die Zeit jedes
 // Schlags seit Beginn und eine Marke, wo davor etwas fehlt (kern/schlagreihe.js). Zeilen mit „#“ am Anfang sind Erläuterung; die
-// Spalten sind durch Tabulatoren getrennt, Dezimalpunkt immer „.“. Herzfaro liest die Datei selbst wieder ein (kern/fremddatei.js).
+// Spalten sind durch Tabulatoren getrennt, Dezimalpunkt immer „.“. Herzfaro liest die Datei selbst wieder ein – mit Lücken und Zeiten (kern/fremddatei.js, alsNachrichtenMitLuecken).
 import { bildeSchlaege } from './schlagreihe.js';
 
 /**

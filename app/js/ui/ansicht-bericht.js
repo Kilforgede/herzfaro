@@ -48,7 +48,7 @@ const breit = (tabelle) => tabelle.kopf.length > 4;
 
 // Ein Abschnitt des Berichts als Knoten: Zeilen, Tabelle, EKG-Streifen, Absätze.
 function abschnittKnoten(a, ekg = [], quer = false, mass = MASSSTAEBE.ueblich) {
-    return el('section', a.streifen ? { class: 'bricht mit-streifen' } : a.verfahren ? { class: 'bricht verfahren' } : a.tabelle?.zeilen.length > 12 ? { class: 'bricht' } : {},
+    return el('section', a.streifen?.some((s) => !s.ohneEkg) ? { class: 'bricht mit-streifen' } : a.streifen ? { class: 'bricht' } : a.verfahren ? { class: 'bricht verfahren' } : a.tabelle?.zeilen.length > 12 ? { class: 'bricht' } : {},
         el('h2', { class: 'unter', text: a.titel }),
         a.zeilen?.length && el('dl', {}, a.zeilen.map(([was, wert]) => [el('dt', { text: was }), el('dd', { text: wert })])),
         a.tabelle && (a.nurText
@@ -61,13 +61,13 @@ function abschnittKnoten(a, ekg = [], quer = false, mass = MASSSTAEBE.ueblich) {
                 a.tabelle.zeilen.length > (a.tabelle.kurzBis ?? Infinity) && el('p', { class: 'leise klein', text: t('bericht.mehrImText', { n: zahl(a.tabelle.zeilen.length - a.tabelle.kurzBis) }) })]),
         a.streifen?.map((st) => el('figure', { class: st.kurve ? 'ekg-bild um-marke' : 'ekg-bild' }, el('figcaption', { class: 'klein', text: st.titel }),
             // Pulskurve um die Marke: Platzhalter, die Kurve zeichnet zeichne() hinein, sobald der Platz feststeht.
-            st.kurve && [el('div', { class: 'marke-kurve-name klein', text: st.kurve.titel }),
+            st.kurve && el('div', { class: 'marke-kurve-teil' }, el('div', { class: 'marke-kurve-name klein', text: st.kurve.titel }),
                 el('div', { class: 'streifen stunde marke-kurve', 'data-von': String(st.kurve.von), 'data-bis': String(st.kurve.bis), 'data-name': st.kurve.titel }),
                 // Band „Haltung laut Lagesensor“ auf derselben Zeitachse wie die Kurve (Rand links wie die Kurve: 36 px)
                 st.kurve.haltung?.length > 0 && el('div', { class: 'haltung-band', role: 'img', 'aria-label': st.kurve.haltung.map((h) => `${uhrzeit(h.von, true)}–${uhrzeit(h.bis, true)} ${t('lage.' + h.haltung)}`).join(', ') },
                     el('span', { class: 'haltung-name klein', text: t('bericht.marken.haltung') }),
                     el('div', { class: 'haltung-innen' }, st.kurve.haltung.map((h) => el('span', { class: `haltung-stueck ${h.haltung}`,
-                        style: `left:${(100 * (h.von - st.kurve.von) / (st.kurve.bis - st.kurve.von)).toFixed(2)}%;width:${(100 * (h.bis - h.von) / (st.kurve.bis - st.kurve.von)).toFixed(2)}%`, text: t('lage.' + h.haltung) }))))],
+                        style: `left:${(100 * (h.von - st.kurve.von) / (st.kurve.bis - st.kurve.von)).toFixed(2)}%;width:${(100 * (h.bis - h.von) / (st.kurve.bis - st.kurve.von)).toFixed(2)}%`, text: t('lage.' + h.haltung) }))))),
             !st.ohneEkg && el('div', { class: 'ekg-zeilen' }, ekgStreifen(ekg, st.von, st.bis, { name: st.titel, zeitText: (ms) => uhrzeit(ms, true), zeileMs: quer ? mass.zeileQuerMs : mass.zeileMs, mmJeS: mass.mmJeS, mmJeMv: mass.mmJeMv })))),
         a.text?.map((absatz) => el('p', { class: 'lauf klein', text: absatz })));
 }
@@ -290,7 +290,7 @@ export function ansichtBericht(id) {
             for (const platz of blatt.querySelectorAll('.marke-kurve')) {
                 const von = Number(platz.dataset.von), bis = Number(platz.dataset.bis);
                 const teil = punkte.filter((p) => p.t >= von - STILLE_MS && p.t <= bis);
-                if (teil.length < 2 || !bereich) { platz.hidden = true; platz.previousElementSibling.hidden = true; continue; }
+                if (teil.length < 2 || !bereich) { platz.closest('.marke-kurve-teil').hidden = true; continue; }       // Titel, Kurve und Haltung zusammen
                 const spur = new Spur(platz, { fensterMs: bis - von, zeitFein: 60_000, zeitKraeftig: 5 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich,
                     lueckeMs: Infinity, endpunkt: false, randLinks: 36, name: platz.dataset.name, achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
                 const dicht = verdichte(teil, { von, bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });

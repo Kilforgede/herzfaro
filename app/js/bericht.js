@@ -365,7 +365,9 @@ export function berichtAlsText(bericht) {
             zeilen.push(a.tabelle.kopf.join(' | '));
             for (const z of a.tabelle.zeilen) zeilen.push(z.join(' | '));
         }
-        (a.streifen ?? []).forEach((s, nr) => zeilen.push(`${t('bericht.ekg.streifen', { n: zahl(nr + 1) })}: ${s.titel}`));
+        // Marken ohne EKG haben nur die Pulskurve – im Text keine „Streifen“-Nummer.
+        let nrStreifen = 0;
+        for (const s of a.streifen ?? []) zeilen.push(s.ohneEkg ? `${t('bericht.marken.kurveText')}: ${s.titel}` : `${t('bericht.ekg.streifen', { n: zahl(++nrStreifen) })}: ${s.titel}`);
         for (const absatz of [...(a.text ?? []), ...(a.nurImText ?? [])]) zeilen.push(absatz);
         zeilen.push('');
     }

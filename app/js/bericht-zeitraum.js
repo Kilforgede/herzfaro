@@ -162,7 +162,7 @@ export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', je
             zeilen: ablaeufe.flatMap((k) => werteAblaufAus(nachrichten.get(k.id), k.test).abschnitte.map((a, i) => {
                 const m = a.wechsel && [...a.wechsel.minuten].reverse().find((x) => [10, 5, 3, 1].includes(x.minute) && x.puls !== null);
                 return [i === 0 ? zeitpunkt(k.beginn) : '', `${zahl(a.nr)}. ${t('ablauf.schritt.' + a.art)}`, dauerLang(a.dauerS), a.puls === null ? nichts : rund(a.puls),
-                    m ? t('zeitraum.ablauf.wechsel.wert', { minute: zahl(m.minute), puls: rund(m.puls), aenderung: m.aenderung === null ? '' : vz(m.aenderung) }) : strich];
+                    m ? (m.aenderung === null ? t('zeitraum.ablauf.wechsel.ohne', { minute: zahl(m.minute), puls: rund(m.puls) }) : t('zeitraum.ablauf.wechsel.wert', { minute: zahl(m.minute), puls: rund(m.puls), aenderung: vz(m.aenderung) })) : strich];
             })),
         }, text: [t('ablauf.wechsel.verfahren')] });
     }

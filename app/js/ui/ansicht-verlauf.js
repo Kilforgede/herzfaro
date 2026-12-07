@@ -415,7 +415,7 @@ export function ansichtDetail(id) {
                         t('rrdatei.kopf', { app: APP_NAME, art: kopf.art || t('verlauf.ohneNamen'), beginn: zeitpunkt(kopf.beginn) }),
                         t('rrdatei.spalten'), kopf.uebung ? t('uebung.marke') : t('rrdatei.geraet', { name: [kopf.geraet?.hersteller, kopf.geraet?.modell].filter(Boolean).join(' ') || kopf.geraet?.name || t('zeile.unbekannt') })] });
                     const d = new Date(kopf.beginn), zwei = (n) => String(n).padStart(2, '0');
-                    ladeHerunter(new TextEncoder().encode(text), `${APP_NAME.toLowerCase()}-schlagabstaende-${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}-${zwei(d.getHours())}${zwei(d.getMinutes())}.txt`, 'text/plain');
+                    ladeHerunter(new TextEncoder().encode(text), `${APP_NAME.toLowerCase()}-schlagabstaende-${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}_${zwei(d.getHours())}-${zwei(d.getMinutes())}-${zwei(d.getSeconds())}.txt`, 'text/plain');
                 } }),
                 el('button', { class: 'textknopf', type: 'button', text: t('detail.loeschen'), beiClick: () => blattLoeschen(kopf) })));
 

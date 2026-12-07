@@ -4,7 +4,7 @@
 import { el, fuelle } from './dom.js';
 import { t, zahl, dauerLang } from '../texte/index.js';
 import { app } from '../app.js';
-import { liesFremddatei, alsNachrichten, startAusDateiname } from '../kern/fremddatei.js';
+import { liesFremddatei, alsNachrichtenMitLuecken, startAusDateiname } from '../kern/fremddatei.js';
 import { legeAusDateiAn } from '../speicher/rekorder.js';
 
 const HOECHSTENS_BYTES = 20_000_000;
@@ -41,7 +41,7 @@ export function abschnittFremdimport({ hauptknopf = false } = {}) {
             melde(t('sichern.arbeitet'));
             try {
                 const kopf = await legeAusDateiAn(app.lager, {
-                    nachrichten: alsNachrichten(gelesen.abstaendeMs, gewaehlt), beginn: gewaehlt, art: feldArt.value,
+                    nachrichten: alsNachrichtenMitLuecken(gelesen, gewaehlt), beginn: gewaehlt, art: feldArt.value,
                     datei: { name: datei.name, einheit: gelesen.einheit, einheitAus: gelesen.einheitAus, spalte: gelesen.spalte, ausgelassen: gelesen.ausgelassen,
                         beginnAus: gewaehlt === beginn ? beginnAus : 'eingabe' },
                 });

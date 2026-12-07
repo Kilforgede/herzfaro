@@ -98,7 +98,8 @@ export function liesFremddatei(bytes) {
 /**
  * Liest die Schlagabstände einer Textdatei.
  * @param {string} text  Inhalt der Datei
- * @returns {{abstaendeMs:number[], einheit:'ms'|'s', einheitAus:'kopf'|'median', spalte:string|null, ausgelassen:number, dauerMs:number}}
+ * @returns {{abstaendeMs:number[], einheit:'ms'|'s', einheitAus:'kopf'|'median', spalte:string|null, ausgelassen:number, dauerMs:number,
+ *            laeufe:Array<{beginnMs:number, abstaendeMs:number[]}>|null}}  laeufe nur bei Herzfaros eigener Datei (Zeit seit Beginn, Lücken)
  * @throws Fehler mit .art: 'leer' | 'keine-spalte' | 'zu-wenige' | 'unplausibel' | 'zu-viele'
  */
 export function liesSchlagabstaende(text) {
@@ -147,8 +148,22 @@ export function liesSchlagabstaende(text) {
     }
     pruefeAbstaende(abstaendeMs);
 
+    // Eigene Datei (kern/rrdatei.js: „Time (s)“, „RR (ms)“, „Gap before“): Funklücken bleiben Lücken – die Abstände werden in
+    // zusammenhängende Läufe geteilt, jeder mit seiner Zeit seit Beginn. Sonst lägen nach einer Lücke alle Schläge zu früh.
+    let laeufe = null;
+    const zeitSpalte = kopf ? kopf.indexOf('Time (s)') : -1, lueckeSpalte = kopf ? kopf.indexOf('Gap before') : -1;
+    if (zeitSpalte >= 0 && lueckeSpalte >= 0 && einheit === 'ms') {
+        laeufe = [];
+        for (const z of daten) {
+            const ms = alsZahl(z[spalte] ?? ''), zeit = alsZahl(z[zeitSpalte] ?? '') * 1000;
+            if (!(ms > 0 && ms <= HOECHSTENS_MS) || !Number.isFinite(zeit)) continue;
+            const lauf = laeufe.at(-1);
+            if (!lauf || z[lueckeSpalte] === '1') laeufe.push({ beginnMs: zeit - ms, abstaendeMs: [ms] }); else lauf.abstaendeMs.push(ms);
+        }
+    }
+
     return {
-        abstaendeMs, einheit, einheitAus,
+        abstaendeMs, einheit, einheitAus, laeufe,
         spalte: kopf?.[spalte]?.replace(/^"(.*)"$/, '$1') || null,
         ausgelassen,
         dauerMs: abstaendeMs.reduce((a, b) => a + b, 0),
@@ -165,6 +180,11 @@ export function liesSchlagabstaende(text) {
  * @param {number} beginn  Zeitpunkt vor dem ersten Abstand (ms seit 1970)
  * @returns {Array<{t:number, puls:number, rr:number[]}>}
  */
+export function alsNachrichtenMitLuecken(gelesen, beginn) {
+    if (!gelesen.laeufe?.length) return alsNachrichten(gelesen.abstaendeMs, beginn);
+    return gelesen.laeufe.flatMap((l) => alsNachrichten(l.abstaendeMs, beginn + l.beginnMs));
+}
+
 export function alsNachrichten(abstaendeMs, beginn) {
     const nachrichten = [];
     let t = beginn, rr = [], summe = 0, puls = 0, takt = beginn + NACHRICHT_MS;
