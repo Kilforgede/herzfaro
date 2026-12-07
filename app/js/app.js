@@ -547,16 +547,23 @@ class App extends Ereignisse {
     }
 
     // Eigener Ablauf, jede Sekunde: den nächsten Schritt beginnen, wenn die Zeit des laufenden um ist. Der Wechsel zählt zur geplanten
-    // Zeit (nicht zum Takt, der bis zu einer Sekunde später kommt) – so passen Atemtöne, Marke und Protokoll genau zusammen.
+    // Zeit (der Takt kommt bis zu einer Sekunde später) – so passen Atemtöne, Marke und Protokoll genau zusammen. Kam der Takt viel zu
+    // spät (Seite eingefroren, Bildschirm aus), zählt der Wechsel ab jetzt, wo das Signal wirklich kommt; vorgeplante Atemtöne lagen
+    // dann in der Vergangenheit und werden ab jetzt neu gesetzt.
     _ablaufTakt(test, jetzt) {
         const i = test.phase, ende = test.wechsel[i] + schrittMs(test.schritte[i]), naechster = test.schritte[i + 1];
         if (naechster?.art === 'atmen' && test.taktFuer !== i + 1 && jetzt >= ende - 10_000) { test.taktFuer = i + 1; this._atemTakt(ZYKLEN, EIN_MS, ende - jetzt); }
         if (jetzt < ende) return;
         if (!naechster) { this.beendeTest(); return; }
-        test.wechsel.push(ende); test.phase = i + 1;
-        // Beim Atmen ist der erste helle Ton das Zeichen; sonst drei Töne und Vibrieren wie bei „Liegen und Stehen“.
-        if (naechster.art !== 'atmen') this._signal(3);
-        this.rekorder.setzeMarke(t('ablauf.schritt.' + naechster.art), ende).catch(() => {});
+        const verspaetet = jetzt - ende > 2000, ab = verspaetet ? jetzt : ende;
+        test.wechsel.push(ab); test.phase = i + 1;
+        if (naechster.art === 'atmen') {
+            if (verspaetet || !this.#ton) { this._stoppeAtemToene(); this._atemTakt(ZYKLEN, EIN_MS, 0); }
+            // Beim Atmen ist der erste helle Ton das Zeichen – dazu Vibrieren; ohne Tonausgabe das übliche Signal.
+            if (!this.#ton) this._signal(3);
+            else try { navigator.vibrate?.([600, 250, 600, 250, 600]); } catch { /* ohne Vibrieren */ }
+        } else this._signal(3);                               // drei Töne und Vibrieren wie bei „Liegen und Stehen“
+        this.rekorder.setzeMarke(t('ablauf.schritt.' + naechster.art), ab).catch(() => {});
         this.rekorder.setzeTest(this._testAngaben()).catch(() => {});
         this.melde('neu');
     }
@@ -580,6 +587,8 @@ class App extends Ereignisse {
             this.melde('neu');
         } finally { this.#startet = false; }
     }
+
+    _stoppeAtemToene() { for (const schwinger of this.#atemToene) try { schwinger.stop(); } catch { /* schon verklungen */ } this.#atemToene = []; }
 
     /** Spielt einmal „ein“ (heller Ton) und „aus“ (tiefer Ton) vor. */
     probiereAtemton() { this._oeffneTon(); this._atemTakt(1, 1500); }
@@ -661,8 +670,7 @@ class App extends Ereignisse {
         if (test.art !== 'stehen') { if (!abgebrochen) this._signal(3); }
         else if (!abgebrochen) this._signal(3, 'fertig');
         else if (this.einstellungen.stimme) this.#stimme.sprich('abgebrochen', sprache());
-        for (const schwinger of this.#atemToene) try { schwinger.stop(); } catch { /* schon verklungen */ }
-        this.#atemToene = [];
+        this._stoppeAtemToene();
         const kopf = await this.beendeAufzeichnung({ art: test.art === 'stehen' ? t('test.name') : test.art === 'ablauf' ? t('ablauf.name') : t('kurz.' + test.art + '.name') });
         this.hinweis(test.art !== 'stehen' ? (abgebrochen ? 'kurz-abgebrochen' : 'kurz-fertig') : abgebrochen ? 'test-abgebrochen' : 'test-fertig');
         if (kopf) this.zeige('detail', kopf.id); else this.zeige('messen');

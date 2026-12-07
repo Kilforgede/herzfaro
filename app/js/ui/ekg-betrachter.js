@@ -36,7 +36,8 @@ export function ekgBetrachter(kopf) {
             if (letztes && a - letztes.bis < LUECKE_MS) letztes.bis = Math.max(letztes.bis, b); else stuecke.push({ von: a, bis: b });
         }
         const reihen = [];
-        stuecke.forEach((st, k) => { for (let a = st.von; a < st.bis - 200; a += zeileMs) reihen.push({ von: a, bis: Math.min(st.bis, a + zeileMs), stueck: k }); });
+        stuecke.forEach((st, k) => { for (let a = st.von; a < st.bis; a += zeileMs) reihen.push({ von: a, bis: Math.min(st.bis, a + zeileMs), stueck: k }); });
+        if (!reihen.length) { fuelle(inhalt, el('p', { class: 'leise', text: t('ekgSicht.leer') }), ausserhalb); return; }
         const hoechstens = Math.max(0, reihen.length - ZEILEN);
         let stelle = 0;                                             // erste gezeigte Zeile
         const zeit = el('p', { class: 'ekg-betrachter-zeit', role: 'status' }), zeilen = el('div', { class: 'ekg-zeilen' }), dazu = el('p', { class: 'leise klein', style: 'margin-top:12px' });
@@ -49,7 +50,8 @@ export function ekgBetrachter(kopf) {
                 let j = i;
                 while (j + 1 < teil.length && teil[j + 1].stueck === teil[i].stueck) j++;
                 if (i > 0) knoten.push(el('p', { class: 'ekg-luecke leise klein', text: t('ekgSicht.ohne', { von: uhrzeit(stuecke[teil[i - 1].stueck].bis, true), bis: uhrzeit(teil[i].von, true), dauer: dauerLang((teil[i].von - stuecke[teil[i - 1].stueck].bis) / 1000) }) }));
-                knoten.push(ekgStreifen(bloecke, teil[i].von, teil[i].von + (j - i + 1) * zeileMs, { name: t('ekgSicht.titel'), zeitText: (ms) => uhrzeit(ms, true), zeileMs, eichzacke: i === 0 }));
+                // höchstens bis zum Ende des Stücks – sonst zeigte die letzte, angebrochene Zeile schon den Anfang des nächsten Stücks
+                knoten.push(ekgStreifen(bloecke, teil[i].von, Math.min(teil[i].von + (j - i + 1) * zeileMs, stuecke[teil[i].stueck].bis), { name: t('ekgSicht.titel'), zeitText: (ms) => uhrzeit(ms, true), zeileMs, eichzacke: i === 0 }));
                 i = j + 1;
             }
             fuelle(zeilen, knoten);

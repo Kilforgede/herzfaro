@@ -47,8 +47,8 @@ function ablaufVorbereitung() {
             beiClick: () => { schritte.push(art === 'atmen' ? { art, min: 1 } : { art, min: art === 'stehen' ? 10 : 5 }); merke(); } })));
         setzeText(summe, schritte.length ? t('ablauf.zusammen', { dauer: uhrDauer(gesamtMs(schritte)) }) : t('ablauf.leer'));
         start.disabled = !schritte.length;
-        probe.replaceChildren(el('button', { class: 'knopf still', type: 'button', text: t('ablauf.probieren'), beiClick: () => app.probiereTon() }),
-            schritte.some((s) => s.art === 'atmen') && el('button', { class: 'knopf still', type: 'button', text: t('kurz.atmen.takt.probieren'), beiClick: () => app.probiereAtemton() }));
+        probe.replaceChildren(...[el('button', { class: 'knopf still', type: 'button', text: t('ablauf.probieren'), beiClick: () => app.probiereTon() }),
+            schritte.some((s) => s.art === 'atmen') && el('button', { class: 'knopf still', type: 'button', text: t('kurz.atmen.takt.probieren'), beiClick: () => app.probiereAtemton() })].filter(Boolean));
     }
     zeichne();
     const ohneRr = app.quelle?.faehigkeiten?.rr === false;

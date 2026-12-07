@@ -7,7 +7,9 @@ import { bildeSchlaege, fasseZusammen } from './kern/schlagreihe.js';
 import { klassifiziere, abschnitte, zeitKennzahlen, guete, KLASSE, VERFAHREN } from './kern/kennzahlen.js';
 import { werteStehtestAus } from './kern/stehtest.js';
 import { haltungsVerlauf, GRENZWINKEL_GRAD, VERWEIL_MS, lageDerAufzeichnung } from './kern/lage.js';
-import { streifenStellen, MASSSTAEBE, ekgDerAufzeichnung, RAND_AUFZEICHNUNG_MS } from './kern/ekg.js';
+import { streifenStellen, MASSSTAEBE, ekgDerAufzeichnung, ekgAusschnitt, RAND_AUFZEICHNUNG_MS } from './kern/ekg.js';
+
+const MARKEN_STREIFEN = 30;          // höchstens so viele EKG-Streifen an Marken (eine Nacht mit vielen Marken bliebe sonst ohne Ende)
 import { werteMeditationAus } from './kern/meditation.js';
 import { werteRuheAus, werteAtmenAus, ZYKLEN } from './kern/kurztest.js';
 import { aufrichtenAusLage, MINUTEN_ZEIGEN } from './kern/aufrichten.js';
@@ -73,17 +75,22 @@ export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), 
     // Marken des Nutzers mit dem Puls davor, dabei und danach, der Haltung und – wenn EKG lief – einem Streifen genau an der Marke.
     const ekgIn = ekgDerAufzeichnung(ekg, kopf.beginn, ende);          // Blöcke mit falscher Zeit weit außerhalb dehnen sonst die Spanne
     const mass = MASSSTAEBE[massstab] ?? MASSSTAEBE.ueblich;
+    const ekgVerfahren = () => [t('bericht.ekg.verfahren', { rate: zahl(Math.round(1000 / ekg[0].schrittMs)), mmS: zahl(mass.mmJeS, mass.mmJeS % 1 ? 1 : 0), mmMv: zahl(mass.mmJeMv), kS: zahl(1 / mass.mmJeS, 2), kMv: zahl(1 / mass.mmJeMv, 1) }),
+                mass === MASSSTAEBE.sparsam ? t('bericht.ekg.sparsam') : null].filter(Boolean).join(' ');
+    let marksMitStreifen = false;
     const ekgVon = ekgIn[0]?.t, ekgBis = ekgIn.length ? ekgIn.at(-1).t + ekgIn.at(-1).werte.length * ekgIn.at(-1).schrittMs : null;
     if (kopf.marken?.length) {
         const um = pulsUmMarken(nachrichten, lage, kopf.marken), mitLage = lage.length > 0, w = (x) => (x === null ? '–' : rund(x));
-        const stellen = ekgIn.length ? streifenStellen({ marken: kopf.marken }, [], ekgVon, ekgBis, mass.streifenMs) : [];
-        const nummer = (m) => um.find((x) => x.t === m.t && x.text === m.text)?.nr;
+        // Je Marke ein Streifen (höchstens MARKEN_STREIFEN), nur wo dort wirklich EKG liegt – kein leerer Rahmen in einer EKG-Lücke.
+        const stellen = ekgIn.length ? streifenStellen({ marken: kopf.marken }, [], ekgVon, ekgBis, mass.streifenMs, [], MARKEN_STREIFEN).filter((s) => ekgAusschnitt(ekgIn, s.von, s.bis).anteil > 0) : [];
+        const nummer = (a) => a.nr;
         teile.push({ titel: t('detail.marken'), stundenNach: true,
             tabelle: { kopf: [t('ablauf.spalte.nr'), t('bericht.spalte.zeit'), t('bericht.spalte.marke'), ...(mitLage ? [t('haltung.spalte.haltung')] : []),
                 t('bericht.marken.davor'), t('bericht.marken.um'), t('bericht.marken.danach'), t('bericht.marken.hoechster')],
                 zeilen: um.map((m) => [zahl(m.nr), uhrzeit(m.t, true), m.text, ...(mitLage ? [m.haltung ? t('lage.' + m.haltung) : '–'] : []), w(m.davor), w(m.um), w(m.danach), m.hoechsterDanach === null ? '–' : zahl(m.hoechsterDanach)]) },
             streifen: stellen.length ? stellen.map((s) => ({ von: s.von, bis: s.bis, titel: `${uhrzeit(s.von, true)} – ${uhrzeit(s.bis, true)}: ${s.anlaesse.map((a) => t('bericht.marken.streifen', { nr: zahl(nummer(a) ?? 0), text: a.text, zeit: uhrzeit(a.t, true) })).join('; ')}` })) : undefined,
-            text: [t('bericht.marken.verfahren')] });
+            text: [t('bericht.marken.verfahren', { n: zahl(MARKEN_STREIFEN) }), stellen.length > 0 && ekgVerfahren()].filter(Boolean) });
+        marksMitStreifen = stellen.length > 0;
     }
 
     // Lange Aufzeichnung (Langzeit): Puls je Uhrstunde, Tag und Nacht getrennt – mit Lagesensor auch Liege- und Aufrecht-Zeit.
@@ -193,14 +200,13 @@ export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), 
     // Anhang: EKG-Streifen am höchsten und niedrigsten Puls und am längsten Schlagabstand (die an den Marken stehen bei den Marken).
     if (ekgIn.length) {
         const lang = laengsterAbstand(reihe, ekgVon, ekgBis);
-        const stellen = streifenStellen({ marken: [] }, nachrichten, ekgVon, ekgBis, mass.streifenMs, lang ? [{ art: 'laengster', t: lang.t - lang.rrMs / 2, rrMs: lang.rrMs }] : []);
+        const stellen = streifenStellen({ marken: [] }, nachrichten, ekgVon, ekgBis, mass.streifenMs, lang ? [{ art: 'laengster', t: lang.t - lang.rrMs / 2, rrMs: lang.rrMs }] : []).filter((s) => ekgAusschnitt(ekgIn, s.von, s.bis).anteil > 0);
         const anlass = (a) => a.art === 'marke' ? t('bericht.ekg.marke', { text: a.text, zeit: uhrzeit(a.t, true) })
             : a.art === 'laengster' ? t('bericht.ekg.laengster', { s: zahl(a.rrMs / 1000, 2), zeit: uhrzeit(a.t, true) })
             : t('bericht.ekg.' + a.art, { puls: zahl(a.puls), zeit: uhrzeit(a.t, true) });
         if (stellen.length) teile.push({ titel: t('bericht.ekg'),
             streifen: stellen.map((s) => ({ von: s.von, bis: s.bis, titel: `${uhrzeit(s.von, true)} – ${uhrzeit(s.bis, true)}: ${s.anlaesse.map(anlass).join('; ')}` })),
-            text: [t('bericht.ekg.verfahren', { rate: zahl(Math.round(1000 / ekg[0].schrittMs)), mmS: zahl(mass.mmJeS, mass.mmJeS % 1 ? 1 : 0), mmMv: zahl(mass.mmJeMv), kS: zahl(1 / mass.mmJeS, 2), kMv: zahl(1 / mass.mmJeMv, 1) }),
-                mass === MASSSTAEBE.sparsam ? t('bericht.ekg.sparsam') : null].filter(Boolean), nurImText: [t('bericht.ekg.nurDruck')] });
+            text: [marksMitStreifen ? null : ekgVerfahren()].filter(Boolean), nurImText: [t('bericht.ekg.nurDruck')] });
     }
 
     // Alle Erklärungen gesammelt ans Ende: in den Abschnitten stehen nur Messwerte; hier je Abschnitt, wie gerechnet wurde.
@@ -290,7 +296,7 @@ export function ablaufProtokoll(kopf, nachrichten) {
     const test = kopf.test, e = werteAblaufAus(nachrichten, test), nichts = t('hrv.nichtAuswertbar');
     const name = (art) => t('ablauf.schritt.' + art);
     const teile = [{ titel: t('ablauf.protokoll'),
-        zeilen: [test.abgebrochen && [t('bericht.hinweis'), t('kurz.abgebrochen')],
+        zeilen: [test.abgebrochen && [t('bericht.hinweis'), t('kurz.abgebrochen')], e.ohneEnde && [t('bericht.hinweis'), t('ablauf.ohneEnde')],
             [t('ablauf.geplant'), test.schritte.map((s) => s.art === 'atmen' ? name(s.art) : `${name(s.art)} ${t('ablauf.minuten', { n: zahl(s.min) })}`).join(' → ')]].filter(Boolean),
         tabelle: { kopf: [t('ablauf.spalte.nr'), t('ablauf.spalte.schritt'), t('ablauf.spalte.ab'), t('detail.dauer'), t('bericht.spalte.puls'), ...(e.ausSchlagabstaenden ? [t('meditation.spalte.rmssd')] : [])],
             zeilen: e.abschnitte.map((a) => [zahl(a.nr), name(a.art), uhrzeit(a.von, true), dauerLang(a.dauerS) + (a.vollstaendig ? '' : ' ' + t('ablauf.vorzeitig')),

@@ -93,3 +93,13 @@ test('Bericht: Protokoll mit Abschnitten, Puls nach dem Wechsel und tiefem Atmen
     }
     setzeSprache('de');
 });
+
+test('Ablauf ohne Ende (Absturz, Neuladen): endet mit der letzten Nachricht, der angefangene Schritt gilt als vorzeitig beendet', () => {
+    const schritte = [{ art: 'liegen', min: 2 }, { art: 'stehen', min: 5 }, { art: 'sitzen', min: 2 }];
+    const e = werteAblaufAus(reihe(240, () => 70), { art: 'ablauf', schritte, beginn: T0, wechsel: [T0, T0 + 120_000], ende: null });
+    assert.equal(e.ohneEnde, true);
+    assert.equal(e.abschnitte.length, 2);
+    assert.equal(e.abschnitte[1].vollstaendig, false);
+    assert.equal(e.abschnitte[1].dauerS, 120);
+    assert.equal(e.vollstaendig, false);
+});

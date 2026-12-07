@@ -39,7 +39,7 @@ test('Zeitraum-Bericht: Tage, Marken mit Puls, geführte Messung und Liste – o
     const nachrichten = new Map([['eins', reihe(um(9, 8), 600, () => 88)], ['zwei', reihe(liegenAb, 900, (i) => (i < 300 ? 62 : Math.round(97 + 3 * Math.sin(i * 2 * Math.PI / 4.7))))]]);
     const b = baueZeitraumBericht(koepfe, { von: um(6, 0), bis: um(12, 15), name: 'M. Muster', jetzt: um(12, 15), nachrichten });
     const titel = b.abschnitte.map((a) => a.titel);
-    assert.deepEqual(titel, ['Zeitraum', 'Je Tag', 'Geführte Messungen „Liegen und Stehen“', 'Marken des Nutzers', 'Aufzeichnungen im Einzelnen', 'Gerät, Verfahren und Güte', 'Was dieser Bericht nicht enthält'].map((x, i) => (i === 5 ? titel[5] : x)));
+    assert.deepEqual(titel, ['Zeitraum', 'Je Tag', 'Geführte Messungen „Liegen und Stehen“', 'Marken des Nutzers', 'Aufzeichnungen im Einzelnen', 'Gerät, Verfahren und Grenzen der Messung']);
     const jeTag = b.abschnitte[1].tabelle.zeilen;
     assert.equal(jeTag.length, 2);
     assert.deepEqual(jeTag[0].slice(1, 2).concat(jeTag[0][4], jeTag[0][5], jeTag[0][6]), ['1', '42', '–', '1']);
@@ -101,7 +101,7 @@ test('Zeitraum-Bericht: Zeit über 100, unter 50 und über der eigenen Grenze je
     assert.deepEqual(g.tabelle.kopf.slice(1), ['Messzeit', 'über 100', 'unter 50', 'über 90 (eigene Grenze)']);
     assert.equal(g.tabelle.zeilen.length, 2, 'der 5.6. liegt vor dem Zeitraum');
     assert.deepEqual(g.tabelle.zeilen.map((z) => z.slice(1)), [['10 min', '0 s', '10 min', '0 s'], ['10 min', '10 min', '0 s', '10 min']]);
-    assert.ok(!verbotene.test(g.text.join(' ')));
+    assert.ok(!verbotene.test(g.erklaerung.join(' ')));
     // ohne Verteilung (ältere Aufzeichnungen vor dem Nachtragen) kein Abschnitt
     assert.ok(!baueZeitraumBericht([kopf('alt', um(9, 8))], { von: um(6, 0), bis: um(12, 15), jetzt: um(12, 15) }).abschnitte.some((a) => a.titel === g.titel));
 });
@@ -141,7 +141,7 @@ test('Zeitraum-Bericht: Verhältnis 30:15 als Spalte, sobald eine Messung Schlag
     const spalte = teil.tabelle.kopf.indexOf('Verhältnis 30:15');
     assert.ok(spalte > 0);
     assert.match(teil.tabelle.zeilen[0][spalte], /^1,[45]\d$/);
-    assert.ok(teil.text.some((x) => x.startsWith('Verhältnis 30:15: längster')));
+    assert.ok(teil.erklaerung.some((x) => x.startsWith('Verhältnis 30:15: längster')));
 });
 
 test('Zeitraum-Bericht: Ruhemessung und Tiefes Atmen je als eigene Tabelle', () => {

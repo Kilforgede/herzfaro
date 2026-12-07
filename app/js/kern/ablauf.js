@@ -55,6 +55,9 @@ export function abschnitteDesAblaufs(test) {
 export function werteAblaufAus(nachrichten, test) {
     const schlaege = bildeSchlaege(nachrichten), mitAbstaenden = schlaege.t.length > 0;
     const klasse = mitAbstaenden ? klassifiziere(schlaege.rrMs, schlaege.nachLuecke) : null;
+    // Nach einem Absturz oder Neuladen mitten im Ablauf fehlt das Ende: dann endet er mit der letzten Nachricht, nicht „wie geplant“.
+    const ohneEnde = !Number.isFinite(test.ende);
+    if (ohneEnde) test = { ...test, ende: nachrichten.at(-1)?.t ?? test.beginn };
     const liste = abschnitteDesAblaufs(test);
     const abschnitte = liste.map((a, i) => {
         const dauerS = Math.round((a.bis - a.von) / 1000);
@@ -78,7 +81,7 @@ export function werteAblaufAus(nachrichten, test) {
         }
         return { ...a, dauerS, puls, rmssd, guete, wechsel, atmen };
     });
-    return { abschnitte, ausSchlagabstaenden: mitAbstaenden, vollstaendig: liste.length === (test.schritte ?? []).length && liste.every((a) => a.vollstaendig) };
+    return { abschnitte, ausSchlagabstaenden: mitAbstaenden, ohneEnde, vollstaendig: liste.length === (test.schritte ?? []).length && liste.every((a) => a.vollstaendig) };
 }
 
 /** Prüft und säubert die Angaben zu einem eigenen Ablauf (auch beim Einlesen einer Sicherung); sonst null. */

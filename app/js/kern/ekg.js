@@ -41,9 +41,9 @@ export function ekgAusschnitt(bloecke, von, bis) {
  * Das sind Messwerte und Angaben des Nutzers – keine Auswahl nach dem Aussehen des EKG.
  * @returns {Array<{von:number, bis:number, mitte:number, anlaesse:Array<{art:'marke'|'hoechster'|'niedrigster', text?:string, puls?:number, t:number}>}>}
  */
-export function streifenStellen(kopf, nachrichten, ekgVon, ekgBis, streifenMs = STREIFEN_MS, weitere = []) {
+export function streifenStellen(kopf, nachrichten, ekgVon, ekgBis, streifenMs = STREIFEN_MS, weitere = [], hoechstens = STREIFEN_HOECHSTENS) {
     if (!(ekgBis - ekgVon >= 5000)) return [];
-    const anlaesse = (kopf.marken ?? []).map((m) => ({ art: 'marke', text: m.text, t: m.t }));
+    const anlaesse = (kopf.marken ?? []).map((m, i) => ({ art: 'marke', text: m.text, t: m.t, nr: m.nr ?? i + 1 }));
     let hoch = null, tief = null;
     for (const n of nachrichten) {
         if (!(n.puls > 0) || n.t < ekgVon || n.t > ekgBis) continue;
@@ -60,7 +60,7 @@ export function streifenStellen(kopf, nachrichten, ekgVon, ekgBis, streifenMs = 
         const von = Math.max(ekgVon, Math.min(a.t - laenge / 2, ekgBis - laenge));         // am Rand in die Aufzeichnung schieben
         const nah = stellen.find((s) => Math.abs(s.mitte - a.t) < nahMs || Math.abs(s.von - von) < nahMs);
         if (nah) { nah.anlaesse.push(a); continue; }                                       // dicht beieinander: ein Streifen für beide
-        if (stellen.length >= STREIFEN_HOECHSTENS) continue;
+        if (stellen.length >= hoechstens) continue;
         stellen.push({ von, bis: von + laenge, mitte: a.t, anlaesse: [a] });
     }
     return stellen.sort((a, b) => a.von - b.von);

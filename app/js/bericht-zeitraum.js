@@ -177,8 +177,15 @@ export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', je
                 z?.pulsMin != null ? zahl(z.pulsMin) : strich, z?.pulsMittel != null ? zahl(z.pulsMittel) : strich, z?.pulsMax != null ? zahl(z.pulsMax) : strich]; }),
     } });
 
+    // Wie beim Einzelbericht: Erklärungen nicht in jedem Abschnitt, sondern gesammelt am Ende (teil.erklaerung hält sie je Abschnitt).
+    const erklaert = [];
+    for (const teil of teile) {
+        if (!teil.text?.length || !teil.tabelle) continue;
+        teil.text.forEach((absatz, i) => erklaert.push(i === 0 ? `${teil.titel}: ${absatz}` : absatz));
+        teil.erklaerung = teil.text; teil.text = null;
+    }
     const geraete = [...new Set(koepfe.map((k) => [k.geraet?.hersteller, k.geraet?.modell].filter(Boolean).join(' ')).filter(Boolean))];
-    teile.push({ titel: t('bericht.verfahren'), zeilen: [
+    teile.push({ titel: t('bericht.verfahren'), verfahren: true, zeilen: [
         geraete.length && [t('detail.gurt'), geraete.join('; ')],
         [t('bericht.app'), `${APP_NAME} ${FASSUNG}`],
     ].filter(Boolean), text: [
@@ -187,7 +194,8 @@ export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', je
         marken.length ? t('zeitraum.verfahren.marken') : null,
         koepfe.some((k) => k.nachgeliefert?.length) ? t('bericht.verfahren.nachgeliefert') : null,
         t('zeitraum.verfahren.einzeln'),
+        ...erklaert,
+        t('bericht.fehlt.text'),
     ].filter(Boolean) });
-    teile.push({ titel: t('bericht.fehlt'), text: [t('bericht.fehlt.text')] });
     return { titel: t('zeitraum.titel'), hinweis: t('bericht.kopfzeile'), abschnitte: teile };
 }
