@@ -205,8 +205,10 @@ export function ansichtBericht(id) {
             const bilder = seiten.map((s, nr) => {
                 const von = uhrzeit(s.von), bis = uhrzeit(Math.min(s.bis, ekgBis)), g = ganzBildGroesse(s, quer);
                 const bild = el('img', { alt: t('bericht.ganz.bildName', { von, bis }), width: g.breite, height: g.hoehe, style: `--breite-mm:${mass.breite}mm` });
+                // Platzhalter mit festem Seitenverhältnis über padding-top – width/height am Bild halten den Platz erst ab Chrome 88 frei.
                 blaetter.append(el('figure', { class: 'ekg-ganz-blatt' },
-                    el('figcaption', { class: 'klein', text: t('bericht.ganz.blatt', { datum: datumKurz(s.von), von, bis, nr: zahl(nr + 1), n: zahl(seiten.length), mmS: zahl(mass.mmJeS, 1), mmMv: zahl(mass.mmJeMv, 1) }) }), bild));
+                    el('figcaption', { class: 'klein', text: t('bericht.ganz.blatt', { datum: datumKurz(s.von), von, bis, nr: zahl(nr + 1), n: zahl(seiten.length), mmS: zahl(mass.mmJeS, 1), mmMv: zahl(mass.mmJeMv, 1) }) }),
+                    el('div', { class: 'ekg-ganz-platz', style: `padding-top:${((100 * g.hoehe) / g.breite).toFixed(3)}%` }, bild)));
                 return bild;
             });
             for (let nr = 0; nr < seiten.length; nr++) {
