@@ -47,7 +47,7 @@ test('Zeitraum-Bericht: Tage, Marken mit Puls, geführte Messung und Liste – o
     assert.equal(messung[1], '62');
     assert.match(messung[2], /^\+3\d in Minute \d+$/);
     assert.match(messung[4], /118\/76 mmHg/);
-    assert.deepEqual(b.abschnitte[3].tabelle.zeilen[0].slice(1), ['Schwindel beim Aufstehen', '88']);
+    assert.deepEqual(b.abschnitte[3].tabelle.zeilen[0].slice(1), ['Schwindel beim Aufstehen', '–', '88', '88', '88']);       // davor zu wenig Werte → –
     assert.equal(b.abschnitte[4].tabelle.zeilen.length, 2);
     const text = berichtAlsText(b);
     assert.match(text, /M\. Muster/);

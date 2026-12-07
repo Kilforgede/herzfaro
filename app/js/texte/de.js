@@ -536,7 +536,7 @@ export default {
     'zeitraum.spalte.pulsMarke': 'Puls zur Zeit der Marke',
     'zeitraum.liste': 'Aufzeichnungen im Einzelnen',
     'zeitraum.verfahren.ruhe': 'Schwankung in Ruhe: mittlerer Wert (Median) der RMSSD aller 2-Minuten-Fenster eines Tages, in denen die Person laut Lagesensor in derselben Haltung still war (die ersten 90 Sekunden nach einem Haltungswechsel bleiben weg; Fenster mit 10 % oder mehr ausgenommenen Schlagabständen ebenso). Tage ohne solches Fenster haben keinen Wert.',
-    'zeitraum.verfahren.marken': 'Puls zur Zeit der Marke ist der Pulswert des Geräts, der dem Zeitpunkt der Marke am nächsten liegt (höchstens 5 Sekunden entfernt). Marken lassen sich auch nachträglich setzen; der Zeitpunkt ist dann der vom Nutzer angegebene.',
+    'zeitraum.verfahren.marken': 'Je Marke das Mittel der Pulswerte des Geräts in den 5 Minuten davor, von 1 Minute davor bis 1 Minute danach und in den 5 Minuten danach (ein Mittel nur, wenn mindestens 80 % der Sekunden einen Wert haben, sonst „–“), dazu der höchste Pulswert in den 5 Minuten danach. Marken lassen sich auch nachträglich setzen; der Zeitpunkt ist dann der vom Nutzer gewählte.',
     'zeitraum.verfahren.einzeln': 'Zu jeder Aufzeichnung gibt es einen eigenen Messbericht mit Kurve, Pulsverlauf in Zahlen und – falls aufgezeichnet – Haltung und EKG-Streifen.',
     'zeitraum.oeffnen': 'Bericht über einen Zeitraum',
     'zeitraum.wahl.7': '7 Tage',

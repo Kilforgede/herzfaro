@@ -536,7 +536,7 @@ export default {
     'zeitraum.spalte.pulsMarke': 'Heart rate at the time of the mark',
     'zeitraum.liste': 'Recordings in detail',
     'zeitraum.verfahren.ruhe': 'Variation at rest: middle value (median) of the RMSSD of all 2-minute windows of a day in which, according to the position sensor, the person was still in the same posture (the first 90 seconds after a change of posture are left out, as are windows with 10 % or more excluded beat intervals). Days without such a window have no value.',
-    'zeitraum.verfahren.marken': 'Heart rate at the time of the mark is the device’s heart rate value closest to the time of the mark (at most 5 seconds away). Marks can also be set afterwards; the time is then the one given by the user.',
+    'zeitraum.verfahren.marken': 'For each marker the mean of the device’s heart rate values in the 5 minutes before, from 1 minute before to 1 minute after, and in the 5 minutes after (a mean only if at least 80 % of the seconds have a value, otherwise “–”), plus the highest value in the 5 minutes after. Markers can also be set afterwards; the time is then the one chosen by the user.',
     'zeitraum.verfahren.einzeln': 'For each recording there is a separate measurement report with the curve, heart rate in numbers and – if recorded – posture and ECG strips.',
     'zeitraum.oeffnen': 'Report over a period',
     'zeitraum.wahl.7': '7 days',

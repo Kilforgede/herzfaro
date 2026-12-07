@@ -7,6 +7,7 @@ import { werteStehtestAus } from './kern/stehtest.js';
 import { werteRuheAus, werteAtmenAus, ZYKLEN } from './kern/kurztest.js';
 import { entpackeAufrichten, MINUTEN_ZEIGEN } from './kern/aufrichten.js';
 import { werteAblaufAus } from './kern/ablauf.js';
+import { pulsUmMarken } from './kern/marken.js';
 import { blutdruckTexte, FASSUNG } from './bericht.js';
 import { grenzenJeTag, PULS_UEBER, PULS_UNTER } from './kern/stunden.js';
 
@@ -179,9 +180,13 @@ export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', je
     }
 
     const marken = koepfe.flatMap((k) => (k.marken ?? []).map((m) => ({ m, k })));
+    // Wie im Einzelbericht (kern/marken.js): Puls 5 min davor, ±1 min, 5 min danach und der höchste danach.
     if (marken.length) teile.push({ titel: t('zeitraum.marken'), tabelle: {
-        kopf: [t('zeitraum.spalte.zeitpunkt'), t('bericht.spalte.marke'), t('zeitraum.spalte.pulsMarke')],
-        zeilen: marken.map(({ m, k }) => { const puls = pulsBei(nachrichten.get(k.id), m.t); return [zeitpunkt(m.t), m.text, puls === null ? strich : zahl(puls)]; }),
+        kopf: [t('zeitraum.spalte.zeitpunkt'), t('bericht.spalte.marke'), t('bericht.marken.davor'), t('bericht.marken.um'), t('bericht.marken.danach'), t('bericht.marken.hoechster')],
+        zeilen: marken.map(({ m, k }) => {
+            const [u] = pulsUmMarken(nachrichten.get(k.id) ?? [], [], [m]), w = (x) => (x === null ? strich : rund(x));
+            return [zeitpunkt(m.t), m.text, w(u.davor), w(u.um), w(u.danach), u.hoechsterDanach === null ? strich : zahl(u.hoechsterDanach)];
+        }),
     } });
 
     teile.push({ titel: t('zeitraum.liste'), tabelle: {
