@@ -124,7 +124,11 @@ public final class Funk {
             gewollt = true;
             // Hat die App selbst schon wieder verbunden (oder wartet darauf), übernimmt die Seite diese Verbindung.
             if (selbst && gatt != null && neueAdresse.equalsIgnoreCase(adresse)) {
-                if (bereit) antwort.fertig(null, null); else beimVerbinden = antwort;
+                if (bereit) { selbst = false; antwort.fertig(null, null); return; }   // ab jetzt gehört sie der Seite
+                // Noch nicht erreichbar: wie beim gewöhnlichen Verbinden nach 20 s Bescheid geben (die Seite versucht es später wieder),
+                // das stromsparende Warten auf den Gurt läuft aber weiter.
+                beimVerbinden = antwort;
+                haupt.postDelayed(() -> { if (beimVerbinden == antwort) { beimVerbinden = null; antwort.fertig("NetworkError", null); } }, 20_000);
                 return;
             }
             if (gatt != null) schliesse();
@@ -141,6 +145,8 @@ public final class Funk {
     public void trenne() {
         haupt.post(() -> {
             gewollt = false;
+            Antwort warte = beimVerbinden; beimVerbinden = null;
+            if (warte != null) warte.fertig("NetworkError", null);       // sonst wartete die Seite ewig auf ihr connect()
             if (gatt == null) return;
             if (selbst && !bereit) schliesse();       // ein wartendes Selbst-Verbinden einfach abbrechen
             else gatt.disconnect();
@@ -306,6 +312,7 @@ public final class Funk {
                 }
                 if (beimVerbinden == null) return;
                 Antwort a = beimVerbinden; beimVerbinden = null;
+                selbst = false;                                  // die Seite hat die Verbindung übernommen: Abrisse wieder an sie melden
                 if (status == BluetoothGatt.GATT_SUCCESS) a.fertig(null, null);
                 else { schliesse(); a.fertig("NetworkError", null); }
             });

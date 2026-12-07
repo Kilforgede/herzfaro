@@ -254,7 +254,7 @@ textarea.code { font: 400 14px/1.4 ui-monospace, monospace; color: var(--tinte);
 .tabelle-rahmen td { font-size: 15px; white-space: nowrap; }
 .tabelle-rahmen td.lang { white-space: normal; min-width: 13em; }
 .tabelle-rahmen th { min-width: 6.5em; vertical-align: bottom; }   /* lange Spaltenköpfe: weniger Zeilen, dicht über den Werten */
-.tabelle-rahmen th.lang { min-width: 10em; }
+.tabelle-rahmen th.lang { min-width: 13em; }   /* sonst steht über den kurzen Köpfen eine hohe leere Fläche */
 @media print { .tabelle-rahmen { overflow: visible; } .tabelle-rahmen td, .tabelle-rahmen td.lang { white-space: normal; min-width: 0; } .tabelle-rahmen th, .tabelle-rahmen th.lang { min-width: 0; } .bericht th, .bericht td { font-size: 9.5pt; } .bericht tr { break-inside: avoid; } }
 .bericht th, .bericht td { text-align: left; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--raster); vertical-align: top; }
 .bericht th { vertical-align: bottom; }   /* Spaltenköpfe sitzen über den Werten, auch wenn ein Nachbar mehrzeilig ist */
