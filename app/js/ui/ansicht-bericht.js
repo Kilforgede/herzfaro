@@ -191,7 +191,7 @@ export function ansichtBericht(id) {
         // Drucken: die Kurven sind Bilder (canvas) und behalten ihre Farben – in der dunklen Ansicht wären Raster und Felder schwarz
         // auf dem Papier (Nutzer-PDF 08.12.2026). Vor dem Drucken bekommt das Blatt Papierfarben und die Kurven werden neu gezeichnet.
         // In der Android-App meldet niemand das Ende des Druckens; dort bleiben die Papierfarben, bis man den Bericht verlässt.
-        papierFarben = (an) => { blatt.classList.toggle('papier', an); for (const s of spuren) s._zeichne(); };
+        papierFarben = (an) => { blatt.classList.toggle('papier', an); for (const s of spuren) s._zeichne(); return ganzAlleZeigen(an); };
         const vorDruck = () => papierFarben(true), nachDruck = () => papierFarben(false);
         window.addEventListener('beforeprint', vorDruck); window.addEventListener('afterprint', nachDruck);
         druckHoerer = () => { window.removeEventListener('beforeprint', vorDruck); window.removeEventListener('afterprint', nachDruck); };
@@ -210,8 +210,17 @@ export function ansichtBericht(id) {
         const ekgIn = ekgDerAufzeichnung(ekg, kopf.beginn, aufzEnde - 5000);
         const ekgBis = ekgIn.length ? ekgIn.at(-1).t + ekgIn.at(-1).werte.length * ekgIn.at(-1).schrittMs : 0;
         const seiten = ganzSeiten(ganzZ.zeilen);
-        let ganzArt = '', ganzLauf = 0, ganzAdressen = [];
-        const raeumeGanz = () => { ganzLauf++; for (const a of ganzAdressen) URL.revokeObjectURL(a); ganzAdressen = []; };
+        let ganzArt = '', ganzLauf = 0, ganzAdressen = [], ganzBeobachter = null, ganzAlle = false, ganzBilder = [];
+        const raeumeGanz = () => { ganzLauf++; ganzBeobachter?.disconnect(); ganzBeobachter = null; ganzBilder = []; for (const a of ganzAdressen) URL.revokeObjectURL(a); ganzAdressen = []; };
+        // Am Bildschirm liegen nur die Blätter in der Nähe der sichtbaren Stelle als Bild im Speicher (je Blatt etwa 12 MB; 20 Stunden
+        // sind 20 Blätter – zu viel für schwache Handys). Zum Drucken werden alle gezeigt (ganzAlleZeigen).
+        const LEER = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+        const ganzZeige = (nr, an) => { const b = ganzBilder[nr], a = ganzAdressen[nr]; if (b && a) { const ziel = an || ganzAlle ? a : LEER; if (b.getAttribute('src') !== ziel) b.src = ziel; } };
+        const ganzAlleZeigen = async (an) => {
+            ganzAlle = an;
+            ganzBilder.forEach((b, nr) => ganzZeige(nr, an || b.dataset.nah === '1'));
+            if (an) await Promise.all(ganzBilder.filter((b) => b.decode && ganzAdressen[ganzBilder.indexOf(b)]).map((b) => b.decode().catch(() => {})));
+        };
         const zeichneGanz = async (quer) => {
             const art = app.einstellungen.berichtGanz && seiten.length ? (quer ? 'quer' : 'hoch') : '';
             if (art === ganzArt) return;
@@ -233,6 +242,13 @@ export function ansichtBericht(id) {
                     el('div', { class: 'ekg-ganz-platz', style: `padding-top:${((100 * g.hoehe) / g.breite).toFixed(3)}%` }, bild)));
                 return bild;
             });
+            ganzBilder = bilder;
+            if (typeof IntersectionObserver === 'function') {
+                ganzBeobachter = new IntersectionObserver((eintraege) => {
+                    for (const e of eintraege) { const b = e.target.querySelector('img'), nr = bilder.indexOf(b); b.dataset.nah = e.isIntersecting ? '1' : ''; ganzZeige(nr, e.isIntersecting); }
+                }, { rootMargin: '1200px 0px' });
+                for (const b of bilder) ganzBeobachter.observe(b.closest('figure'));
+            } else ganzAlle = true;
             for (let nr = 0; nr < seiten.length; nr++) {
                 setzeText(fortschritt, t('bericht.ganz.laedt', { nr: zahl(nr + 1), n: zahl(seiten.length) }));
                 await new Promise((weiter) => setTimeout(weiter, 30));           // die Seite bleibt bedienbar, auch beim Scrollen
@@ -240,8 +256,8 @@ export function ansichtBericht(id) {
                 const blob = await zeichneGanzSeite(ekg, seiten[nr], { quer, zeitText: (ms) => uhrzeit(ms), marken: kopf.marken, schrift });
                 if (!gilt || meiner !== ganzLauf) return;
                 if (!blob) { bilder[nr].closest('figure').hidden = true; continue; }
-                const adresse = URL.createObjectURL(blob); ganzAdressen.push(adresse);
-                bilder[nr].src = adresse;
+                ganzAdressen[nr] = URL.createObjectURL(blob);
+                ganzZeige(nr, bilder[nr].dataset.nah === '1');
             }
             fortschritt.hidden = true;
         };
@@ -334,7 +350,7 @@ export function ansichtBericht(id) {
                     el('span', { class: 'leise klein', text: t('bericht.grenzeFeld.text') })),
                 papier,
                 el('div', { class: 'knopfreihe', style: 'margin-top:14px' },
-                    el('button', { class: 'knopf', type: 'button', text: t('bericht.drucken'), beiClick: () => { papierFarben(true); window.print(); } }),
+                    el('button', { class: 'knopf', type: 'button', text: t('bericht.drucken'), beiClick: async () => { await papierFarben(true); window.print(); } }),
                     el('button', { class: 'knopf still', type: 'button', text: t('bericht.kopieren'), beiClick: kopiere })),
                 stand, zumSelbstKopieren),
             el('div', { class: 'block' }, blatt, ganz));
