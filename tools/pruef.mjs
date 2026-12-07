@@ -49,6 +49,18 @@ for (const rel of ausgeliefert) {
 }
 ok(fremd.length === 0, 'nichts von fremden Adressen eingebunden (' + ausgeliefert.length + ' Dateien geprüft)' + (fremd.length ? ' – ' + fremd.slice(0, 5).join(' | ') : ''));
 
+// Android-App (F-Droid): Fassung wie in der Web-App, und zu jeder Versionsnummer eine Änderungsnotiz je Sprache (F-Droid zeigt sie an).
+const gradle = lies('android/app/build.gradle.kts');
+if (gradle) {
+    const fassung = /FASSUNG\s*=\s*'([\d.]+)/.exec(lies('app/js/bericht.js'))?.[1];
+    const name = /versionName\s*=\s*"([^"]+)"/.exec(gradle)?.[1];
+    const code = /versionCode\s*=\s*(\d+)/.exec(gradle)?.[1];
+    ok(!!fassung && name === fassung, `Android: versionName ${name} = Fassung der App ${fassung}`);
+    const sprachen = fs.readdirSync(path.join(ROOT, 'fastlane/metadata/android'));
+    const fehlend = sprachen.filter((s) => { const t = lies(`fastlane/metadata/android/${s}/changelogs/${code}.txt`).trim(); return !t || t.length > 500; });
+    ok(fehlend.length === 0, `Android: Änderungsnotiz changelogs/${code}.txt (höchstens 500 Zeichen) in ${sprachen.join(', ')}` + (fehlend.length ? ' – fehlt/zu lang: ' + fehlend.join(', ') : ''));
+}
+
 // Das Projekt muss im Leitstand eingetragen sein (liegt daneben; fehlt der Ordner, z. B. auf einem anderen Rechner, wird nur gewarnt)
 const eltern = path.dirname(/-worktrees$/.test(path.basename(path.dirname(ROOT))) ? path.dirname(ROOT) : ROOT);
 const cfg = path.join(eltern, 'Leitstand', 'tools', 'projects.json');
