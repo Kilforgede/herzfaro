@@ -116,7 +116,7 @@ export function ansichtZeitraum() {
         const passend = zeitraumWort ? koepfe.filter((k) => passtZuWort(k, zeitraumWort)) : koepfe, gewaehlt = imZeitraum(passend, von, bis);
         for (const k of gewaehlt) {
             if (!gilt || meiner !== lauf) return;
-            if ((k.marken?.length || k.test?.art === 'stehen' || k.test?.art === 'ruhe' || k.test?.art === 'atmen') && !geladen.has(k.id)) geladen.set(k.id, await liesNachrichten(app.lager, k.id));
+            if ((k.marken?.length || k.test?.art === 'stehen' || k.test?.art === 'ruhe' || k.test?.art === 'atmen' || k.test?.art === 'ablauf') && !geladen.has(k.id)) geladen.set(k.id, await liesNachrichten(app.lager, k.id));
         }
         if (!gilt || meiner !== lauf) return;
         bericht = baueZeitraumBericht(gewaehlt, { von, bis: Math.min(bis, jetzt), name: nameFeld.value.trim(), wort: zeitraumWort, jetzt, nachrichten: geladen, eigeneGrenze: app.einstellungen.berichtGrenze, grenzKoepfe: hineinreichend(passend, gewaehlt, von) });

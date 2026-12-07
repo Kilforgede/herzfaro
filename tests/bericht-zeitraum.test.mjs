@@ -159,3 +159,18 @@ test('Zeitraum-Bericht: Ruhemessung und Tiefes Atmen je als eigene Tabelle', () 
     assert.equal(tr.tabelle.zeilen[0][1], 'liegend');
     assert.match(tr.tabelle.zeilen[0][3], /^\d+ ms$/);
 });
+
+test('Zeitraum-Bericht: eigene Abläufe je Abschnitt mit Puls und Änderung nach dem Wechsel', async () => {
+    const { baueZeitraumBericht } = await import('../app/js/bericht-zeitraum.js');
+    const { setzeSprache } = await import('../app/js/texte/index.js');
+    setzeSprache('de');
+    const T = new Date(2026, 11, 7, 10, 0).getTime();
+    const n = Array.from({ length: 600 }, (_, i) => ({ t: T + (i + 1) * 1000, puls: i < 300 ? 60 : 90, rr: [] }));
+    const test = { art: 'ablauf', schritte: [{ art: 'liegen', min: 5 }, { art: 'stehen', min: 5 }], beginn: T, wechsel: [T, T + 300_000], ende: T + 600_000, abgebrochen: false };
+    const kopf = { id: 'a', beginn: T, ende: T + 600_000, status: 'fertig', art: 'Eigener Ablauf', marken: [], test, zusammenfassung: null };
+    const b = baueZeitraumBericht([kopf], { von: T - 3600_000, bis: T + 3600_000, jetzt: T + 3600_000, nachrichten: new Map([['a', n]]) });
+    const teil = b.abschnitte.find((a) => a.titel === 'Eigene Abläufe');
+    assert.equal(teil.tabelle.zeilen.length, 2);
+    assert.equal(teil.tabelle.zeilen[1][1], '2. Stehen');
+    assert.equal(teil.tabelle.zeilen[1][4], 'Minute 5: 90 (+30)');
+});

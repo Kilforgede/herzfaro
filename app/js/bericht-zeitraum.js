@@ -6,6 +6,7 @@ import { tagesUebersicht } from './kern/tage.js';
 import { werteStehtestAus } from './kern/stehtest.js';
 import { werteRuheAus, werteAtmenAus, ZYKLEN } from './kern/kurztest.js';
 import { entpackeAufrichten, MINUTEN_ZEIGEN } from './kern/aufrichten.js';
+import { werteAblaufAus } from './kern/ablauf.js';
 import { blutdruckTexte, FASSUNG } from './bericht.js';
 import { grenzenJeTag, PULS_UEBER, PULS_UNTER } from './kern/stunden.js';
 
@@ -150,6 +151,19 @@ export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', je
                     mit ? rund(e.unterschied) : strich, mit ? zahl(e.ei, 2) : strich, e.ausSchlagabstaenden ? t('hrv.nVon', { n: zahl(e.gewertet), gesamt: zahl(ZYKLEN) }) : strich];
             }),
         }, text: [t('kurz.atmen.verfahren')] });
+    }
+    // Eigene Abläufe (kern/ablauf.js): je Abschnitt eine Zeile; nach einem Wechsel die späteste erreichte Minute 1/3/5/10 mit Änderung.
+    const ablaeufe = koepfe.filter((k) => k.test?.art === 'ablauf' && nachrichten.has(k.id));
+    if (ablaeufe.length) {
+        const nichts = t('hrv.nichtAuswertbar'), vz = (w) => (Math.round(w) >= 0 ? '+' : '−') + zahl(Math.abs(Math.round(w)));
+        teile.push({ titel: t('zeitraum.ablauf'), tabelle: {
+            kopf: [t('detail.beginn'), t('ablauf.spalte.schritt'), t('detail.dauer'), t('bericht.spalte.puls'), t('zeitraum.ablauf.wechsel')],
+            zeilen: ablaeufe.flatMap((k) => werteAblaufAus(nachrichten.get(k.id), k.test).abschnitte.map((a, i) => {
+                const m = a.wechsel && [...a.wechsel.minuten].reverse().find((x) => [10, 5, 3, 1].includes(x.minute) && x.puls !== null);
+                return [i === 0 ? zeitpunkt(k.beginn) : '', `${zahl(a.nr)}. ${t('ablauf.schritt.' + a.art)}`, dauerLang(a.dauerS), a.puls === null ? nichts : rund(a.puls),
+                    m ? t('zeitraum.ablauf.wechsel.wert', { minute: zahl(m.minute), puls: rund(m.puls), aenderung: m.aenderung === null ? '' : vz(m.aenderung) }) : strich];
+            })),
+        }, text: [t('ablauf.wechsel.verfahren')] });
     }
     const ruhemessungen = koepfe.filter((k) => k.test?.art === 'ruhe' && nachrichten.has(k.id));
     if (ruhemessungen.length) {
