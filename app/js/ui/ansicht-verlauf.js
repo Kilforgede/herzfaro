@@ -119,6 +119,8 @@ function zeichneKalender(ziel, koepfe) {
 // Schwankung in Ruhe als Kurve über die Tage. Messwerte ohne Einordnung. Übungs-Aufzeichnungen zählen nur, solange es keine echten gibt.
 function zeichneTage(ziel, koepfe) {
     const echte = koepfe.filter((k) => !k.uebung), tage = tagesUebersicht(echte.length ? echte : koepfe);
+    // Nur abgeschlossene Aufzeichnungen zählen – läuft gerade die erste, sagen, warum hier noch nichts steht.
+    if (!tage.length) { fuelle(ziel, el('section', { class: 'block' }, el('p', { class: 'lauf leise', text: t('tage.leer') }))); return null; }
     const haltung = ['aufrecht', 'liegend'].sort((a, b) => tage.filter((x) => x.ruhe[b]).length - tage.filter((x) => x.ruhe[a]).length)[0];
     const punkte = tage.filter((x) => x.ruhe[haltung]).map((x) => ({ t: x.mittag, w: x.ruhe[haltung].rmssd })).reverse();
     const TAG = 86_400_000, streifen = punkte.length >= 4 ? el('div', { class: 'streifen ekg' }) : null;

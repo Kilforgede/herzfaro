@@ -72,9 +72,9 @@ button { font: inherit; color: inherit; }
 /* Die Spalte darf nie breiter werden als der Bildschirm – sonst schneidet der rechte Rand Text ab (minmax(0, 1fr)). */
 .app { min-height: 100vh; min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; grid-template-columns: minmax(0, 1fr); max-width: 760px; margin: 0 auto; }
 
-.kopf { display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
+.kopf { display: flex; align-items: baseline; justify-content: space-between;
     padding: calc(14px + env(safe-area-inset-top)) var(--rand) 10px; background: var(--kopf-grund, none); color: var(--kopf-tinte, inherit); }
-.kopf-name { font-weight: 700; font-size: 18px; letter-spacing: 0.01em; flex: none; display: flex; align-items: center; gap: 8px; }
+.kopf-name { font-weight: 700; font-size: 18px; letter-spacing: 0.01em; flex: none; display: flex; align-items: center; }
 .zeichen-spur { color: var(--kopf-spur, var(--spur)); flex: none; }
 .kopf-stand { color: var(--kopf-tinte, var(--tinte-2)); font-size: 15px; text-align: right; min-width: 0; overflow-wrap: anywhere; }   /* bricht um, statt abzuschneiden */
 
@@ -110,7 +110,7 @@ button { font: inherit; color: inherit; }
 .knopfreihe { display: grid; gap: 12px; }
 
 /* ── Die Spur: Zahl und Papierstreifen ───────────────────── */
-.zahlzeile { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 12px; padding: 0 var(--rand); }
+.zahlzeile { display: flex; align-items: baseline; flex-wrap: wrap; padding: 0 var(--rand); }
 .zahl { font-size: clamp(88px, 27vw, 148px); line-height: 0.86; font-weight: 700; letter-spacing: -0.03em; min-width: 1.75em; color: var(--zahl, var(--tinte)); }
 .zahl.leer { color: var(--tinte-3); }
 .zahl-einheit { color: var(--tinte-2); font-size: 17px; line-height: 1.25; }
@@ -128,7 +128,7 @@ button { font: inherit; color: inherit; }
 
 /* ── Zeilen mit Messwerten ───────────────────────────────── */
 .zeilen { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--raster); }
-.zeilen > li { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 13px 0;
+.zeilen > li { display: flex; align-items: baseline; justify-content: space-between; padding: 13px 0;
     border-bottom: 1px solid var(--raster); min-height: 52px; }
 .zeilen .was { color: var(--tinte-2); flex: 1 1 0; min-width: 0; }      /* die Beschriftung bricht um, der Wert bleibt beisammen */
 .zeilen .wert { font-weight: 700; text-align: right; flex: 0 1 auto; max-width: 62%; overflow-wrap: break-word; }
@@ -161,8 +161,8 @@ button { font: inherit; color: inherit; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
 /* ── Aufzeichnung: Stand und Bedienung ───────────────────── */
-.aufz-stand { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
-.aufz-stand .laeuft { font-weight: 700; display: flex; align-items: center; gap: 10px; }
+.aufz-stand { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; }
+.aufz-stand .laeuft { font-weight: 700; display: flex; align-items: center; }
 .aufz-stand .laeuft::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: var(--spur); flex: none; }
 .aufz-stand .uhr { font-weight: 700; font-size: 21px; }
 .aufz-knoepfe { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; }
@@ -181,7 +181,8 @@ dialog.blatt > * + * { margin-top: 16px; }
     padding: 12px 14px; min-height: var(--ziel); width: 100%; }
 .feld textarea { min-height: 96px; resize: vertical; }
 
-.chips { display: flex; flex-wrap: wrap; gap: 10px; }
+.chips { display: flex; flex-wrap: wrap; margin-bottom: -10px; }
+.chips > * { margin: 0 10px 10px 0; }
 .feld-titel { font-weight: 700; }
 a.verweis { color: var(--tinte); text-underline-offset: 3px; display: inline-flex; align-items: center; min-height: 56px; }
 .verweise { margin-top: -0.5em; }
@@ -197,7 +198,8 @@ a.verweis { color: var(--tinte); text-underline-offset: 3px; display: inline-fle
 .feld-mit-knopf { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: end; }
 .feld-mit-knopf .knopf { width: auto; padding: 8px 18px; }
 /* Schlagworte in der Einzelansicht: ruhige Wörter mit dünnem Rand, nicht antippbar (anders als die Chips zum Wählen). */
-.woerter { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-top: 10px; }
+.woerter { display: flex; flex-wrap: wrap; margin-top: 10px; margin-bottom: -6px; }
+.woerter > * { margin: 0 8px 6px 0; }
 .woerter span { border: 1px solid var(--tinte-3); border-radius: 999px; padding: 1px 10px; font-size: 15px; color: var(--tinte-2); }
 .chip { min-height: var(--ziel); padding: 8px 18px; border: 2px solid var(--tinte); border-radius: 999px; background: none; cursor: pointer; font-size: 17px; }
 .chip[aria-pressed="true"] { background: var(--tinte); color: var(--papier); font-weight: 700; }
@@ -216,7 +218,7 @@ a.verweis { color: var(--tinte); text-underline-offset: 3px; display: inline-fle
 .liste .unten { color: var(--tinte-2); font-size: 15px; }
 .liste .unten.rechts { font-weight: 400; }
 .liste .unten-zeile { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; }
-.liste .unten-zeile > * + * { margin-left: 12px; }   /* statt gap: Abstand im Flex-Kasten kennt WebView 83 noch nicht */
+.liste .unten-zeile > * + * { margin-left: 12px; }   /* statt gap: Abstand im Flex-Kasten kennt WebView 83 noch nicht (gilt für alle Flex-Kästen dieser Datei) */
 .zusatzwort { display: inline-block; margin-left: 8px; border: 1px dashed var(--tinte-2); border-radius: 6px; padding: 0 7px; font-size: 14px; font-weight: 400; color: var(--tinte-2); vertical-align: 2px; }
 
 .streifen.verlauf { height: clamp(220px, 40vh, 340px); }
@@ -415,3 +417,12 @@ div.schalt-zeile { cursor: default; }
     .live-oben .streifen-fuss { grid-area: fuss; }
     .live-oben .zahl { min-width: 0; }
 }
+
+/* Abstände in Flex-Kästen über Ränder statt „gap“: WebView/Chrome 83 (Android 8 ohne Aktualisierung) kennt gap nur im Grid.
+   Am Zweithandy gesehen 07.12.2026: Auswahlfelder klebten ohne Abstand aneinander. */
+.kopf > * + * { margin-left: 16px; }
+.kopf-name > * + * { margin-left: 8px; }
+.zahlzeile > * { margin-right: 12px; }
+.zeilen > li > * + * { margin-left: 16px; }
+.aufz-stand > * + * { margin-left: 16px; }
+.aufz-stand .laeuft > * + * { margin-left: 10px; }

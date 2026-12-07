@@ -61,6 +61,12 @@ for (const rel of ausgeliefert.filter((f) => f.endsWith('.js'))) {
         if (/#\w+\s+in\s/.test(code)) zuNeu.push(`${rel}:${i + 1} #feld in objekt (erst ab Chrome 91)`);
     });
 }
+// CSS: „gap“ im Flex-Kasten kennt Chrome 83 nicht (im Grid schon) – dort kleben die Elemente sonst aneinander. Abstand über Ränder.
+for (const rel of ausgeliefert.filter((f) => f.endsWith('.css'))) {
+    for (const regel of lies(rel).replace(/\/\*[\s\S]*?\*\//g, '').split('}')) {
+        if (/display:\s*(inline-)?flex\b/.test(regel) && /(^|[;{\s])(row-|column-)?gap\s*:/.test(regel)) zuNeu.push(`${rel}: gap im Flex-Kasten (erst ab Chrome 84) – ${regel.split('{')[0].trim().slice(0, 60)}`);
+    }
+}
 ok(zuNeu.length === 0, 'Schreibweisen auch für ältere Browser (WebView 83)' + (zuNeu.length ? ' – ' + zuNeu.slice(0, 5).join(' | ') : ''));
 
 // Android-App (F-Droid): Fassung wie in der Web-App, und zu jeder Versionsnummer eine Änderungsnotiz je Sprache (F-Droid zeigt sie an).
