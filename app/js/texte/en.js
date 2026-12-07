@@ -145,6 +145,7 @@ export default {
     'rrdatei.kopf': '{app} – beat intervals: {art}, start {beginn}',
     'rrdatei.spalten': 'Columns: time of the beat since the start in seconds; interval to the previous beat in milliseconds as reported by the device (1/1024 s, unfiltered); 1 = something is missing before it (radio gap), the interval then does not belong to the previous beat in the list.',
     'rrdatei.geraet': 'Device: {name}',
+    'detail.erklaert': 'How this was measured',
     'detail.loeschen': 'Delete recording',
     'detail.laeuftNoch': 'This recording is still running. The figures below appear once it has stopped.',
     'detail.unterbrochen': 'This recording was interrupted because the page was closed. Everything up to shortly before is saved.',

@@ -236,6 +236,10 @@ a.verweis { color: var(--tinte); text-underline-offset: 3px; display: inline-fle
 .stufe { min-width: var(--ziel); min-height: var(--ziel); border: 2px solid var(--tinte); border-radius: var(--rund); background: none; color: var(--tinte); font-size: 22px; line-height: 1; cursor: pointer; }
 .stufe[disabled] { opacity: 0.35; cursor: default; }
 .ablauf-liste > li > .entf { border-color: transparent; }
+/* Eingeklappte Erklärung unter einem Abschnitt: eine leise Zeile, die man antippen kann */
+details.erklaert { margin-top: 10px; }
+details.erklaert > summary { color: var(--tinte-3); font-size: 15px; padding: 12px 0; cursor: pointer; }
+details.erklaert > p { margin-top: 6px; }
 .marken-liste { margin: 10px 0 0; padding: 0; list-style: none; counter-reset: marke; border-top: 1px solid var(--raster); }
 .marken-liste > li { counter-increment: marke; display: grid; grid-template-columns: 30px auto 1fr; gap: 12px; align-items: baseline; padding: 12px 0; border-bottom: 1px solid var(--raster); }
 .marken-liste > li::before { content: counter(marke); background: var(--tinte); color: var(--papier); font-size: 14px; text-align: center; border-radius: 3px; padding: 1px 0; }

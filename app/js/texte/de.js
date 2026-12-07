@@ -145,6 +145,7 @@ export default {
     'rrdatei.kopf': '{app} – Schlagabstände: {art}, Beginn {beginn}',
     'rrdatei.spalten': 'Spalten: Zeit des Schlags seit Beginn in Sekunden; Abstand zum vorigen Schlag in Millisekunden, wie vom Gerät gemeldet (1/1024 s, nicht gefiltert); 1 = davor fehlt etwas (Funklücke), der Abstand gehört dann nicht zum vorigen Schlag der Liste.',
     'rrdatei.geraet': 'Gerät: {name}',
+    'detail.erklaert': 'So wurde gemessen',
     'detail.loeschen': 'Aufzeichnung löschen',
     'detail.laeuftNoch': 'Diese Aufzeichnung läuft noch. Die Zahlen unten erscheinen, sobald sie beendet ist.',
     'detail.unterbrochen': 'Diese Aufzeichnung wurde unterbrochen, weil die Seite geschlossen wurde. Gesichert ist alles bis kurz davor.',

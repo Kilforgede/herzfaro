@@ -23,6 +23,12 @@ import { ladeHerunter } from './sichern.js';
 import { pfeil } from './zeichen.js';
 import { woerterDerAufzeichnungen, passtZuWort } from '../kern/schlagworte.js';
 
+// Erklärungen zum Verfahren eingeklappt (Nutzer 07.12.2026: „Erklärtexte verbrauchen mehr Platz als Messwerte“) – ein Tipp klappt sie auf.
+const erklaert = (...absaetze) => {
+    const da = absaetze.flat().filter(Boolean);
+    return da.length ? el('details', { class: 'erklaert' }, el('summary', { text: t('detail.erklaert') }), da.map((a) => el('p', { class: 'lauf leise klein', text: a }))) : null;
+};
+
 let verlaufTeil = 'aufzeichnungen';        // welcher Teil des Verlaufs zuletzt offen war: 'aufzeichnungen' | 'tage' | 'kalender'
 let verlaufWort = '';                      // Filter der Liste: nur Aufzeichnungen mit dieser Bezeichnung oder diesem Schlagwort ('' = alle)
 
@@ -194,8 +200,7 @@ function abschnittProtokoll(kopf, nachrichten) {
                 e.v3015 && zeile(t('protokoll.3015'), text3015(e.v3015)),
                 zeile(t('protokoll.blutdruck'), blutdruck.length ? blutdruck.join('; ') : t('protokoll.blutdruck.keiner')),
                 zeile(t('protokoll.umstaende'), test.umstaende.length ? test.umstaende.map((u) => { const text = t('test.umstand.' + u); return text.startsWith('test.umstand.') ? u : text; }).join('; ') : t('protokoll.umstaende.keine'))),
-            el('p', { class: 'lauf leise klein', style: 'margin-top:10px', text: t('protokoll.verfahren') }),
-            e.v3015 && el('p', { class: 'lauf leise klein', text: t('protokoll.3015.verfahren') })),
+            erklaert(t('protokoll.verfahren'), e.v3015 && t('protokoll.3015.verfahren'))),
     ];
 }
 
@@ -205,7 +210,7 @@ const mitte = (werte) => { const s = [...werte].sort((a, b) => a - b); return s.
 function abschnittSchwankung(nachrichten, beginn, spanne, rasterZeit) {
     const reihe = bildeSchlaege(nachrichten);
     const zeile = (was, wert, einheit) => el('li', {}, el('span', { class: 'was', text: was }), el('span', { class: 'wert' }, String(wert), einheit && el('small', { text: einheit })));
-    const kopf = [el('h2', { class: 'unter', text: t('hrv.titel') }), el('p', { class: 'lauf leise klein', style: 'margin-top:6px', text: t('hrv.erklaerung') })];
+    const kopf = [el('h2', { class: 'unter', text: t('hrv.titel') }), erklaert(t('hrv.erklaerung'))];
     if (!reihe.t.length) return { knoten: el('section', { class: 'block' }, kopf, el('p', { class: 'leise', style: 'margin-top:10px', text: t('hrv.fehlt') })) };
 
     const klasse = klassifiziere(reihe.rrMs, reihe.nachLuecke);
@@ -246,7 +251,7 @@ function abschnittSchwankung(nachrichten, beginn, spanne, rasterZeit) {
             el('section', { class: 'block', style: streifen ? '' : 'margin-top:10px' },
                 zeilen.length > 1 ? null : el('p', { class: 'leise', style: 'margin-bottom:10px', text: t('hrv.zuKurz') }),
                 el('ul', { class: 'zeilen' }, zeilen),
-                el('p', { class: 'lauf leise klein', style: 'margin-top:10px', text: t('hrv.verfahren') })),
+                erklaert(t('hrv.verfahren'))),
         ],
         zeichne, entferne: () => spur?.entferne(),
     };
@@ -317,7 +322,7 @@ export function ansichtDetail(id) {
                     p.tabelle && el('ol', { class: 'marken-liste', style: 'margin-top:10px' }, p.tabelle.zeilen.map(([nr, lang, kurz, unterschied]) => el('li', {},
                         el('span', { class: 'zeit', text: t('kurz.atmen.zeile.zug', { n: nr }) }),
                         el('span', { class: 'text', text: kurz === '–' ? lang : t('kurz.atmen.zeile', { lang, kurz, unterschied }) })))),
-                    p.text.map((absatz) => el('p', { class: 'lauf leise klein', style: 'margin-top:10px', text: absatz })));
+                    erklaert(p.text));
             })(),
             // Eigener Ablauf: dieselben Abschnitte wie im Bericht, Tabellen als Zeilenliste (auf dem Handy lesbarer als Spalten).
             kopf.test?.art === 'ablauf' && ablaufProtokoll(kopf, nachrichten).map((p) => el('section', { class: 'block' },
@@ -326,7 +331,7 @@ export function ansichtDetail(id) {
                 p.tabelle && el('ol', { class: 'marken-liste ohne-nummer', style: 'margin-top:10px' }, p.tabelle.zeilen.map((z) => el('li', {},
                     el('span', { class: 'zeit', text: z[0] }),
                     el('span', { class: 'text', text: z.slice(1).map((w, k) => (k === 0 ? w : `${p.tabelle.kopf[k + 1]}: ${w}`)).join(' · ') })))),
-                p.text.map((absatz) => el('p', { class: 'lauf leise klein', style: 'margin-top:10px', text: absatz })))),
+                erklaert(p.text))),
             kopf.meditation && (() => {
                 const p = meditationsProtokoll(kopf, nachrichten);
                 return el('section', { class: 'block' },
@@ -334,7 +339,7 @@ export function ansichtDetail(id) {
                     el('ul', { class: 'zeilen' }, p.zeilen.map(([was, wert]) => el('li', {}, el('span', { class: 'was', text: was }), el('span', { class: 'wert', text: wert })))),
                     p.tabelle && el('ol', { class: 'marken-liste', style: 'margin-top:10px' }, p.tabelle.zeilen.map(([minute, puls, rmssd]) => el('li', {},
                         el('span', { class: 'zeit', text: t('meditation.zeile.minute', { n: minute }) }), el('span', { class: 'text', text: t('meditation.zeile', { puls, rmssd }) })))),
-                    el('p', { class: 'lauf leise klein', style: 'margin-top:10px', text: p.text[0] }));
+                    erklaert(p.text[0]));
             })(),
             haltung.length > 0 && el('section', { class: 'block' },
                 el('h2', { class: 'unter', text: t('haltung.titel') }),
@@ -342,7 +347,7 @@ export function ansichtDetail(id) {
                     el('span', { class: 'zeit', text: uhrzeit(h.von, true) }),
                     el('span', { class: 'text', text: t('haltung.zeile', { haltung: t('lage.' + h.haltung), dauer: dauerLang((h.bis - h.von) / 1000), puls: h.puls === null ? '–' : zahl(Math.round(h.puls)) }) })))),
                 haltung.length > 12 && el('p', { class: 'leise klein', style: 'margin-top:6px', text: t('haltung.mehr', { n: zahl(haltung.length - 12) }) }),
-                el('p', { class: 'lauf leise klein', style: 'margin-top:10px', text: t('haltung.kurz') })),
+                erklaert(t('haltung.kurz'))),
             aufrichten.length > 0 && el('section', { class: 'block' },
                 el('h2', { class: 'unter', text: t('aufrichten.titel') }),
                 el('ol', { class: 'marken-liste' }, aufrichten.slice(0, 12).map((a) => {
@@ -353,7 +358,7 @@ export function ansichtDetail(id) {
                             : t('aufrichten.zeile', { liegen: zahl(Math.round(a.liegepuls)), minute: zahl(m.minute), puls: zahl(Math.round(m.puls)), aenderung: zeichen(m.aenderung) }) }));
                 })),
                 aufrichten.length > 12 && el('p', { class: 'leise klein', style: 'margin-top:6px', text: t('haltung.mehr', { n: zahl(aufrichten.length - 12) }) }),
-                el('p', { class: 'lauf leise klein', style: 'margin-top:10px', text: t('aufrichten.kurz') })),
+                erklaert(t('aufrichten.kurz'))),
             schwankung?.knoten,
             el('section', { class: 'block' },
                 el('h2', { class: 'unter', text: t('detail.marken') }),
