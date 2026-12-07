@@ -1,6 +1,7 @@
 // EKG-Streifen als Zeichnung (SVG) für den Bericht: Rasterpapier in Millimetern, 25 mm je Sekunde, 10 mm je Millivolt.
 // Im Druck in Originalgröße, am Bildschirm auf die Breite verkleinert. Gezeichnet wird das Rohsignal (kern/ekg.js).
 import { ekgAusschnitt, streifenMass, ZEILE_MS, MM_JE_S, MM_JE_MV } from '../kern/ekg.js';
+import { t } from '../texte/index.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const RAND_LINKS = 8, UEBER_ZEILE = 0.75;      // die Uhrzeit steht im Rand vor der Zeile – so geht zwischen den Zeilen kein Papier verloren
@@ -34,13 +35,17 @@ export function ekgStreifen(bloecke, von, bis, { name, zeitText, zeileMs = ZEILE
     for (let z = 0; z < zeilen; z++) {
         const fein = `ekg-fein-${++zaehler}`, grob = `ekg-grob-${zaehler}`, i0 = z * jeZeile, i1 = Math.min(a.werte.length, i0 + jeZeile);
         const mitte = mass.mitten[z] ?? 0, beginn = zeitText(von + z * zeileMs);
-        let weg = '', offen = false;
+        let weg = '', offen = false, da = 0, rand = 0;
         for (let i = i0; i < i1; i++) {
             const w = a.werte[i];
             if (Number.isNaN(w)) { offen = false; continue; }
-            const x = mm(((i - i0) * a.schrittMs / 1000) * mmJeS), y = mm(Math.max(0, Math.min(hoehe, ((mass.obenUv - (w - mitte)) / 1000) * mmJeMv)));
+            const roh = ((mass.obenUv - (w - mitte)) / 1000) * mmJeMv, x = mm(((i - i0) * a.schrittMs / 1000) * mmJeS), y = mm(Math.max(0, Math.min(hoehe, roh)));
+            da++; if (roh < 0 || roh > hoehe) rand++;
             weg += `${offen ? 'L' : 'M'}${x} ${y}`; offen = true;
         }
+        // Liegt das Signal einer Zeile großteils außerhalb des gezeigten Bereichs (z. B. kurz nach dem Anlegen, solange der Gurt
+        // einschwingt), sähe man nur eine Linie am Rand – das wird dazugeschrieben (technischer Hinweis, keine Deutung).
+        const ausserhalb = da > 0 && rand / da > 0.3;
         // Die Uhrzeit steht im Rand vor der Zeile (nicht im Signal); die erste Zeile trägt dort die Eichzacke, ihre Zeit nennt die Überschrift.
         const zeit = s('text', { x: 0.2, y: mm(UEBER_ZEILE + hoehe / 2 + 0.7), class: 'ekg-zeit', textLength: RAND_LINKS - 0.9, lengthAdjust: 'spacingAndGlyphs' });
         zeit.textContent = beginn;
@@ -51,7 +56,8 @@ export function ekgStreifen(bloecke, von, bis, { name, zeitText, zeileMs = ZEILE
                     s('rect', { width: 5, height: 5, fill: `url(#${fein})` }), s('path', { d: 'M5 0H0V5', class: 'ekg-linie-grob' }))),
             s('g', { transform: `translate(${RAND_LINKS} ${UEBER_ZEILE})` },
                 s('rect', { width: zeileBreite, height: hoehe, fill: `url(#${grob})`, class: 'ekg-papier' }),
-                s('path', { d: weg || 'M0 0', class: 'ekg-spur' })));
+                s('path', { d: weg || 'M0 0', class: 'ekg-spur' }),
+                ausserhalb ? s('text', { x: 2, y: mm(Math.min(hoehe - 1, 4)), class: 'ekg-zeit' }, t('ekg.ausserhalb')) : ''));
         if (z > 0 || !eichzacke) bild.append(zeit);
         // Eichzacke vor der ersten Zeile: 1 mV hoch, 0,2 s breit (im üblichen Maßstab 10 mm × 5 mm).
         if (z === 0 && eichzacke) bild.append(s('path', { d: `M0.5 ${mm(UEBER_ZEILE + hoehe)}h1v-${mmJeMv}h${mm(0.2 * mmJeS)}v${mmJeMv}h1`, class: 'ekg-eich' }));

@@ -92,7 +92,12 @@ test('Bericht: mit EKG steht ein Anhang mit Streifen um die Marke und am höchst
     assert.ok(anhang.streifen.some((s) => s.titel.includes('höchster Puls der Aufzeichnung')));
     const text = berichtAlsText(bericht);
     assert.ok(text.includes('Streifen 1: ') && text.includes('25 mm je Sekunde und 10 mm je Millivolt') && text.includes('130 Werte je Sekunde') && text.includes('Druckfassung'));
-    assert.ok(!baueBericht(kopf, nachrichten, { jetzt }).abschnitte.some((a) => a.streifen));
+    // ohne EKG: keine EKG-Streifen, aber je Marke die Pulskurve von 5 min davor bis 5 min danach
+    const ohne = baueBericht(kopf, nachrichten, { jetzt }).abschnitte;
+    assert.ok(!ohne.some((a) => a.streifen?.some((s) => !s.ohneEkg)));
+    const umMarke = ohne.find((a) => a.titel === 'Marken').streifen[0];
+    assert.ok(umMarke.ohneEkg && umMarke.kurve.bis - umMarke.kurve.von === 10 * 60_000 && /kein EKG/.test(umMarke.titel));
+    assert.ok(bericht.abschnitte.find((a) => a.titel === 'Marken').streifen.every((s) => s.kurve && !s.ohneEkg));
     // Sparsamer Maßstab: 60 Sekunden je Streifen, der Text nennt den Maßstab und sagt, dass er verkleinert ist.
     const sparsam = baueBericht(kopf, nachrichten, { jetzt, ekg, massstab: 'sparsam' }), anhangSparsam = sparsam.abschnitte.find((a) => a.titel === 'Anhang: EKG-Streifen');
     assert.ok(anhangSparsam.streifen.every((s) => s.bis - s.von === 60_000));

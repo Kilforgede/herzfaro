@@ -138,3 +138,14 @@ test('Laufende Anzeige: Kennzahlen über die letzten 60 Sekunden, mit Abdeckung'
     const spaeter = letztesFenster(schlaege, jetzt + 40_000);
     assert.equal(spaeter.guete, 'nicht-auswertbar', '40 s ohne Schläge: Abdeckung zu gering');
 });
+
+test('mitlaufendes Fenster: gleiche Werte wie jedes Fenster einzeln sortiert (auch kurze Reihen, gleiche Werte)', async () => {
+    const { mitlaufend } = await import('../app/js/kern/kennzahlen.js');
+    let saat = 7; const zufall = () => (saat = (saat * 16807) % 2147483647) / 2147483647;
+    const einzeln = (w, breite, k) => { const h = breite >> 1; return Float64Array.from(w, (_, i) => k(Float64Array.from(w.subarray(Math.max(0, i - h), Math.min(w.length, i + h + 1))).sort())); };
+    const k = (s) => s[0] + 3 * s[s.length >> 1] + 7 * s[s.length - 1];
+    for (const [n, breite] of [[1, 11], [3, 11], [11, 11], [400, 5], [400, 6], [400, 91], [50, 91]]) {
+        const w = Float64Array.from({ length: n }, () => Math.round(zufall() * 20));
+        assert.deepEqual(mitlaufend(w, breite, k), einzeln(w, breite, k), `n=${n} breite=${breite}`);
+    }
+});

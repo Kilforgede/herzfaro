@@ -297,6 +297,9 @@ textarea.code { font: 400 14px/1.4 ui-monospace, monospace; color: var(--tinte);
 @media print { .bericht section.verfahren p { font-size: 8.5pt; line-height: 1.35; } }      /* viele Stunden: darf über Seiten laufen, nur eine Zeile nicht */
 .stunde-name { color: var(--tinte-2); }
 .streifen.stunde { height: 130px; margin-top: 2px; }
+.um-marke { margin-top: 18px; }
+.marke-kurve-name { color: var(--tinte-3); margin-top: 6px; }
+.um-marke .ekg-zeilen { margin-top: 6px; }
 
 @media print {
     :root, :root[data-thema] { --papier: #fff; --papier-tief: #eee; --raster: #bbb; --raster-fein: #ddd; --tinte: #000; --tinte-2: #333; --tinte-3: #444; --spur: #3a2a9c; color-scheme: light; }

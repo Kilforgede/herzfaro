@@ -59,8 +59,11 @@ function abschnittKnoten(a, ekg = [], quer = false, mass = MASSSTAEBE.ueblich) {
             el('div', { class: breit(a.tabelle) ? 'tabelle-rahmen breit' : 'tabelle-rahmen' }, el('table', {}, el('thead', {}, el('tr', {}, a.tabelle.kopf.map((k) => el('th', { class: String(k).length > 22 ? 'lang' : null, text: k })))),
                 el('tbody', {}, a.tabelle.zeilen.slice(0, a.tabelle.kurzBis ?? Infinity).map((z) => el('tr', {}, z.map((w) => el('td', { ...(String(w).length > 24 ? { class: 'lang' } : {}), text: w }))))))),
                 a.tabelle.zeilen.length > (a.tabelle.kurzBis ?? Infinity) && el('p', { class: 'leise klein', text: t('bericht.mehrImText', { n: zahl(a.tabelle.zeilen.length - a.tabelle.kurzBis) }) })]),
-        a.streifen?.map((st) => el('figure', { class: 'ekg-bild' }, el('figcaption', { class: 'klein', text: st.titel }),
-            el('div', { class: 'ekg-zeilen' }, ekgStreifen(ekg, st.von, st.bis, { name: st.titel, zeitText: (ms) => uhrzeit(ms, true), zeileMs: quer ? mass.zeileQuerMs : mass.zeileMs, mmJeS: mass.mmJeS, mmJeMv: mass.mmJeMv })))),
+        a.streifen?.map((st) => el('figure', { class: st.kurve ? 'ekg-bild um-marke' : 'ekg-bild' }, el('figcaption', { class: 'klein', text: st.titel }),
+            // Pulskurve um die Marke: Platzhalter, die Kurve zeichnet zeichne() hinein, sobald der Platz feststeht.
+            st.kurve && [el('div', { class: 'marke-kurve-name klein', text: st.kurve.titel }),
+                el('div', { class: 'streifen stunde marke-kurve', 'data-von': String(st.kurve.von), 'data-bis': String(st.kurve.bis), 'data-name': st.kurve.titel })],
+            !st.ohneEkg && el('div', { class: 'ekg-zeilen' }, ekgStreifen(ekg, st.von, st.bis, { name: st.titel, zeitText: (ms) => uhrzeit(ms, true), zeileMs: quer ? mass.zeileQuerMs : mass.zeileMs, mmJeS: mass.mmJeS, mmJeMv: mass.mmJeMv })))),
         a.text?.map((absatz) => el('p', { class: 'lauf klein', text: absatz })));
 }
 
@@ -275,10 +278,21 @@ export function ansichtBericht(id) {
                 spur.setze(dicht.punkte, kopf.beginn + spanne, { luecken: dicht.luecken, marken: kopf.marken });
                 spuren.push(spur);
             }
+            let min = Infinity, max = -Infinity;
+            for (const p of punkte) { if (p.w < min) min = p.w; if (p.w > max) max = p.w; }
+            const bereich = punkte.length > 1 ? wertebereich(min, max, { schritt: 20, mindestSpanne: 40 }) : null;
+            // Pulskurven um die Marken: gleiche Skala wie die Stunden-Zeilen, Raster 1 und 5 Minuten.
+            for (const platz of blatt.querySelectorAll('.marke-kurve')) {
+                const von = Number(platz.dataset.von), bis = Number(platz.dataset.bis);
+                const teil = punkte.filter((p) => p.t >= von - STILLE_MS && p.t <= bis);
+                if (teil.length < 2 || !bereich) { platz.hidden = true; platz.previousElementSibling.hidden = true; continue; }
+                const spur = new Spur(platz, { fensterMs: bis - von, zeitFein: 60_000, zeitKraeftig: 5 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich,
+                    lueckeMs: Infinity, endpunkt: false, randLinks: 36, name: platz.dataset.name, achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
+                const dicht = verdichte(teil, { von, bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });
+                spur.setze(dicht.punkte, bis, { luecken: dicht.luecken, marken: kopf.marken.map((m, i) => ({ ...m, nr: i + 1 })).filter((m) => m.t >= von && m.t <= bis) });
+                spuren.push(spur);
+            }
             if (stunden.length) {
-                let min = Infinity, max = -Infinity;
-                for (const p of punkte) { if (p.w < min) min = p.w; if (p.w > max) max = p.w; }
-                const bereich = wertebereich(min, max, { schritt: 20, mindestSpanne: 40 });
                 for (const s of stunden) {
                     const spur = new Spur(s.knoten, { fensterMs: 3600_000, zeitFein: 5 * 60_000, zeitKraeftig: 15 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich,
                         lueckeMs: Infinity, endpunkt: false, randLinks: 36, name: t('bericht.kurve.stunde', { von: uhrzeit(s.von), bis: uhrzeit(s.bis) }),

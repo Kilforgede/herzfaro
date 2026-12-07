@@ -184,6 +184,7 @@ Für Menschen mit ME/CFS oder Long COVID gehören Belastungstests versteckt oder
 Geräts in festen Fenstern (eigene Festlegung, im Bericht genannt): 5 Minuten vor der Marke, 1 Minute davor bis 1 Minute danach, 5 Minuten
 danach, dazu der höchste Wert in den 5 Minuten danach; ein Mittel nur bei mindestens 80 % Sekunden mit Wert (wie `kern/kurztest.js`).
 Grenze: Die Person setzt die Marke selbst, ihr Zeitpunkt liegt oft etwas neben dem Ereignis.
+Seit 08.12.2026 steht im Bericht um jede Marke zusätzlich die Pulskurve von 5 Minuten davor bis 5 Minuten danach (Nutzer: „einige Zeit vor und nach dem Marker alle Daten als Graphen“) – reine Darstellung der Gerätewerte mit der Skala der Stunden-Kurven, kein Verfahren. EKG-Zeilen, deren Signal zu mehr als 30 % außerhalb des gezeichneten Bereichs liegt (z. B. Einschwingen nach dem Anlegen), tragen einen technischen Hinweis; die 30 % sind eine eigene Festlegung für die Anzeige.
 
 **Eigener Ablauf (gebaut 07.12.2026, `kern/ablauf.js`; Entscheidung des Nutzers #17).** Kein neues Verfahren: Die Person reiht
 Schritte aneinander (liegen/sitzen/stehen je 1–30 min, „tief atmen“ 1 min). Puls und RMSSD je Abschnitt wie überall (`kern/kennzahlen.js`,

@@ -9,6 +9,7 @@ import { werteStehtestAus } from './kern/stehtest.js';
 import { haltungsVerlauf, GRENZWINKEL_GRAD, VERWEIL_MS, lageDerAufzeichnung } from './kern/lage.js';
 import { streifenStellen, MASSSTAEBE, ekgDerAufzeichnung, ekgAusschnitt, RAND_AUFZEICHNUNG_MS } from './kern/ekg.js';
 
+const MARKE_KURVE_MS = 5 * 60_000;    // Pulskurve um jede Marke: 5 Minuten davor bis 5 Minuten danach (wie die Mittel in der Tabelle)
 const MARKEN_STREIFEN = 30;          // höchstens so viele EKG-Streifen an Marken (eine Nacht mit vielen Marken bliebe sonst ohne Ende)
 import { werteMeditationAus } from './kern/meditation.js';
 import { werteRuheAus, werteAtmenAus, ZYKLEN } from './kern/kurztest.js';
@@ -84,12 +85,21 @@ export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), 
         // Je Marke ein Streifen (höchstens MARKEN_STREIFEN), nur wo dort wirklich EKG liegt – kein leerer Rahmen in einer EKG-Lücke.
         const stellen = ekgIn.length ? streifenStellen({ marken: kopf.marken }, [], ekgVon, ekgBis, mass.streifenMs, [], MARKEN_STREIFEN).filter((s) => ekgAusschnitt(ekgIn, s.von, s.bis).anteil > 0) : [];
         const nummer = (a) => a.nr;
+        // Um jede Marke die Pulskurve von 5 Minuten davor bis 5 Minuten danach (Nutzer 08.12.2026: „einige Zeit vor und nach dem
+        // Marker alle Daten als Graphen“) – auch dort, wo kein EKG lief; dann nur die Kurve.
+        const gezeigt = new Set(stellen.flatMap((s) => s.anlaesse.map((a) => a.nr)));
+        const ohneEkg = um.filter((m) => !gezeigt.has(m.nr)).slice(0, Math.max(0, MARKEN_STREIFEN - stellen.length))
+            .map((m) => ({ von: m.t, bis: m.t, mitte: m.t, ohneEkg: true, anlaesse: [{ art: 'marke', text: m.text, t: m.t, nr: m.nr }] }));
+        const umMarken = [...stellen, ...ohneEkg].sort((a, b) => a.mitte - b.mitte);
+        const titelUm = (s) => s.anlaesse.map((a) => t('bericht.marken.streifen', { nr: zahl(nummer(a) ?? 0), text: a.text, zeit: uhrzeit(a.t, true) })).join('; ');
         teile.push({ titel: t('detail.marken'), stundenNach: true,
             tabelle: { kopfSpalten: 3, kopf: [t('ablauf.spalte.nr'), t('bericht.spalte.zeit'), t('bericht.spalte.marke'), ...(mitLage ? [t('haltung.spalte.haltung')] : []),
                 t('bericht.marken.davor'), t('bericht.marken.um'), t('bericht.marken.danach'), t('bericht.marken.hoechster')],
                 zeilen: um.map((m) => [zahl(m.nr), uhrzeit(m.t, true), m.text, ...(mitLage ? [m.haltung ? t('lage.' + m.haltung) : '–'] : []), w(m.davor), w(m.um), w(m.danach), m.hoechsterDanach === null ? '–' : zahl(m.hoechsterDanach)]) },
-            streifen: stellen.length ? stellen.map((s) => ({ von: s.von, bis: s.bis, titel: `${uhrzeit(s.von, true)} – ${uhrzeit(s.bis, true)}: ${s.anlaesse.map((a) => t('bericht.marken.streifen', { nr: zahl(nummer(a) ?? 0), text: a.text, zeit: uhrzeit(a.t, true) })).join('; ')}` })) : undefined,
-            text: [t('bericht.marken.verfahren', { n: zahl(MARKEN_STREIFEN) }), stellen.length > 0 && ekgVerfahren()].filter(Boolean) });
+            streifen: umMarken.length ? umMarken.map((s) => ({ von: s.von, bis: s.bis, ohneEkg: s.ohneEkg === true,
+                kurve: { von: s.mitte - MARKE_KURVE_MS, bis: s.mitte + MARKE_KURVE_MS, titel: t('bericht.marken.kurve', { von: uhrzeit(s.mitte - MARKE_KURVE_MS), bis: uhrzeit(s.mitte + MARKE_KURVE_MS) }) },
+                titel: s.ohneEkg ? `${titelUm(s)} (${t('bericht.marken.ohneEkg')})` : `${titelUm(s)} – ${t('bericht.marken.ekgVonBis', { von: uhrzeit(s.von, true), bis: uhrzeit(s.bis, true) })}` })) : undefined,
+            text: [t('bericht.marken.verfahren', { n: zahl(MARKEN_STREIFEN) }), t('bericht.marken.kurve.verfahren'), stellen.length > 0 && ekgVerfahren()].filter(Boolean) });
         marksMitStreifen = stellen.length > 0;
     }
 

@@ -40,7 +40,7 @@ export function ekgBetrachter(kopf) {
         if (!reihen.length) { fuelle(inhalt, el('p', { class: 'leise', text: t('ekgSicht.leer') }), ausserhalb); return; }
         const hoechstens = Math.max(0, reihen.length - ZEILEN);
         let stelle = 0;                                             // erste gezeigte Zeile
-        const zeit = el('p', { class: 'ekg-betrachter-zeit', role: 'status' }), zeilen = el('div', { class: 'ekg-zeilen' }), dazu = el('p', { class: 'leise klein', style: 'margin-top:12px' });
+        const zeit = el('p', { class: 'ekg-betrachter-zeit', role: 'status', style: 'margin-top:6px' }), zeilen = el('div', { class: 'ekg-zeilen' }), dazu = el('p', { class: 'leise klein' });
         const schieber = el('input', { type: 'range', min: 0, max: hoechstens, step: 1, value: 0, 'aria-label': t('ekgSicht.stelle') });
         const zeichne = () => {
             const teil = reihen.slice(stelle, stelle + ZEILEN), a = teil[0].von, b = teil.at(-1).bis;
@@ -54,9 +54,9 @@ export function ekgBetrachter(kopf) {
                 knoten.push(ekgStreifen(bloecke, teil[i].von, Math.min(teil[i].von + (j - i + 1) * zeileMs, stuecke[teil[i].stueck].bis), { name: t('ekgSicht.titel'), zeitText: (ms) => uhrzeit(ms, true), zeileMs, eichzacke: i === 0 }));
                 i = j + 1;
             }
+            // Schieber und Knöpfe stehen ÜBER dem EKG: ändert sich die Höhe der Zeilen, springt nichts unter dem Finger weg. (Früher hielt
+            // eine Mindesthöhe den Platz – nach hohen Zeilen am Anfang blieb darunter eine große leere Fläche; Nutzer 07./08.12.2026.)
             fuelle(zeilen, knoten);
-            // Die Höhe bleibt beim Schieben, auch wenn eine Ansicht kürzer ist – sonst springt der Schieber unter dem Finger weg.
-            zeilen.style.minHeight = `${Math.max(parseFloat(zeilen.style.minHeight) || 0, zeilen.offsetHeight)}px`;
             const drin = (kopf.marken ?? []).filter((m) => m.t >= a && m.t <= b);
             setzeText(dazu, drin.length ? t('ekgSicht.marken', { liste: drin.map((m) => `„${m.text}“ ${uhrzeit(m.t, true)}`).join(', ') }) : '');
         };
@@ -66,12 +66,12 @@ export function ekgBetrachter(kopf) {
         springe = (ms) => gehe(zeileBei(ms) - Math.floor(ZEILEN / 2));
         const marken = (kopf.marken ?? []).filter((m) => m.t >= von && m.t <= bis);
         fuelle(inhalt,
-            zeit, zeilen,
-            hoechstens > 0 && [schieber,
-                el('div', { class: 'knopfreihe zwei', style: 'margin-top:10px' },
+            hoechstens > 0 && [
+                el('div', { class: 'knopfreihe zwei' },
                     el('button', { class: 'knopf still', type: 'button', text: t('ekgSicht.zurueck'), beiClick: () => gehe(stelle - ZEILEN) }),
-                    el('button', { class: 'knopf still', type: 'button', text: t('ekgSicht.weiter'), beiClick: () => gehe(stelle + ZEILEN) }))],
-            dazu,
+                    el('button', { class: 'knopf still', type: 'button', text: t('ekgSicht.weiter'), beiClick: () => gehe(stelle + ZEILEN) })),
+                schieber],
+            zeit, dazu, zeilen,
             marken.length > 0 && el('div', { style: 'margin-top:12px' }, el('p', { class: 'leise klein', text: t('ekgSicht.zuMarke') }),
                 el('div', { class: 'ekg-betrachter-marken' }, marken.slice(0, 60).map((m) =>
                     el('button', { class: 'textknopf', type: 'button', text: `${uhrzeit(m.t, true)} ${m.text}`, beiClick: () => gehe(zeileBei(m.t) - Math.floor(ZEILEN / 2)) })))),

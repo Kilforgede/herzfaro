@@ -48,9 +48,20 @@ function quantil(sortierteWerte, p) {
 const median = (werte) => quantil(sortiert(werte), 0.5);
 
 // Mitlaufende Kenngröße über ein mittiges Fenster; an den Rändern ist es kürzer (eigene Festlegung).
-function mitlaufend(werte, breite, kenngroesse) {
-    const halb = breite >> 1, aus = new Float64Array(werte.length);
-    for (let i = 0; i < werte.length; i++) aus[i] = kenngroesse(werte.subarray(Math.max(0, i - halb), Math.min(werte.length, i + halb + 1)));
+// kenngroesse bekommt die Werte des Fensters SORTIERT. Das Fenster wird mitlaufend sortiert gehalten (je Schritt ein Wert hinein,
+// einer heraus) statt für jeden Schlag neu kopiert und sortiert – gleiches Ergebnis, bei 24 Stunden aber Sekunden schneller am Handy.
+export function mitlaufend(werte, breite, kenngroesse) {
+    const n = werte.length, halb = breite >> 1, aus = new Float64Array(n), puffer = new Float64Array(Math.min(n, 2 * halb + 1) + 1);   // +1: beim Weiterrücken kurz ein Wert mehr
+    let m = 0;
+    const stelle = (w) => { let a = 0, b = m; while (a < b) { const c = (a + b) >> 1; if (puffer[c] < w) a = c + 1; else b = c; } return a; };
+    const hinein = (w) => { const k = stelle(w); puffer.copyWithin(k + 1, k, m); puffer[k] = w; m++; };
+    const heraus = (w) => { let k = stelle(w); while (k < m - 1 && puffer[k] !== w && !(Number.isNaN(puffer[k]) && Number.isNaN(w))) k++; puffer.copyWithin(k, k + 1, m); m--; };
+    for (let j = 0; j < Math.min(n, halb + 1); j++) hinein(werte[j]);
+    for (let i = 0; i < n; i++) {
+        aus[i] = kenngroesse(puffer.subarray(0, m));
+        if (i + halb + 1 < n) hinein(werte[i + halb + 1]);
+        if (i - halb >= 0) heraus(werte[i - halb]);
+    }
     return aus;
 }
 
@@ -58,7 +69,7 @@ function mitlaufend(werte, breite, kenngroesse) {
 function pruefeAbschnitt(rr, v) {
     const n = rr.length, klasse = new Uint8Array(n);
     if (n < v.mindestSchlaege) return klasse;
-    const quartilsabweichung = (fenster) => { const s = sortiert(fenster); return Math.max(v.mindestQdMs, (quantil(s, 0.75) - quantil(s, 0.25)) / 2); };
+    const quartilsabweichung = (s) => Math.max(v.mindestQdMs, (quantil(s, 0.75) - quantil(s, 0.25)) / 2);      // s: sortiert (mitlaufend)
 
     const dRR = new Float64Array(n);
     for (let i = 1; i < n; i++) dRR[i] = rr[i] - rr[i - 1];
@@ -66,7 +77,7 @@ function pruefeAbschnitt(rr, v) {
     const th1 = mitlaufend(dRR.map(Math.abs), v.fenster, quartilsabweichung);
     const dRRs = dRR.map((w, i) => w / (v.alpha * th1[i]));
 
-    const medRR = mitlaufend(Float64Array.from(rr), v.medianFenster, median);
+    const medRR = mitlaufend(Float64Array.from(rr), v.medianFenster, (s) => quantil(s, 0.5));
     const mRR = Float64Array.from(rr, (w, i) => { const d = w - medRR[i]; return d < 0 ? 2 * d : d; });
     const th2 = mitlaufend(mRR.map(Math.abs), v.fenster, quartilsabweichung).map((w) => v.alpha * w);
     const mRRs = mRR.map((w, i) => w / th2[i]);
