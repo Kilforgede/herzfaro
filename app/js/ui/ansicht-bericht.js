@@ -42,6 +42,10 @@ function papierWahl(wahl, beiWahl, mitEkg = false) {
 }
 const papierStand = (mitEkg) => (istGemischt(mitEkg) ? 'gemischt' : istQuer(mitEkg) ? 'quer' : 'hoch');
 
+// Tabellen mit mehr als vier Spalten stehen am schmalen Bildschirm als Liste (je Zeile „Spalte: Wert“), im Druck als Tabelle –
+// am Handy sah man sonst nur die ersten Spalten und musste seitlich wischen.
+const breit = (tabelle) => tabelle.kopf.length > 4;
+
 // Ein Abschnitt des Berichts als Knoten: Zeilen, Tabelle, EKG-Streifen, Absätze.
 function abschnittKnoten(a, ekg = [], quer = false, mass = MASSSTAEBE.ueblich) {
     return el('section', a.streifen ? { class: 'bricht mit-streifen' } : a.verfahren ? { class: 'bricht verfahren' } : a.tabelle?.zeilen.length > 12 ? { class: 'bricht' } : {},
@@ -49,7 +53,10 @@ function abschnittKnoten(a, ekg = [], quer = false, mass = MASSSTAEBE.ueblich) {
         a.zeilen?.length && el('dl', {}, a.zeilen.map(([was, wert]) => [el('dt', { text: was }), el('dd', { text: wert })])),
         a.tabelle && (a.nurText
             ? el('p', { class: 'leise klein', text: t('bericht.verlauf.imText') })
-            : [el('div', { class: 'tabelle-rahmen' }, el('table', {}, el('thead', {}, el('tr', {}, a.tabelle.kopf.map((k) => el('th', { class: String(k).length > 22 ? 'lang' : null, text: k })))),
+            : [breit(a.tabelle) && el('ol', { class: 'tabelle-liste' }, a.tabelle.zeilen.slice(0, a.tabelle.kurzBis ?? Infinity).map((z) => el('li', {},
+                el('span', { class: 'kopf', text: z.slice(0, a.tabelle.kopfSpalten ?? 2).filter((w) => w !== '').join(' · ') }),
+                el('span', { class: 'rest', text: z.slice(a.tabelle.kopfSpalten ?? 2).map((w, i) => `${a.tabelle.kopf[i + (a.tabelle.kopfSpalten ?? 2)]}: ${w}`).join(' · ') })))),
+            el('div', { class: breit(a.tabelle) ? 'tabelle-rahmen breit' : 'tabelle-rahmen' }, el('table', {}, el('thead', {}, el('tr', {}, a.tabelle.kopf.map((k) => el('th', { class: String(k).length > 22 ? 'lang' : null, text: k })))),
                 el('tbody', {}, a.tabelle.zeilen.slice(0, a.tabelle.kurzBis ?? Infinity).map((z) => el('tr', {}, z.map((w) => el('td', { ...(String(w).length > 24 ? { class: 'lang' } : {}), text: w }))))))),
                 a.tabelle.zeilen.length > (a.tabelle.kurzBis ?? Infinity) && el('p', { class: 'leise klein', text: t('bericht.mehrImText', { n: zahl(a.tabelle.zeilen.length - a.tabelle.kurzBis) }) })]),
         a.streifen?.map((st) => el('figure', { class: 'ekg-bild' }, el('figcaption', { class: 'klein', text: st.titel }),

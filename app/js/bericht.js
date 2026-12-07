@@ -85,7 +85,7 @@ export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), 
         const stellen = ekgIn.length ? streifenStellen({ marken: kopf.marken }, [], ekgVon, ekgBis, mass.streifenMs, [], MARKEN_STREIFEN).filter((s) => ekgAusschnitt(ekgIn, s.von, s.bis).anteil > 0) : [];
         const nummer = (a) => a.nr;
         teile.push({ titel: t('detail.marken'), stundenNach: true,
-            tabelle: { kopf: [t('ablauf.spalte.nr'), t('bericht.spalte.zeit'), t('bericht.spalte.marke'), ...(mitLage ? [t('haltung.spalte.haltung')] : []),
+            tabelle: { kopfSpalten: 3, kopf: [t('ablauf.spalte.nr'), t('bericht.spalte.zeit'), t('bericht.spalte.marke'), ...(mitLage ? [t('haltung.spalte.haltung')] : []),
                 t('bericht.marken.davor'), t('bericht.marken.um'), t('bericht.marken.danach'), t('bericht.marken.hoechster')],
                 zeilen: um.map((m) => [zahl(m.nr), uhrzeit(m.t, true), m.text, ...(mitLage ? [m.haltung ? t('lage.' + m.haltung) : '–'] : []), w(m.davor), w(m.um), w(m.danach), m.hoechsterDanach === null ? '–' : zahl(m.hoechsterDanach)]) },
             streifen: stellen.length ? stellen.map((s) => ({ von: s.von, bis: s.bis, titel: `${uhrzeit(s.von, true)} – ${uhrzeit(s.bis, true)}: ${s.anlaesse.map((a) => t('bericht.marken.streifen', { nr: zahl(nummer(a) ?? 0), text: a.text, zeit: uhrzeit(a.t, true) })).join('; ')}` })) : undefined,
