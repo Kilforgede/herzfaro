@@ -1,7 +1,7 @@
 // Prüft die Stundenübersicht langer Aufzeichnungen.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { stundenUebersicht, laengsterAbstand } from '../app/js/kern/stunden.js';
+import { stundenUebersicht, laengsterAbstand, pulsGrenzen, pulsVerteilung, grenzenJeTag, saeubereVerteilung } from '../app/js/kern/stunden.js';
 
 const um = (stunde, minute = 0, sekunde = 0) => new Date(2026, 5, 10, stunde, minute, sekunde).getTime();
 
@@ -52,4 +52,81 @@ test('Stunden: jede Zeile umfasst genau eine Stunde – auch über eine Zeitumst
     const { stunden } = stundenUebersicht(nachrichten);
     assert.equal(stunden.length, 6);
     assert.ok(stunden.every((s) => s.bis - s.von === 3600_000 && s.messzeitS >= 3599 && s.messzeitS <= 3600), JSON.stringify(stunden.map((s) => s.messzeitS)));
+});
+
+test('Pulsgrenzen: Zeit über 100 und unter 50, getrennt nach liegend, aufrecht-ruhig, bewegt und ohne Lagesensor', () => {
+    const nachrichten = [], lage = [];
+    // 9:00–9:10 liegend still, Puls 45; 9:10–9:20 aufrecht still, Puls 110; 9:20–9:30 aufrecht in Bewegung, Puls 120; 9:30–9:35 ohne Lagesensor, Puls 105
+    for (let s = 0; s < 2100; s++) nachrichten.push({ t: um(9) + s * 1000, puls: s < 600 ? 45 : s < 1200 ? 110 : s < 1800 ? 120 : 105 });
+    for (let t = um(9); t < um(9, 30); t += 1420) {
+        const liegt = t < um(9, 10), bewegt = t >= um(9, 20);
+        lage.push({ t, x: liegt ? -110 : -980, y: 0, z: liegt ? 960 : 100, bewegung: bewegt ? 35 : 5 });
+    }
+    const g = pulsGrenzen(nachrichten, lage);
+    const nahe = (a, b, toleranz = 40) => assert.ok(Math.abs(a - b) <= toleranz, `${a} statt etwa ${b}`);
+    assert.equal(g.mitLage, true);
+    nahe(g.je.liegend.messzeitS, 600); nahe(g.je.liegend.unterS, 600); assert.equal(g.je.liegend.ueberS, 0);
+    nahe(g.je.aufrecht.ueberS, 600); assert.equal(g.je.aufrecht.unterS, 0);
+    nahe(g.je.bewegt.ueberS, 600);
+    nahe(g.je.ohneLage.messzeitS, 300, 6); nahe(g.je.ohneLage.ueberS, 300, 6);
+    assert.equal(g.gesamt.messzeitS, 2100);
+    assert.equal(g.gesamt.ueberS, 1500); assert.equal(g.gesamt.unterS, 600);
+    assert.equal(g.je.liegend.messzeitS + g.je.aufrecht.messzeitS + g.je.bewegt.messzeitS + g.je.ohneLage.messzeitS, 2100);
+});
+
+test('Pulsgrenzen: genau 100 und genau 50 zählen nicht; Werte ohne Puls und Lücken zählen nicht als Messzeit', () => {
+    const n = [{ t: 0, puls: 100 }, { t: 1000, puls: 50 }, { t: 2000, puls: 0 }, { t: 60_000, puls: 101 }, { t: 61_000, puls: 49 }];
+    const g = pulsGrenzen(n);
+    assert.deepEqual(g.gesamt, { messzeitS: 4, ueberS: 1, unterS: 1 });
+    assert.equal(g.mitLage, false);
+    assert.deepEqual(g.je.ohneLage, g.gesamt);
+});
+
+test('Pulsgrenzen: nach einer Bewegung zählt die Zeit noch 30 Sekunden als bewegt, Einträge ohne Bewegungsmaß als ruhig', () => {
+    const nachrichten = Array.from({ length: 120 }, (_, s) => ({ t: um(9) + s * 1000, puls: 70 }));
+    const lage = Array.from({ length: 85 }, (_, i) => ({ t: um(9) + i * 1420, x: -980, y: 0, z: 100, bewegung: i < 21 ? 40 : 5 }));   // bis ~0:30 bewegt
+    const g = pulsGrenzen(nachrichten, lage);
+    assert.ok(g.je.bewegt.messzeitS >= 50 && g.je.bewegt.messzeitS <= 60, `bewegt ${g.je.bewegt.messzeitS}`);
+    const ohneMass = pulsGrenzen(nachrichten, lage.map(({ bewegung, ...e }) => e));
+    assert.equal(ohneMass.je.bewegt.messzeitS, 0);
+    assert.equal(ohneMass.je.aufrecht.messzeitS, 120);
+});
+
+test('Pulsgrenzen: liefert der nächste Lage-Block keine Haltung, zählt der andere Nachbar', () => {
+    const T = um(9);
+    const g = pulsGrenzen([{ t: T + 1000, puls: 120 }], [{ t: T + 900, x: 0, y: 0, z: 0, bewegung: 5 }, { t: T + 2000, x: -980, y: 0, z: 100, bewegung: 5 }]);
+    assert.equal(g.je.aufrecht.ueberS, 1);
+    assert.equal(g.je.ohneLage.messzeitS, 0);
+});
+
+test('Pulsverteilung je Tag: Sekunden je Puls und Art, über Mitternacht getrennt; daraus Zeit über/unter jeder Grenze', () => {
+    const nachrichten = [];
+    for (let s = 0; s < 1200; s++) nachrichten.push({ t: um(23, 50) + s * 1000, puls: s < 600 ? 45 : 110 });   // 23:50–0:10
+    const v = pulsVerteilung(nachrichten);
+    const heute = '2026-06-10', morgen = '2026-06-11';
+    assert.deepEqual(Object.keys(v.tage).sort(), [heute, morgen]);
+    assert.deepEqual(v.tage[heute].ohneLage, [[45, 600]]);
+    assert.deepEqual(v.tage[morgen].ohneLage, [[110, 600]]);
+    const g = grenzenJeTag([v, undefined, { v: 99 }], { eigene: 100 });
+    assert.deepEqual(g.get(heute), { messS: 600, ueberS: 0, unterS: 600, eigenS: 0 });
+    assert.deepEqual(g.get(morgen), { messS: 600, ueberS: 600, unterS: 0, eigenS: 600 });
+    assert.equal(grenzenJeTag([v]).get(morgen).eigenS, null);
+    // dieselben Zahlen wie pulsGrenzen über die ganze Aufzeichnung
+    const p = pulsGrenzen(nachrichten);
+    assert.equal(p.gesamt.ueberS, 600); assert.equal(p.gesamt.unterS, 600);
+});
+
+test('Pulsverteilung aus einer Sicherung: gültige bleibt gleich, alles Fremde ergibt null', () => {
+    const v = pulsVerteilung(Array.from({ length: 30 }, (_, s) => ({ t: um(9) + s * 1000, puls: 70 + (s % 3) })));
+    assert.deepEqual(saeubereVerteilung(JSON.parse(JSON.stringify(v))), v);
+    assert.equal(saeubereVerteilung(null), null);
+    assert.equal(saeubereVerteilung({ v: 1, tage: { 'gestern': {} } }), null);
+    assert.equal(saeubereVerteilung({ v: 1, tage: { '2026-06-10': { fremd: [[70, 1]] } } }), null);
+    assert.equal(saeubereVerteilung({ v: 1, tage: { '2026-06-10': { liegend: [[70, -1]] } } }), null);
+    assert.equal(saeubereVerteilung({ v: 1, tage: { '2026-06-10': { liegend: [[70.5, 1]] } } }), null);
+});
+
+test('Pulsverteilung aus einer Sicherung: auch unsinnig hohe Pulswerte aus Fremddateien bleiben erhalten (hin und zurück gleich)', () => {
+    const v = pulsVerteilung([{ t: um(9), puls: 600 }, { t: um(9) + 1000, puls: 70 }]);
+    assert.deepEqual(saeubereVerteilung(JSON.parse(JSON.stringify(v))), v);
 });

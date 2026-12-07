@@ -11,6 +11,9 @@
 //   Anfangsreaktion  die erste Stehminute wird getrennt ausgewiesen (der Puls schwingt dort bei jedem Menschen kurz über),
 //                    dazu der höchste Sekundenwert des Gurts in dieser Minute
 //   Änderung         Stehpuls der Minute minus Liegepuls; größte Änderung in den Minuten 2 bis 10 mit ihrer Minute
+//   Verhältnis 30:15 längster Schlagabstand in Schlag 20–40 ÷ kürzester in Schlag 5–25 nach dem Aufstehen (Fenster nach Hansen u. a.
+//                    2024, wissenschaft.md Abschnitt 3); gezählt ab dem Tipp „Ich stehe“ – wie dort, wo das EKG erst nach dem
+//                    Aufstehen startet. Lücke ab Schlag 1 oder stark abweichender Abstand: keine Zahl (dort wurde verworfen).
 // Der Puls eines Fensters ist 60 000 ÷ mittlerer Schlagabstand der verwendeten Abstände (kennzahlen.js nimmt stark abweichende
 // aus); liefert der Gurt keine Abstände, das Mittel seiner Pulswerte. Ein Fenster zählt nur, wenn mindestens 80 % seiner Zeit
 // mit Messwerten gedeckt sind – sonst „nicht auswertbar“.
@@ -21,6 +24,29 @@ export const LIEGEN_MINDESTENS_MS = 5 * 60_000;
 export const STEHEN_MS = 10 * 60_000;
 export const LIEGE_FENSTER_MS = 2 * 60_000;
 export const BLUTDRUCK_NACH_MIN = Object.freeze([1, 3]);
+export const FENSTER_30_15 = Object.freeze({ kurzVon: 5, kurzBis: 25, langVon: 20, langBis: 40 });
+
+/**
+ * Verhältnis 30:15 aus der Schlagreihe: Schlag 1 ist der erste Schlag nach `stehenAb`.
+ * @returns {{wert:number, kurz:{ms:number, schlag:number}, lang:{ms:number, schlag:number}}|{grund:'zuWenig'|'luecke'|'ausnahme'}}
+ */
+export function verhaeltnis3015(reihe, klasse, stehenAb, f = FENSTER_30_15) {
+    let erster = 0;
+    while (erster < reihe.t.length && reihe.t[erster] <= stehenAb) erster++;
+    if (reihe.t.length - erster < f.langBis) return { grund: 'zuWenig' };
+    const index = (schlag) => erster + schlag - 1;
+    // Von Schlag 1 an: eine Lücke (auch eine über den Tipp hinweg) oder ein verpasster/doppelt gezählter Schlag verschiebt die Zählung.
+    const ende = Math.max(f.kurzBis, f.langBis), fensterAb = Math.min(f.kurzVon, f.langVon);
+    for (let s = 1; s <= ende; s++) {
+        const k = klasse[index(s)];
+        if (reihe.nachLuecke[index(s)]) return { grund: 'luecke' };
+        if (k === KLASSE.verpasst || k === KLASSE.doppelt || (s >= fensterAb && k !== KLASSE.gut)) return { grund: 'ausnahme' };
+    }
+    let kurz = null, lang = null;
+    for (let s = f.kurzVon; s <= f.kurzBis; s++) if (!kurz || reihe.rrMs[index(s)] < kurz.ms) kurz = { ms: reihe.rrMs[index(s)], schlag: s };
+    for (let s = f.langVon; s <= f.langBis; s++) if (!lang || reihe.rrMs[index(s)] > lang.ms) lang = { ms: reihe.rrMs[index(s)], schlag: s };
+    return { wert: lang.ms / kurz.ms, kurz, lang };
+}
 const MINDEST_ABDECKUNG = 0.8;
 
 /**
@@ -32,7 +58,8 @@ const MINDEST_ABDECKUNG = 0.8;
  *   minuten:Array<{minute:number, puls:number|null, aenderung:number|null, abdeckung:number}>,
  *   anfang:{hoechsterPuls:number|null, nachS:number|null},
  *   groessteAenderung:{wert:number, minute:number}|null,
- *   ausgenommen:number, abstaende:number, ausSchlagabstaenden:boolean }}
+ *   ausgenommen:number, abstaende:number, ausSchlagabstaenden:boolean,
+ *   v3015: Rückgabe von verhaeltnis3015 oder null (nicht aufgestanden oder keine Schlagabstände) }}
  */
 export function werteStehtestAus(nachrichten, { liegenAb, stehenAb, ende }) {
     const schluss = ende ?? nachrichten.at(-1)?.t ?? liegenAb;
@@ -91,6 +118,7 @@ export function werteStehtestAus(nachrichten, { liegenAb, stehenAb, ende }) {
         vollstaendig: stehenDauerS >= STEHEN_MS / 1000 - 1,
         liegen, minuten, anfang, groessteAenderung,
         ausgenommen: klasse.reduce((s, k) => s + (k !== KLASSE.gut ? 1 : 0), 0), abstaende: klasse.length, ausSchlagabstaenden,
+        v3015: stehenAb && ausSchlagabstaenden ? verhaeltnis3015(reihe, klasse, stehenAb) : null,
     };
 }
 

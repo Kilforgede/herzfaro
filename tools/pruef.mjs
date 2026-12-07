@@ -52,13 +52,30 @@ ok(fremd.length === 0, 'nichts von fremden Adressen eingebunden (' + ausgeliefer
 // Ältere Browser (WebView 83, Android 8 ohne Aktualisierung) brechen beim Lesen der ganzen Datei ab, wenn sie eine neuere
 // Schreibweise sehen – die App bliebe leer. Fehlende Funktionen ergänzt app/js/ergaenzungen.js; Schreibweisen lassen sich nicht ergänzen.
 const zuNeu = [];
+const NEUERE_FUNKTIONEN = [
+    [/\.replaceAll\(/, '.replaceAll (erst ab Chrome 85)'],
+    [/\bPromise\.any\b|\bAggregateError\b/, 'Promise.any / AggregateError (erst ab Chrome 85)'],
+    [/\bWeakRef\b|\bFinalizationRegistry\b/, 'WeakRef (erst ab Chrome 84)'],
+    [/\bIntl\.Segmenter\b/, 'Intl.Segmenter (erst ab Chrome 87)'],
+    [/\bObject\.hasOwn\b/, 'Object.hasOwn (erst ab Chrome 93)'],
+    [/\.findLastIndex\(/, '.findLastIndex (erst ab Chrome 97)'],
+    [/\bObject\.groupBy\b|\bMap\.groupBy\b/, 'groupBy (erst ab Chrome 117)'],
+    [/\.(toSorted|toReversed|toSpliced)\(/, '.toSorted / .toReversed / .toSpliced (erst ab Chrome 110)'],
+    [/\bArray\.fromAsync\b/, 'Array.fromAsync (erst ab Chrome 121)'],
+    [/\bPromise\.withResolvers\b/, 'Promise.withResolvers (erst ab Chrome 119)'],
+    [/\bURL\.canParse\b/, 'URL.canParse (erst ab Chrome 120)'],
+    [/\.(union|intersection|symmetricDifference|isSubsetOf|isSupersetOf|isDisjointFrom)\(/, 'Mengen-Methoden von Set (erst ab Chrome 122)'],
+];
 for (const rel of ausgeliefert.filter((f) => f.endsWith('.js'))) {
     lies(rel).split('\n').forEach((zeile, i) => {
-        const code = zeile.replace(/\/\/.*$/, '');
+        const code = zeile.replace(/(^|\s)\/\/.*$/, '$1');      // Kommentar nur nach Leerraum – „https://“ in Text bleibt Code
         if (/^\s*(static\s+)?(async\s+)?(get\s+|set\s+)?#\w+\s*\(/.test(code)) zuNeu.push(`${rel}:${i + 1} private Methode (#name() erst ab Chrome 84) – _name() nehmen`);
         if (/(\?\?|\|\||&&)=/.test(code)) zuNeu.push(`${rel}:${i + 1} ??= / ||= / &&= (erst ab Chrome 85)`);
         if (/^await\s/.test(code)) zuNeu.push(`${rel}:${i + 1} await auf oberster Ebene (erst ab Chrome 89)`);
         if (/#\w+\s+in\s/.test(code)) zuNeu.push(`${rel}:${i + 1} #feld in objekt (erst ab Chrome 91)`);
+        // Funktionen, die Chrome 83 fehlen und die ergaenzungen.js NICHT nachrüstet (dort ergänzen oder anders schreiben).
+        if (rel.endsWith('ergaenzungen.js')) return;
+        for (const [muster, was] of NEUERE_FUNKTIONEN) if (muster.test(code)) zuNeu.push(`${rel}:${i + 1} ${was} – in ergaenzungen.js nachrüsten oder anders schreiben`);
     });
 }
 // CSS: „gap“ im Flex-Kasten kennt Chrome 83 nicht (im Grid schon) – dort kleben die Elemente sonst aneinander. Abstand über Ränder.

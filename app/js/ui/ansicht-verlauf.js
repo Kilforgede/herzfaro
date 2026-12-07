@@ -5,15 +5,17 @@ import { t, zahl, dauerLang, zeitpunkt, uhrzeit, datum, sprache, datumKurz } fro
 import { Spur } from './spur.js';
 import { app } from '../app.js';
 import { liesNachrichten, liesLage } from '../speicher/rekorder.js';
-import { haltungsAbschnitte, meditationsProtokoll } from '../bericht.js';
+import { haltungsAbschnitte, meditationsProtokoll, kurztestProtokoll, text3015 } from '../bericht.js';
+import { lageDerAufzeichnung } from '../kern/lage.js';
 import { verdichte, zeitRaster } from '../kern/skala.js';
 import { STILLE_MS, bildeSchlaege } from '../kern/schlagreihe.js';
 import { klassifiziere, abschnitte, zeitKennzahlen, guete, KLASSE, ABSCHNITT_MS } from '../kern/kennzahlen.js';
 import { blattAendern, blattLoeschen, markenZeit } from './blatt.js';
 import { werteStehtestAus } from '../kern/stehtest.js';
+import { aufrichtenAusLage } from '../kern/aufrichten.js';
 import { tagesUebersicht } from '../kern/tage.js';
 import { monatsBlatt, nachTagen, monatWeiter, tagSchluessel } from '../kern/kalender.js';
-import { ortszeit } from '../kern/anspannung.js';
+import { ortszeit, entpackeRuhe, ueblicheBereiche, zelleFuer, stufeFuer, TAGE_MINDESTENS, EINSCHWING_MS, FENSTER_MS } from '../kern/anspannung.js';
 import { ekgBetrachter } from './ekg-betrachter.js';
 import { pfeil } from './zeichen.js';
 import { woerterDerAufzeichnungen, passtZuWort } from '../kern/schlagworte.js';
@@ -145,6 +147,22 @@ function zeichneTage(ziel, koepfe) {
     return spur;
 }
 
+// Anzeige „Anspannung“ zur Ruhemessung (Ausnahme fürs Wohlbefinden, AGENTS.md): Wert der Messung im Vergleich mit dem eigenen
+// üblichen Bereich derselben Haltung und Tageszeit – nur in der Einzelansicht, nie im Bericht für den Arzt.
+function anspannungDerRuhemessung(kopf) {
+    if (!app.einstellungen.anspannung) return null;
+    // Mit Lagesensor kann es mehrere Ruhe-Fenster geben – gemeint ist das in der Messzeit (90 s nach Beginn, 2 Minuten).
+    const mitte = kopf.test.beginn + EINSCHWING_MS + FENSTER_MS / 2;
+    const f = entpackeRuhe(kopf.ruhe).filter((x) => Math.abs(x.t - mitte) <= FENSTER_MS / 2).sort((a, b) => Math.abs(a.t - mitte) - Math.abs(b.t - mitte))[0];
+    if (!f) return null;
+    const alle = (kopf.uebung ? app.ruheFenster?.uebung : app.ruheFenster?.echt) ?? [], zeit = ortszeit(f.t).zeit;
+    // Verglichen wird wie in der laufenden Anzeige mit dem Bereich aus den Werten davor – ohne diese Messung selbst und ohne spätere.
+    const eintrag = ueblicheBereiche(alle.filter((x) => x.t < f.t), f.t - 1).get(zelleFuer(f.haltung, zeit));
+    const wo = { haltung: t('lage.' + f.haltung), zeit: t('anspannung.zeit.' + zeit), tage: zahl(eintrag?.tage ?? 0) };
+    if (!eintrag?.bereich) return { wert: t('anspannung.nochNicht'), dazu: t('anspannung.dazu.sammeln', { ...wo, noetig: zahl(TAGE_MINDESTENS) }) };
+    return { wert: t('anspannung.' + stufeFuer(f.ln, eintrag.bereich)), dazu: t(eintrag.bereich.vorlaeufig ? 'anspannung.dazu.vorlaeufig' : 'anspannung.dazu.stufe', wo) };
+}
+
 // Messprotokoll der geführten Messung „Liegen und Stehen“: Messwerte mit Verfahren – keine Schwelle, keine Einordnung.
 function abschnittProtokoll(kopf, nachrichten) {
     const test = kopf.test, e = werteStehtestAus(nachrichten, test);
@@ -170,9 +188,11 @@ function abschnittProtokoll(kopf, nachrichten) {
                     m.puls === null ? nichts : m.aenderung === null ? rund(m.puls) : t('protokoll.aenderung', { puls: rund(m.puls), aenderung: mitVorzeichen(m.aenderung) }))),
                 e.groessteAenderung && zeile(t('protokoll.groesste'), t('protokoll.groesste.wert', { aenderung: mitVorzeichen(e.groessteAenderung.wert), minute: zahl(e.groessteAenderung.minute) })),
                 e.anfang.hoechsterPuls !== null && zeile(t('protokoll.anfang'), t('protokoll.anfang.wert', { puls: zahl(e.anfang.hoechsterPuls), s: zahl(e.anfang.nachS) })),
+                e.v3015 && zeile(t('protokoll.3015'), text3015(e.v3015)),
                 zeile(t('protokoll.blutdruck'), blutdruck.length ? blutdruck.join('; ') : t('protokoll.blutdruck.keiner')),
                 zeile(t('protokoll.umstaende'), test.umstaende.length ? test.umstaende.map((u) => { const text = t('test.umstand.' + u); return text.startsWith('test.umstand.') ? u : text; }).join('; ') : t('protokoll.umstaende.keine'))),
-            el('p', { class: 'lauf leise klein', style: 'margin-top:10px', text: t('protokoll.verfahren') })),
+            el('p', { class: 'lauf leise klein', style: 'margin-top:10px', text: t('protokoll.verfahren') }),
+            e.v3015 && el('p', { class: 'lauf leise klein', text: t('protokoll.3015.verfahren') })),
     ];
 }
 
@@ -239,7 +259,10 @@ export function ansichtDetail(id) {
         if (!kopf) { fuelle(rumpf, el('p', { class: 'block', text: t('detail.fehlt') })); return; }
         const nachrichten = await liesNachrichten(app.lager, id), lage = kopf.hat?.lage ? await liesLage(app.lager, id) : [];
         if (!gilt) return;
-        const z = kopf.zusammenfassung, haltung = haltungsAbschnitte(lage, nachrichten);
+        const lageIn = lageDerAufzeichnung(lage, kopf.beginn, kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn);
+        const z = kopf.zusammenfassung, haltung = haltungsAbschnitte(lageIn, nachrichten);
+        // Puls nach dem Aufrichten (kern/aufrichten.js) – nicht bei „Liegen und Stehen“, das hat sein eigenes Protokoll.
+        const aufrichten = haltung.length > 1 && kopf.test?.art !== 'stehen' ? aufrichtenAusLage(nachrichten, lageIn) : [];
         betrachter = kopf.hat?.ekg ? ekgBetrachter(kopf) : null;
         const punkte = nachrichten.filter((n) => n.puls > 0).map((n) => ({ t: n.t, w: n.puls }));
         const ende = kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn;
@@ -282,6 +305,17 @@ export function ansichtDetail(id) {
                     zeile(t('bericht.nachgeliefert'), kopf.nachgeliefert?.length ? t('bericht.nachgeliefert.wert', { n: zahl(kopf.nachgeliefert.length), dauer: dauerLang(kopf.nachgeliefert.reduce((s, n) => s + (n.bis - n.von), 0) / 1000) }) : null),
                     zeile(t('detail.gurt'), gurt))),
             kopf.test?.art === 'stehen' && abschnittProtokoll(kopf, nachrichten),
+            (kopf.test?.art === 'ruhe' || kopf.test?.art === 'atmen') && (() => {
+                const p = kurztestProtokoll(kopf, nachrichten), stand = kopf.test.art === 'ruhe' ? anspannungDerRuhemessung(kopf) : null;
+                return el('section', { class: 'block' },
+                    el('h2', { class: 'unter', style: 'margin-bottom:8px', text: p.titel }),
+                    el('ul', { class: 'zeilen' }, p.zeilen.map(([was, wert]) => el('li', {}, el('span', { class: 'was', text: was }), el('span', { class: 'wert', text: wert }))),
+                        stand && el('li', {}, el('span', { class: 'was' }, t('anspannung.titel'), el('small', { class: 'dazu', text: stand.dazu })), el('span', { class: 'wert', text: stand.wert }))),
+                    p.tabelle && el('ol', { class: 'marken-liste', style: 'margin-top:10px' }, p.tabelle.zeilen.map(([nr, lang, kurz, unterschied]) => el('li', {},
+                        el('span', { class: 'zeit', text: t('kurz.atmen.zeile.zug', { n: nr }) }),
+                        el('span', { class: 'text', text: kurz === '–' ? lang : t('kurz.atmen.zeile', { lang, kurz, unterschied }) })))),
+                    p.text.map((absatz) => el('p', { class: 'lauf leise klein', style: 'margin-top:10px', text: absatz })));
+            })(),
             kopf.meditation && (() => {
                 const p = meditationsProtokoll(kopf, nachrichten);
                 return el('section', { class: 'block' },
@@ -298,6 +332,17 @@ export function ansichtDetail(id) {
                     el('span', { class: 'text', text: t('haltung.zeile', { haltung: t('lage.' + h.haltung), dauer: dauerLang((h.bis - h.von) / 1000), puls: h.puls === null ? '–' : zahl(Math.round(h.puls)) }) })))),
                 haltung.length > 12 && el('p', { class: 'leise klein', style: 'margin-top:6px', text: t('haltung.mehr', { n: zahl(haltung.length - 12) }) }),
                 el('p', { class: 'lauf leise klein', style: 'margin-top:10px', text: t('haltung.kurz') })),
+            aufrichten.length > 0 && el('section', { class: 'block' },
+                el('h2', { class: 'unter', text: t('aufrichten.titel') }),
+                el('ol', { class: 'marken-liste' }, aufrichten.slice(0, 12).map((a) => {
+                    const m = [...a.minuten].reverse().find((x) => [10, 5, 3, 1].includes(x.minute) && x.puls !== null);
+                    const zeichen = (w) => (Math.round(w) >= 0 ? '+' : '−') + zahl(Math.abs(Math.round(w)));
+                    return el('li', {}, el('span', { class: 'zeit', text: uhrzeit(a.t) }),
+                        el('span', { class: 'text', text: a.liegepuls === null || !m ? t('aufrichten.zeile.ohne', { dauer: dauerLang(a.aufrechtS) })
+                            : t('aufrichten.zeile', { liegen: zahl(Math.round(a.liegepuls)), minute: zahl(m.minute), puls: zahl(Math.round(m.puls)), aenderung: zeichen(m.aenderung) }) }));
+                })),
+                aufrichten.length > 12 && el('p', { class: 'leise klein', style: 'margin-top:6px', text: t('haltung.mehr', { n: zahl(aufrichten.length - 12) }) }),
+                el('p', { class: 'lauf leise klein', style: 'margin-top:10px', text: t('aufrichten.kurz') })),
             schwankung?.knoten,
             el('section', { class: 'block' },
                 el('h2', { class: 'unter', text: t('detail.marken') }),

@@ -1,7 +1,7 @@
 // Prüft die Anzeige „Anspannung“: Ruhe-Fenster, eigener üblicher Bereich je Haltung und Tageszeit, Stand in diesem Augenblick.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ruheFenster, ueblicheBereiche, stufeFuer, standJetzt, packeRuhe, entpackeRuhe, saeubereRuhe, ortszeit, zelleFuer, FENSTER_MS, EINSCHWING_MS, TAGE_MINDESTENS } from '../app/js/kern/anspannung.js';
+import { ruheFenster, ueblicheBereiche, stufeFuer, standJetzt, packeRuhe, entpackeRuhe, saeubereRuhe, ortszeit, zelleFuer, FENSTER_MS, EINSCHWING_MS, TAGE_MINDESTENS, tagesVerlauf, haeufigsteZelle, VERLAUF_TAGE, zellenTag, VERFAHREN_NR } from '../app/js/kern/anspannung.js';
 import { msZuRr } from '../app/js/kern/hr-messung.js';
 
 const TAG = 86_400_000;
@@ -50,10 +50,10 @@ test('Ruhe-Fenster überstehen das Packen für den Kopf; Fremdes und andere Verf
     const fenster = [{ t: 1000, ln: 3.6889, haltung: 'aufrecht' }, { t: 2000, ln: 4.1, haltung: 'liegend' }];
     assert.deepEqual(entpackeRuhe(packeRuhe(fenster)), [{ t: 1000, ln: 3.689, haltung: 'aufrecht' }, { t: 2000, ln: 4.1, haltung: 'liegend' }]);
     assert.deepEqual(entpackeRuhe({ v: 99, fenster: [[1, 2, 0]] }), []);
-    assert.deepEqual(entpackeRuhe({ v: 1, fenster: [[1, 'x', 0], 'quatsch', [1, 2]] }), []);
+    assert.deepEqual(entpackeRuhe({ v: VERFAHREN_NR, fenster: [[1, 'x', 0], 'quatsch', [1, 2]] }), []);
     assert.deepEqual(entpackeRuhe(null), []);
     assert.deepEqual(saeubereRuhe(packeRuhe(fenster)), packeRuhe(fenster));
-    assert.equal(saeubereRuhe({ v: 1, fenster: [[1, 2, 0], 'quatsch'] }), null, 'Unbrauchbares wird neu berechnet statt übernommen');
+    assert.equal(saeubereRuhe({ v: VERFAHREN_NR, fenster: [[1, 2, 0], 'quatsch'] }), null, 'Unbrauchbares wird neu berechnet statt übernommen');
     assert.equal(saeubereRuhe(undefined), null);
 });
 
@@ -158,4 +158,47 @@ test('Aufzeichnung: beim Abschließen stehen die Ruhe-Fenster im Kopf; bei älte
     const koepfe = await ergaenzeRuhe(lager);
     assert.deepEqual(koepfe[0].ruhe, kopf.ruhe);
     assert.deepEqual((await lager.liesAufzeichnung(kopf.id)).ruhe, kopf.ruhe);
+});
+
+test('Verlauf über Tage: Tagesmittel, 7-Tage-Mittel erst ab 3 Tagen mit Wert, Stufe des letzten 7-Tage-Mittels gegen den üblichen Bereich', () => {
+    const jetzt = mittag();                                   // Werte liegen auf den 20 Tagen vor dem 20.06.
+    const fenster = tageFenster(20);
+    assert.equal(haeufigsteZelle(fenster, jetzt), 'aufrecht-tag');
+    assert.equal(haeufigsteZelle([], jetzt), null);
+    const v = tagesVerlauf(fenster, jetzt, 'aufrecht-tag');
+    assert.equal(v.tage.length, VERLAUF_TAGE);
+    assert.equal(v.tage.at(-1).tag, ortszeit(jetzt).tag);
+    assert.equal(v.tage.at(-1).ln, null, 'heute noch kein Wert');
+    assert.ok(v.tage.at(-2).ln !== null);
+    const erster = v.tage.findIndex((x) => x.ln !== null);
+    assert.equal(v.tage[erster].sieben, null, 'ein Tag allein ergibt kein 7-Tage-Mittel');
+    assert.equal(v.tage[erster + 1].sieben, null);
+    assert.ok(v.tage[erster + 2].sieben !== null, 'ab drei Tagen mit Wert');
+    assert.ok(v.bereich && Math.abs(v.sieben - Math.log(40)) < 0.15);
+    assert.equal(v.stufe, 'ueblich');
+    // Die letzten 7 Tage deutlich niedriger: das 7-Tage-Mittel fällt unter den Bereich.
+    const tiefer = fenster.map((f) => (f.t > jetzt - 7 * 86_400_000 ? { ...f, ln: f.ln - 0.6 } : f));
+    assert.equal(tagesVerlauf(tiefer, jetzt, 'aufrecht-tag').stufe, 'niedriger');
+    // Ohne Bereich (zu wenige Tage) keine Stufe.
+    assert.equal(tagesVerlauf(tageFenster(5), jetzt, 'aufrecht-tag').stufe, null);
+});
+
+test('Nachts zählt eine Nacht als ein Tag (der des Abends) – für Bereich und Verlauf', () => {
+    assert.equal(zellenTag(new Date(2026, 11, 4, 23, 0).getTime()), '2026-12-04');
+    assert.equal(zellenTag(new Date(2026, 11, 5, 4, 0).getTime()), '2026-12-04');
+    assert.equal(zellenTag(new Date(2026, 11, 5, 12, 0).getTime()), '2026-12-05');
+    // Zwei Nächte (4./5. und 5./6.12., je 23–5 Uhr): zwei Tage, nicht drei – und damit noch kein 7-Tage-Mittel.
+    const fenster = [];
+    for (const abend of [4, 5]) for (let h = 0; h < 6; h++) fenster.push({ t: new Date(2026, 11, abend, 23 + h, 0).getTime(), ln: Math.log(abend === 4 ? 30 : 60), haltung: 'liegend' });
+    const v = tagesVerlauf(fenster, new Date(2026, 11, 6, 12).getTime(), 'liegend-nacht');
+    assert.deepEqual(v.tage.filter((x) => x.ln !== null).map((x) => [x.tag, Math.round(Math.exp(x.ln))]), [['2026-12-04', 30], ['2026-12-05', 60]]);
+    assert.ok(v.tage.every((x) => x.sieben === null));
+    assert.equal(ueblicheBereiche(fenster, new Date(2026, 11, 6, 12).getTime()).get('liegend-nacht').tage, 2);
+});
+
+test('Nacht der Zeitumstellung: auch die Stunde nach dem Zurückstellen gehört zum Abend davor', () => {
+    // 25.10.2026, 5:30 Ortszeit (in Mitteleuropa schon Winterzeit) – in jeder Zeitzone vor 6 Uhr, also Abend des 24.
+    assert.equal(zellenTag(new Date(2026, 9, 25, 5, 30).getTime()), '2026-10-24');
+    assert.equal(zellenTag(new Date(2026, 9, 25, 5, 59).getTime()), '2026-10-24');
+    assert.equal(zellenTag(new Date(2026, 9, 25, 6, 0).getTime()), '2026-10-25');
 });

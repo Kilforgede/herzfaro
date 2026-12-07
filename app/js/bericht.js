@@ -6,10 +6,13 @@ import { t, zahl, dauerLang, zeitpunkt, uhrzeit, APP_NAME } from './texte/index.
 import { bildeSchlaege, fasseZusammen } from './kern/schlagreihe.js';
 import { klassifiziere, abschnitte, zeitKennzahlen, guete, KLASSE, VERFAHREN } from './kern/kennzahlen.js';
 import { werteStehtestAus } from './kern/stehtest.js';
-import { haltungsVerlauf, GRENZWINKEL_GRAD, VERWEIL_MS } from './kern/lage.js';
-import { streifenStellen, MASSSTAEBE } from './kern/ekg.js';
+import { haltungsVerlauf, GRENZWINKEL_GRAD, VERWEIL_MS, lageDerAufzeichnung } from './kern/lage.js';
+import { streifenStellen, MASSSTAEBE, ekgDerAufzeichnung, RAND_AUFZEICHNUNG_MS } from './kern/ekg.js';
 import { werteMeditationAus } from './kern/meditation.js';
-import { stundenUebersicht, laengsterAbstand, STUNDEN_AB_MS } from './kern/stunden.js';
+import { werteRuheAus, werteAtmenAus, ZYKLEN } from './kern/kurztest.js';
+import { aufrichtenAusLage, MINUTEN_ZEIGEN } from './kern/aufrichten.js';
+import { EINSCHWING_MS, FENSTER_MS } from './kern/anspannung.js';
+import { stundenUebersicht, laengsterAbstand, pulsGrenzen, STUNDEN_AB_MS, PULS_UEBER, PULS_UNTER, GRENZ_ARTEN } from './kern/stunden.js';
 
 export const FASSUNG = '0.4 (2026-12-07)';   // Datum in ISO-Schreibweise: in jeder Sprache eindeutig
 
@@ -35,9 +38,11 @@ export function pulsVerlauf(nachrichten, beginn, rasterMs) {
  * @param {{name?:string, jetzt?:number, lage?:Array}} [o]  lage = Einträge des Lagesensors (liesLage), ekg = EKG-Blöcke (liesEkg) – jeweils wenn aufgezeichnet
  * @returns {{titel:string, hinweis:string, abschnitte:Array<{titel:string, zeilen?:Array<[string,string]>, tabelle?:{kopf:string[], zeilen:string[][]}, text?:string[]}>}}
  */
-export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), lage = [], ekg = [], massstab = 'ueblich' } = {}) {
+export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), lage = [], ekg = [], massstab = 'ueblich', eigeneGrenze = null } = {}) {
     const z = kopf.zusammenfassung ?? fasseZusammen(nachrichten);
     const ende = kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn;
+    // Lage-Einträge mit falscher Zeit weit außerhalb der Aufzeichnung (wie beim EKG) brächten sonst leere Stunden und Haltungs-Abschnitte.
+    lage = lageDerAufzeichnung(lage, kopf.beginn, ende, RAND_AUFZEICHNUNG_MS);
     const reihe = bildeSchlaege(nachrichten), klasse = klassifiziere(reihe.rrMs, reihe.nachLuecke);
     const ausgenommen = klasse.reduce((s, k) => s + (k !== KLASSE.gut ? 1 : 0), 0);
     const teile = [];
@@ -73,6 +78,16 @@ export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), 
                 zeilen: u.stunden.map((s) => [`${uhrzeit(s.von)}–${uhrzeit(s.bis)}`, ...(s.pulsMin === null ? ['–', '–', '–'] : [zahl(s.pulsMin), rund(s.pulsMittel), zahl(s.pulsMax)]), minuten(s.messzeitS), ...(mitLage ? [minuten(s.liegendS), minuten(s.aufrechtS)] : [])]),
             },
             text: [t('bericht.stunden.verfahren')] });
+        // Zeit über und unter festen Pulsgrenzen, mit Lagesensor getrennt nach liegend, aufrecht-ruhig und bewegt.
+        // Dazu auf Wunsch eine selbst gewählte Grenze (z. B. die, ab der Beschwerden kommen) – ohne Empfehlung (wissenschaft.md, Abschnitt 6).
+        const g = pulsGrenzen(nachrichten, lage), eigen = eigeneGrenze ? pulsGrenzen(nachrichten, lage, { ueber: eigeneGrenze }) : null;
+        const zeile = (art, e, ee) => [t('bericht.grenzen.' + art), dauerLang(e.messzeitS), dauerLang(e.ueberS), dauerLang(e.unterS), ...(ee ? [dauerLang(ee.ueberS)] : [])];
+        if (g.gesamt.messzeitS) teile.push({ titel: t('bericht.grenzen', { ueber: zahl(PULS_UEBER), unter: zahl(PULS_UNTER) }),
+            tabelle: { kopf: [t('bericht.grenzen.spalte'), t('bericht.grenzen.messzeit'), t('bericht.grenzen.ueber', { n: zahl(PULS_UEBER) }), t('bericht.grenzen.unter', { n: zahl(PULS_UNTER) }),
+                ...(eigen ? [t('bericht.grenzen.eigen', { n: zahl(eigeneGrenze) })] : [])],
+                zeilen: [...(g.mitLage ? GRENZ_ARTEN.filter((a) => g.je[a].messzeitS > 0).map((a) => zeile(a, g.je[a], eigen?.je[a])) : []), zeile('gesamt', g.gesamt, eigen?.gesamt)] },
+            text: [t(g.mitLage ? 'bericht.grenzen.verfahren' : 'bericht.grenzen.verfahrenOhneLage', { ueber: zahl(PULS_UEBER), unter: zahl(PULS_UNTER), fenster: zahl(VERWEIL_MS / 1000) }), t('bericht.grenzen.grenzen', { ueber: zahl(PULS_UEBER), unter: zahl(PULS_UNTER) }),
+                eigen && t('bericht.grenzen.eigenText', { n: zahl(eigeneGrenze) })].filter(Boolean) });
     }
 
     if (kopf.test?.art === 'stehen') {
@@ -87,6 +102,7 @@ export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), 
                 [t('protokoll.liegepuls'), e.liegen.puls === null ? nichts : `${rund(e.liegen.puls)} ${t('einheit.jeMinute')}`],
                 e.groessteAenderung && [t('protokoll.groesste'), t('protokoll.groesste.wert', { aenderung: mitVorzeichen(e.groessteAenderung.wert), minute: zahl(e.groessteAenderung.minute) })],
                 e.anfang.hoechsterPuls !== null && [t('protokoll.anfang'), t('protokoll.anfang.wert', { puls: zahl(e.anfang.hoechsterPuls), s: zahl(e.anfang.nachS) })],
+                e.v3015 && [t('protokoll.3015'), text3015(e.v3015)],
                 [t('protokoll.blutdruck'), blutdruck.length ? blutdruck.join('; ') : t('protokoll.blutdruck.keiner')],
                 [t('protokoll.umstaende'), test.umstaende.length ? test.umstaende.map((u) => { const text = t('test.umstand.' + u); return text.startsWith('test.umstand.') ? u : text; }).join('; ') : t('protokoll.umstaende.keine')],
             ].filter(Boolean),
@@ -94,10 +110,11 @@ export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), 
                 kopf: [t('bericht.spalte.minute'), t('bericht.spalte.puls'), t('bericht.spalte.aenderung')],
                 zeilen: e.minuten.map((m) => [zahl(m.minute), m.puls === null ? nichts : rund(m.puls), m.aenderung === null ? '–' : mitVorzeichen(m.aenderung)]),
             } : null,
-            text: [t('protokoll.verfahren')] });
+            text: [t('protokoll.verfahren'), e.v3015 && t('protokoll.3015.verfahren')].filter(Boolean) });
     }
 
     if (kopf.meditation) teile.push(meditationsProtokoll(kopf, nachrichten));
+    if (kopf.test?.art === 'ruhe' || kopf.test?.art === 'atmen') teile.push(kurztestProtokoll(kopf, nachrichten));
 
     // Haltung laut Lagesensor – nur, wenn er lief. Je Abschnitt der mittlere Puls: ein Messwert, keine Einordnung.
     const haltung = haltungsAbschnitte(lage, nachrichten);
@@ -112,6 +129,16 @@ export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), 
             tabelle: { kopf: [t('haltung.spalte.von'), t('haltung.spalte.haltung'), t('haltung.spalte.dauer'), t('haltung.spalte.neigung'), t('bericht.spalte.mittel')], kurzBis: 12,
                 zeilen: haltung.map((h) => [uhrzeit(h.von, true), t('lage.' + h.haltung), dauerLang((h.bis - h.von) / 1000), `${rund(h.neigungGrad)}°`, h.puls === null ? '–' : rund(h.puls)]) },
             text: [t('haltung.verfahren', { grenze: zahl(GRENZWINKEL_GRAD), verweil: zahl(VERWEIL_MS / 1000) }), t('haltung.verfahren.puls')] });
+    }
+
+    // Pulsänderung nach dem Aufrichten im Alltag (Lagesensor) – nicht bei der geführten Messung, die hat ihr eigenes Protokoll.
+    const aufrichten = haltung.length > 1 && kopf.test?.art !== 'stehen' ? aufrichtenAusLage(nachrichten, lage) : [];
+    if (aufrichten.length) {
+        const zelle = (a, minute) => { const m = a.minuten.find((x) => x.minute === minute); return !m ? '–' : m.puls === null ? t('hrv.nichtAuswertbar') : m.aenderung === null ? rund(m.puls) : `${rund(m.puls)} (${mitVorzeichen(m.aenderung)})`; };
+        teile.push({ titel: t('aufrichten.titel'),
+            tabelle: { kopf: [t('aufrichten.spalte.zeit'), t('aufrichten.spalte.gelegen'), t('protokoll.liegepuls'), ...MINUTEN_ZEIGEN.map((m) => t('aufrichten.spalte.minute', { n: zahl(m) })), t('aufrichten.spalte.aufrecht')], kurzBis: 20,
+                zeilen: aufrichten.map((a) => [uhrzeit(a.t), dauerLang(a.liegenS), a.liegepuls === null ? t('hrv.nichtAuswertbar') : rund(a.liegepuls), ...MINUTEN_ZEIGEN.map((m) => zelle(a, m)), dauerLang(a.aufrechtS)]) },
+            text: [t('aufrichten.verfahren')] });
     }
 
     // Schwankung von Schlag zu Schlag – nur, wenn Schlagabstände da sind.
@@ -166,10 +193,11 @@ export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), 
     teile.push({ titel: t('bericht.fehlt'), text: [t('bericht.fehlt.text')] });
 
     // Anhang: EKG-Streifen um die Marken und am höchsten und niedrigsten Puls – nur, wenn ein EKG aufgezeichnet wurde.
-    if (ekg.length) {
+    const ekgIn = ekgDerAufzeichnung(ekg, kopf.beginn, ende);          // Blöcke mit falscher Zeit weit außerhalb dehnen sonst die Spanne
+    if (ekgIn.length) {
         const mass = MASSSTAEBE[massstab] ?? MASSSTAEBE.ueblich;
-        const letzter = ekg.at(-1), ekgBis = letzter.t + letzter.werte.length * letzter.schrittMs, lang = laengsterAbstand(reihe, ekg[0].t, ekgBis);
-        const stellen = streifenStellen(kopf, nachrichten, ekg[0].t, ekgBis, mass.streifenMs, lang ? [{ art: 'laengster', t: lang.t - lang.rrMs / 2, rrMs: lang.rrMs }] : []);
+        const letzter = ekgIn.at(-1), ekgBis = letzter.t + letzter.werte.length * letzter.schrittMs, lang = laengsterAbstand(reihe, ekgIn[0].t, ekgBis);
+        const stellen = streifenStellen(kopf, nachrichten, ekgIn[0].t, ekgBis, mass.streifenMs, lang ? [{ art: 'laengster', t: lang.t - lang.rrMs / 2, rrMs: lang.rrMs }] : []);
         const anlass = (a) => a.art === 'marke' ? t('bericht.ekg.marke', { text: a.text, zeit: uhrzeit(a.t, true) })
             : a.art === 'laengster' ? t('bericht.ekg.laengster', { s: zahl(a.rrMs / 1000, 2), zeit: uhrzeit(a.t, true) })
             : t('bericht.ekg.' + a.art, { puls: zahl(a.puls), zeit: uhrzeit(a.t, true) });
@@ -198,6 +226,35 @@ export function meditationsProtokoll(kopf, nachrichten) {
         tabelle: e.minuten.length ? { kopf: [t('meditation.spalte.minute'), t('bericht.spalte.puls'), t('meditation.spalte.rmssd')],
             zeilen: e.minuten.map((x) => [zahl(x.minute), x.puls === null ? nichts : rund(x.puls), x.rmssd === null ? (e.ausSchlagabstaenden ? nichts : '–') : rund(x.rmssd)]) } : null,
         text: [t('meditation.verfahren')] };
+}
+
+/** Messprotokoll der Ruhemessung oder von „Tiefes Atmen“ (kern/kurztest.js) – Zahlen mit Verfahren, ohne Normwert. */
+export function kurztestProtokoll(kopf, nachrichten) {
+    const test = kopf.test, nichts = t('hrv.nichtAuswertbar');
+    const puls = (w) => (w === null ? nichts : `${rund(w)} ${t('einheit.jeMinute')}`), ms = (w) => (w === null ? nichts : `${rund(w)} ms`);
+    const kopfZeilen = [test.abgebrochen && [t('bericht.hinweis'), t('kurz.abgebrochen')], [t('kurz.haltung.protokoll'), t('kurz.haltung.' + test.haltung)]];
+    if (test.art === 'ruhe') {
+        const e = werteRuheAus(nachrichten, test);
+        return { titel: t('kurz.ruhe.protokoll'),
+            zeilen: [...kopfZeilen,
+                [t('kurz.ruhe.fenster'), t('kurz.ruhe.fenster.wert', { ab: zahl(EINSCHWING_MS / 1000), dauer: zahl(FENSTER_MS / 60_000) })],
+                [t('kurz.ruhe.puls'), e.vollstaendig ? puls(e.puls) : t('kurz.zuKurz')],
+                e.ausSchlagabstaenden && [t('kurz.ruhe.rmssd'), e.vollstaendig ? ms(e.rmssd) : t('kurz.zuKurz')],
+                e.ausSchlagabstaenden && e.vollstaendig && [t('hrv.ausgenommen'), t('hrv.nVon', { n: zahl(e.ausgenommen), gesamt: zahl(e.abstaende) })],
+            ].filter(Boolean),
+            text: [t('kurz.ruhe.verfahren'), !e.ausSchlagabstaenden && t('kurz.ohneAbstaende')].filter(Boolean) };
+    }
+    const e = werteAtmenAus(nachrichten, test);
+    return { titel: t('kurz.atmen.protokoll'),
+        zeilen: [...kopfZeilen,
+            [t('kurz.atmen.ruhepuls'), puls(e.ruhePuls)],
+            e.ausSchlagabstaenden && [t('kurz.atmen.unterschied'), e.gewertet ? puls(e.unterschied) : nichts],
+            e.ausSchlagabstaenden && [t('kurz.atmen.ei'), e.gewertet ? zahl(e.ei, 2) : nichts],
+            e.ausSchlagabstaenden && [t('kurz.atmen.gewertet'), t('hrv.nVon', { n: zahl(e.gewertet), gesamt: zahl(ZYKLEN) })],
+        ].filter(Boolean),
+        tabelle: e.ausSchlagabstaenden ? { kopf: [t('kurz.atmen.spalte.zug'), t('kurz.atmen.spalte.laengster'), t('kurz.atmen.spalte.kuerzester'), t('kurz.atmen.spalte.unterschied')],
+            zeilen: e.zyklen.map((z) => (z.gewertet ? [zahl(z.nr), rund(z.laengsterMs), rund(z.kuerzesterMs), rund(z.unterschied)] : [zahl(z.nr), t('kurz.atmen.nichtGewertet'), '–', '–'])) } : null,
+        text: [t('kurz.atmen.verfahren'), !e.ausSchlagabstaenden && t('kurz.ohneAbstaende')].filter(Boolean) };
 }
 
 /** Abschnitte gleicher Haltung (kern/lage.js), je mit dem mittleren Puls aus den Pulswerten des Gurts. */
@@ -235,4 +292,10 @@ export function berichtAlsText(bericht) {
         zeilen.push('');
     }
     return zeilen.join('\n').trimEnd() + '\n';
+}
+
+/** Verhältnis 30:15 als Text: Zahl mit den beiden Abständen, oder warum keine Zahl genannt wird. */
+export function text3015(v) {
+    return v.grund ? t('protokoll.3015.' + v.grund)
+        : t('protokoll.3015.wert', { wert: zahl(v.wert, 2), lang: zahl(v.lang.ms / 1000, 2), sl: zahl(v.lang.schlag), kurz: zahl(v.kurz.ms / 1000, 2), sk: zahl(v.kurz.schlag) });
 }

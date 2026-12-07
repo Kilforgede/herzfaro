@@ -432,3 +432,50 @@ test('Zusatz „läuft schon“ ohne Daten: gehört einer anderen Verbindung –
     assert.equal(hinweise.length, 1);
     await gurt.trennen();
 });
+
+test('EKG in der Android-App: angeglichen wird an die native Ankunftszeit, nicht an die Zeit der Verarbeitung nach dem Aufwachen', async () => {
+    const a = attrappe();
+    const { gurt, protokoll, uhr } = gurtMit(a);
+    await gurt.verbinden();
+    a.steuerung.beimSchreiben = async (b) => { if (b[0] === 0x02) setImmediate(() => a.steuerung.sende(0xf0, 0x02, b[1], 0x00, 0x00)); };
+    await gurt.starteEkg();
+    const block = (sekunden, ankunft) => {
+        const ns = BigInt(sekunden) * 1_000_000_000n, zeit = [];
+        for (let i = 0n; i < 8n; i++) zeit.push(Number((ns >> (8n * i)) & 0xffn));
+        for (const fn of a.daten.hoerer) fn({ target: { value: dv(0x00, ...zeit, 0x00, 0xf4, 0x01, 0x00, 0x0c, 0xfe, 0xff) }, ankunft });
+    };
+    uhr.t = 2_000_000; block(5, 2_000_000);
+    // Die Uhr des Gurts springt zurück (Strom neu gestartet), die Seite war aber eine Stunde eingefroren: Der Block kam um 2 010 000 an
+    // und wird erst um 5 600 000 verarbeitet. Er gehört an seine Ankunft.
+    uhr.t = 5_600_000; block(2, 2_010_000);
+    assert.ok(Math.abs(protokoll.ekg[1].t - 2_010_000) < 20, `Zeit ${protokoll.ekg[1].t}`);
+    const technik = [];
+    gurt.bei('technik', (x) => technik.push(x.text));
+    uhr.t = 5_601_000; block(1, 5_601_000);                // Uhr des Gurts springt wieder zurück
+    assert.equal(technik.length, 1);
+    assert.match(technik[0], /^ekg Zeit angeglichen, Sprung \d+ s, Ankunft nativ$/);
+});
+
+test('Abriss mitten im Wiederverbinden: eine Schleife, je ein Hinweis „verloren“ und „wieder da“, ein Hörer je Merkmal', async () => {
+    const a = attrappe();
+    // Wie Chrome: dieselbe Funktion wird nur einmal angemeldet.
+    for (const m of [a.puls, a.akku]) m.addEventListener = function (_, fn) { if (!this.hoerer.includes(fn)) this.hoerer.push(fn); };
+    const { gurt, protokoll, uhr } = gurtMit(a);
+    await gurt.verbinden();
+    uhr.t += 60_000;
+    const echt = a.geraet.gatt.connect;
+    let n = 0;
+    a.geraet.gatt.connect = async () => {
+        const s = await echt(), dienst = s.getPrimaryService;
+        s.getPrimaryService = async (x) => { if (x === 'heart_rate' && n++ < 1) { a.geraet.reisseAb(); throw Object.assign(new Error('weg'), { name: 'NetworkError' }); } return dienst(x); };
+        return s;
+    };
+    a.geraet.reisseAb();
+    await ruhe(40);
+    assert.equal(gurt.zustand, 'verbunden');
+    assert.deepEqual(protokoll.hinweise.filter((h) => h.startsWith('verbindung')), ['verbindung-verloren', 'verbindung-wieder-da']);
+    assert.equal(a.puls.hoerer.length, 1);
+    assert.equal(a.akku.hoerer.length, 1);
+    a.puls.sende(0x10, 70, 0x00, 0x04);
+    assert.equal(protokoll.messungen.length, 1);
+});

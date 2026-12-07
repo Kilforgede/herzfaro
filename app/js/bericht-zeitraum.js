@@ -4,7 +4,10 @@
 import { t, zahl, dauerLang, zeitpunkt, datumKurz, APP_NAME } from './texte/index.js';
 import { tagesUebersicht } from './kern/tage.js';
 import { werteStehtestAus } from './kern/stehtest.js';
+import { werteRuheAus, werteAtmenAus, ZYKLEN } from './kern/kurztest.js';
+import { entpackeAufrichten, MINUTEN_ZEIGEN } from './kern/aufrichten.js';
 import { blutdruckTexte, FASSUNG } from './bericht.js';
+import { grenzenJeTag, PULS_UEBER, PULS_UNTER } from './kern/stunden.js';
 
 const MARKE_NAH_MS = 5000;      // „Puls zur Zeit der Marke“: der Pulswert des Gurts, der der Marke am nächsten liegt – höchstens so weit weg
 const rund = (w) => zahl(Math.round(w));
@@ -45,6 +48,16 @@ export function imZeitraum(koepfe, von, bis) {
     return (echte.length ? echte : drin).sort((a, b) => a.beginn - b.beginn);
 }
 
+/**
+ * Für die Zeit über/unter Grenzen je Tag: die gewählten Aufzeichnungen und dazu die, die vor dem Zeitraum begannen und in ihn
+ * hineinreichen (die Nacht vom Abend davor) – gezählt werden davon nur die Werte im Zeitraum. Wie bei imZeitraum: Übung und echte nie gemischt.
+ */
+export function hineinreichend(alle, gewaehlt, von) {
+    const mitUebung = gewaehlt.length > 0 && gewaehlt.every((k) => k.uebung);
+    const davor = alle.filter((k) => k.status === 'fertig' && k.beginn < von && (k.ende ?? k.beginn) >= von && k.uebung === mitUebung);
+    return [...davor, ...gewaehlt];
+}
+
 /** Pulswert des Gurts, der dem Zeitpunkt am nächsten liegt (höchstens MARKE_NAH_MS entfernt), sonst null. */
 export function pulsBei(nachrichten, zeit) {
     let bester = null, abstand = MARKE_NAH_MS;
@@ -63,7 +76,7 @@ export function pulsBei(nachrichten, zeit) {
  *        nachrichten = Rohdaten je Aufzeichnung, soweit geladen (gebraucht für Marken und geführte Messungen)
  *        wort = die Aufzeichnungen sind nach Bezeichnung oder Schlagwort ausgewählt – das steht dann im Bericht
  */
-export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', jetzt = Date.now(), nachrichten = new Map() }) {
+export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', jetzt = Date.now(), nachrichten = new Map(), eigeneGrenze = null, grenzKoepfe = koepfe }) {
     const teile = [], strich = '–';
     const dauerS = koepfe.reduce((s, k) => s + (k.zusammenfassung?.dauerS ?? 0), 0), tage = tagesUebersicht(koepfe).filter((x) => x.aufzeichnungen > 0);
     teile.push({ titel: t('zeitraum.abschnitt'), zeilen: [
@@ -85,19 +98,70 @@ export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', je
         zeilen: [...tage].reverse().map((x) => [datumKurz(x.mittag), zahl(x.aufzeichnungen), dauerLang(x.dauerS), x.pulsMin === null ? strich : t('hrv.vonBis', { von: zahl(x.pulsMin), bis: zahl(x.pulsMax) }), ruhe(x.ruhe.aufrecht), ruhe(x.ruhe.liegend), zahl(x.marken)]),
     } });
 
+    // Zeit über und unter Pulsgrenzen je Kalendertag (aus der Pulsverteilung im Kopf jeder Aufzeichnung, kern/stunden.js) –
+    // nach der Uhrzeit der Werte: was nach Mitternacht gemessen wurde, zählt zum nächsten Tag.
+    const grenzen = grenzenJeTag(grenzKoepfe.map((k) => k.verteilung), { eigene: eigeneGrenze });
+    const grenzTage = [...grenzen.entries()].filter(([tag]) => tag >= tagText(von) && tag <= tagText(bis) && grenzen.get(tag).messS > 0).sort(([a], [b]) => (a < b ? -1 : 1));      // ältester Tag zuerst, wie „Je Tag“
+    if (grenzTage.length) teile.push({ titel: t('zeitraum.grenzen', { ueber: zahl(PULS_UEBER), unter: zahl(PULS_UNTER) }), tabelle: {
+        kopf: [t('zeitraum.spalte.tag'), t('bericht.grenzen.messzeit'), t('bericht.grenzen.ueber', { n: zahl(PULS_UEBER) }), t('bericht.grenzen.unter', { n: zahl(PULS_UNTER) }),
+            ...(eigeneGrenze ? [t('bericht.grenzen.eigen', { n: zahl(eigeneGrenze) })] : [])],
+        zeilen: grenzTage.map(([tag, e]) => [datumKurz(new Date(`${tag}T12:00:00`).getTime()), dauerLang(e.messS), dauerLang(e.ueberS), dauerLang(e.unterS), ...(eigeneGrenze ? [dauerLang(e.eigenS)] : [])]),
+    }, text: [t('zeitraum.grenzen.verfahren'), t('bericht.grenzen.grenzen', { ueber: zahl(PULS_UEBER), unter: zahl(PULS_UNTER) }), eigeneGrenze && t('bericht.grenzen.eigenText', { n: zahl(eigeneGrenze) })].filter(Boolean) });
+
     const tests = koepfe.filter((k) => k.test?.art === 'stehen' && nachrichten.has(k.id));
     if (tests.length) {
         const nichts = t('hrv.nichtAuswertbar');
+        const ergebnisse = tests.map((k) => werteStehtestAus(nachrichten.get(k.id), k.test));
+        const mit3015 = ergebnisse.some((e) => e.v3015);          // Spalte nur, wenn wenigstens ein Gurt Schlagabstände lieferte
         teile.push({ titel: t('zeitraum.tests'), tabelle: {
-            kopf: [t('detail.beginn'), t('protokoll.liegepuls'), t('protokoll.groesste'), t('protokoll.gestanden'), t('protokoll.blutdruck')],
-            zeilen: tests.map((k) => {
-                const e = werteStehtestAus(nachrichten.get(k.id), k.test), blutdruck = blutdruckTexte(k.test);
+            kopf: [t('detail.beginn'), t('protokoll.liegepuls'), t('protokoll.groesste'), ...(mit3015 ? [t('protokoll.3015')] : []), t('protokoll.gestanden'), t('protokoll.blutdruck')],
+            zeilen: tests.map((k, i) => {
+                const e = ergebnisse[i], blutdruck = blutdruckTexte(k.test);
                 return [zeitpunkt(k.beginn), e.liegen.puls === null ? nichts : rund(e.liegen.puls),
                     e.groessteAenderung ? t('protokoll.groesste.wert', { aenderung: mitVorzeichen(e.groessteAenderung.wert), minute: zahl(e.groessteAenderung.minute) }) : strich,
+                    ...(mit3015 ? [!e.v3015 ? strich : e.v3015.grund ? t('zeitraum.3015.keine') : zahl(e.v3015.wert, 2)] : []),
                     k.test.stehenAb ? dauerLang(e.stehenDauerS) + (k.test.abgebrochen ? ` (${t('zeitraum.abgebrochen')})` : '') : strich,
                     blutdruck.length ? blutdruck.join('; ') : strich];
             }),
-        }, text: [t('zeitraum.verfahren.tests')] });
+        }, text: [t('zeitraum.verfahren.tests'), mit3015 && t('protokoll.3015.verfahren'), mit3015 && t('zeitraum.3015.grund')].filter(Boolean) });
+    }
+
+    // Puls nach dem Aufrichten im Alltag (Lagesensor; im Kopf jeder Aufzeichnung abgelegt, kern/aufrichten.js) – je Wechsel eine Zeile.
+    // Auch aus Aufzeichnungen, die vor dem Zeitraum begannen (Nacht davor → Aufstehen am Morgen); die Zeitprüfung verhindert Doppeltes.
+    const aufrichten = grenzKoepfe.flatMap((k) => entpackeAufrichten(k.aufrichten)).filter((a) => a.t >= von && a.t <= bis).sort((a, b) => a.t - b.t);
+    if (aufrichten.length) {
+        const nichts = t('hrv.nichtAuswertbar'), vz = (w) => (Math.round(w) >= 0 ? '+' : '−') + zahl(Math.abs(Math.round(w)));
+        const zelle = (a, minute) => { const m = a.minuten.find((x) => x.minute === minute); return !m ? strich : m.puls === null ? nichts : m.aenderung === null ? rund(m.puls) : `${rund(m.puls)} (${vz(m.aenderung)})`; };
+        teile.push({ titel: t('aufrichten.titel'), tabelle: {
+            kopf: [t('zeitraum.spalte.zeitpunkt'), t('protokoll.liegepuls'), ...MINUTEN_ZEIGEN.map((m) => t('aufrichten.spalte.minute', { n: zahl(m) }))],
+            zeilen: aufrichten.map((a) => [zeitpunkt(a.t), a.liegepuls === null ? nichts : rund(a.liegepuls), ...MINUTEN_ZEIGEN.map((m) => zelle(a, m))]),
+        }, text: [t('aufrichten.verfahren')] });
+    }
+
+    // Kurze geführte Messungen (kern/kurztest.js): je Messung eine Zeile – Zahlen mit Verfahren, ohne Normwert.
+    const atmen = koepfe.filter((k) => k.test?.art === 'atmen' && nachrichten.has(k.id));
+    if (atmen.length) {
+        const nichts = t('hrv.nichtAuswertbar');
+        teile.push({ titel: t('zeitraum.atmen'), tabelle: {
+            kopf: [t('detail.beginn'), t('kurz.haltung'), t('kurz.atmen.ruhepuls'), t('kurz.atmen.unterschied'), t('kurz.atmen.ei'), t('kurz.atmen.gewertet')],
+            zeilen: atmen.map((k) => {
+                const e = werteAtmenAus(nachrichten.get(k.id), k.test), mit = e.ausSchlagabstaenden && e.gewertet;
+                return [zeitpunkt(k.beginn), t('kurz.haltung.' + k.test.haltung), e.ruhePuls === null ? nichts : rund(e.ruhePuls),
+                    mit ? rund(e.unterschied) : strich, mit ? zahl(e.ei, 2) : strich, e.ausSchlagabstaenden ? t('hrv.nVon', { n: zahl(e.gewertet), gesamt: zahl(ZYKLEN) }) : strich];
+            }),
+        }, text: [t('kurz.atmen.verfahren')] });
+    }
+    const ruhemessungen = koepfe.filter((k) => k.test?.art === 'ruhe' && nachrichten.has(k.id));
+    if (ruhemessungen.length) {
+        const nichts = t('hrv.nichtAuswertbar');
+        teile.push({ titel: t('zeitraum.ruhe'), tabelle: {
+            kopf: [t('detail.beginn'), t('kurz.haltung'), t('bericht.spalte.puls'), t('kurz.ruhe.rmssd')],
+            zeilen: ruhemessungen.map((k) => {
+                const e = werteRuheAus(nachrichten.get(k.id), k.test);
+                return [zeitpunkt(k.beginn), t('kurz.haltung.' + k.test.haltung), !e.vollstaendig ? t('kurz.zuKurz') : e.puls === null ? nichts : rund(e.puls),
+                    !e.ausSchlagabstaenden ? strich : !e.vollstaendig ? t('kurz.zuKurz') : e.rmssd === null ? nichts : `${rund(e.rmssd)} ms`];
+            }),
+        }, text: [t('kurz.ruhe.verfahren')] });
     }
 
     const marken = koepfe.flatMap((k) => (k.marken ?? []).map((m) => ({ m, k })));

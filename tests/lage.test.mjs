@@ -55,3 +55,10 @@ test('Haltungsverlauf: Abschnitte ohne Spalt; kurzes Aufrichten unter 30 s zähl
     assert.ok(v[0].anteilRuhig > 0.95);
     assert.deepEqual(haltungsVerlauf([]), []);
 });
+
+test('Lage der Aufzeichnung: Einträge mit falscher Zeit weit außerhalb fallen weg, Ränder bleiben', async () => {
+    const { lageDerAufzeichnung } = await import('../app/js/kern/lage.js');
+    const von = 1_000_000, bis = 2_000_000, e = (t) => ({ t, x: -980, y: 0, z: 100, bewegung: 5 });
+    const ein = [e(von - 3600_000), e(von - 4000), e(von), e(bis), e(bis + 5000), e(bis + 5001), e(bis + 30 * 3600_000)];
+    assert.deepEqual(lageDerAufzeichnung(ein, von, bis).map((x) => x.t), [von - 4000, von, bis, bis + 5000]);
+});

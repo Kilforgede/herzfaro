@@ -75,3 +75,40 @@ test('Zusammenfassung: Dauer, Puls, Schläge und Stille – ohne jede Wertung', 
     assert.equal(fasseZusammen([]).dauerS, 0);
     assert.equal(fasseZusammen([{ t: 1, puls: 0, rr: [] }, { t: 2000, puls: 0, rr: [] }]).pulsMittel, null);
 });
+
+test('Eine verlorene Nachricht: die Lückenmarke steht am ersten Schlag danach, nicht zwei Nachrichten später', async () => {
+    const { bildeSchlaege } = await import('../app/js/kern/schlagreihe.js');
+    const { msZuRr } = await import('../app/js/kern/hr-messung.js');
+    // 75 je Minute (800 ms), eine Nachricht je Sekunde, Nachricht 60 geht verloren.
+    const schlaege = Array.from({ length: 199 }, (_, k) => (k + 1) * 800), nachrichten = [], echt = [];
+    let i = 0;
+    for (let s = 1; s <= 120; s++) {
+        const rr = [];
+        while (i < schlaege.length && schlaege[i] <= s * 1000) { rr.push(msZuRr(800)); if (s !== 60) echt.push(schlaege[i]); i++; }
+        if (s !== 60) nachrichten.push({ t: 1e12 + s * 1000, rr });
+    }
+    const r = bildeSchlaege(nachrichten);
+    const wahr = echt.findIndex((x, k) => k > 0 && x - echt[k - 1] > 900);
+    assert.equal(r.nachLuecke.indexOf(1), wahr);
+    assert.equal(r.nachLuecke.reduce((s, x) => s + x, 0), 1);
+    assert.equal(r.luecken.length, 1);
+    // Die neu verankerten Schläge nach der Lücke bilden eine Kette mit den Abständen des Gurts (danach greift die übliche Nachführung).
+    for (let k = wahr + 1; k <= wahr + 2; k++) assert.ok(Math.abs(r.t[k] - r.t[k - 1] - 799.8) < 1, `Schlag ${k}: ${r.t[k] - r.t[k - 1]}`);
+});
+
+test('Verlust kurz vor einer langen Lücke: beide Stellen werden markiert', async () => {
+    const { bildeSchlaege } = await import('../app/js/kern/schlagreihe.js');
+    const { msZuRr } = await import('../app/js/kern/hr-messung.js');
+    const fehlen = new Set([60, 63, 64, 65]);
+    const schlaege = Array.from({ length: 199 }, (_, k) => (k + 1) * 800), nachrichten = [];
+    let i = 0;
+    for (let s = 1; s <= 120; s++) {
+        const rr = [];
+        while (i < schlaege.length && schlaege[i] <= s * 1000) { rr.push(msZuRr(800)); i++; }
+        if (!fehlen.has(s)) nachrichten.push({ t: 1e12 + s * 1000, rr });
+    }
+    const r = bildeSchlaege(nachrichten);
+    assert.equal(r.nachLuecke.reduce((s, x) => s + x, 0), 2);
+    assert.equal(r.luecken.length, 2);
+    for (let k = 1; k < r.t.length; k++) assert.ok(r.t[k] > r.t[k - 1], `Zeit steigt bei ${k}`);
+});

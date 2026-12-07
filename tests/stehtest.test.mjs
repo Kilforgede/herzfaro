@@ -97,3 +97,36 @@ test('Stehtest: Angaben werden gesäubert (auch aus fremden Sicherungen)', () =>
     assert.equal(saeubereTest({ art: 'stehen' }), null);
     assert.equal(saeubereTest(null), null);
 });
+
+test('Verhältnis 30:15: längster Abstand in Schlag 20–40 ÷ kürzester in Schlag 5–25, gezählt ab „Ich stehe“', async () => {
+    const { verhaeltnis3015 } = await import('../app/js/kern/stehtest.js');
+    const { KLASSE } = await import('../app/js/kern/kennzahlen.js');
+    // Bekannte Reihe: 10 Schläge vor dem Aufstehen, danach Schlag k mit Abstand 1000 − 10·k ms bis Schlag 15, dann wieder länger.
+    const rr = [...Array(10).fill(1000), ...Array.from({ length: 60 }, (_, i) => { const k = i + 1; return k <= 15 ? 1000 - 10 * k : 850 + 8 * (k - 15); })];
+    const t = []; let jetzt = 0; for (const r of rr) { jetzt += r; t.push(jetzt); }
+    const reihe = { t: Float64Array.from(t), rrMs: Float32Array.from(rr), nachLuecke: new Uint8Array(rr.length) };
+    const gut = new Uint8Array(rr.length).fill(KLASSE.gut), stehenAb = t[9];
+    const v = verhaeltnis3015(reihe, gut, stehenAb);
+    assert.equal(v.kurz.schlag, 15); assert.equal(v.kurz.ms, 850);
+    assert.equal(v.lang.schlag, 40); assert.equal(v.lang.ms, 850 + 8 * 25);
+    assert.ok(Math.abs(v.wert - 1050 / 850) < 1e-9);
+    // Ein stark abweichender Abstand oder eine Lücke in Schlag 5–40: keine Zahl. Außerhalb (Schlag 3, Schlag 45) zählt nicht.
+    const mit = (i, k) => { const x = Uint8Array.from(gut); x[i] = k; return x; };
+    assert.deepEqual(verhaeltnis3015(reihe, mit(9 + 30, KLASSE.verpasst), stehenAb), { grund: 'ausnahme' });
+    assert.equal(verhaeltnis3015(reihe, mit(9 + 45, KLASSE.verpasst), stehenAb).wert, v.wert);
+    const luecke = { ...reihe, nachLuecke: Uint8Array.from(reihe.nachLuecke, (_, i) => (i === 9 + 5 ? 1 : 0)) };
+    assert.deepEqual(verhaeltnis3015(luecke, gut, stehenAb), { grund: 'luecke' });
+    // Lücke direkt nach dem Tipp (Schlag 1) oder verpasster Schlag in Schlag 1–4 verschieben die Zählung: keine Zahl.
+    const lueckeAm1 = { ...reihe, nachLuecke: Uint8Array.from(reihe.nachLuecke, (_, i) => (i === 10 ? 1 : 0)) };
+    assert.deepEqual(verhaeltnis3015(lueckeAm1, gut, stehenAb), { grund: 'luecke' });
+    assert.deepEqual(verhaeltnis3015(reihe, mit(9 + 2, KLASSE.verpasst), stehenAb), { grund: 'ausnahme' });
+    assert.equal(verhaeltnis3015(reihe, mit(9 + 2, KLASSE.kurzLang), stehenAb).wert, v.wert);
+    assert.deepEqual(verhaeltnis3015(reihe, gut, t[40]), { grund: 'zuWenig' });
+});
+
+test('Verhältnis 30:15 im Messprotokoll: mit Schlagabständen eine Zahl über 1, ohne Abstände oder ohne Aufstehen keine Angabe', () => {
+    const e = werteStehtestAus(nachrichtenFuer({}), zeiten());
+    assert.ok(e.v3015.wert > 1, JSON.stringify(e.v3015));
+    assert.equal(werteStehtestAus(nachrichtenFuer({ mitAbstaenden: false }), zeiten()).v3015, null);
+    assert.equal(werteStehtestAus(nachrichtenFuer({}), { liegenAb: BEGINN, stehenAb: null, ende: null }).v3015, null);
+});

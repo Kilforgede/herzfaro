@@ -1,15 +1,18 @@
 // Ansicht „Bericht“: der Messbericht zu einer Aufzeichnung – zum Drucken (oder als PDF speichern) und als Text zum Kopieren.
 // Bildschirm, Druck und Text kommen aus derselben Liste von Abschnitten (bericht.js).
 import { el, fuelle, setzeText } from './dom.js';
-import { t, zahl, uhrzeit, datumKurz } from '../texte/index.js';
+import { t, zahl, uhrzeit, datumKurz, dauerLang } from '../texte/index.js';
 import { Spur } from './spur.js';
 import { app } from '../app.js';
+import { eigeneGrenze } from './einstellungen.js';
+import { STUNDEN_AB_MS, VERTEILUNG_V } from '../kern/stunden.js';
+import { AUFRICHTEN_V } from '../kern/aufrichten.js';
 import { liesNachrichten, liesLage, liesEkg } from '../speicher/rekorder.js';
 import { ekgStreifen } from './ekg-streifen.js';
-import { MASSSTAEBE, ganzSeiten } from '../kern/ekg.js';
+import { MASSSTAEBE, ganzSeiten, ganzZeilen, ekgDerAufzeichnung } from '../kern/ekg.js';
 import { zeichneGanzSeite, ganzMass } from './ekg-ganz.js';
 import { baueBericht, berichtAlsText } from '../bericht.js';
-import { baueZeitraumBericht, imZeitraum, zeitraumBeginn, eigenerZeitraum, tagText } from '../bericht-zeitraum.js';
+import { baueZeitraumBericht, imZeitraum, zeitraumBeginn, eigenerZeitraum, tagText, hineinreichend } from '../bericht-zeitraum.js';
 import { verdichte, zeitRaster } from '../kern/skala.js';
 import { STILLE_MS } from '../kern/schlagreihe.js';
 import { woerterDerAufzeichnungen, passtZuWort } from '../kern/schlagworte.js';
@@ -17,23 +20,29 @@ import { tagesUebersicht, tagesSaeulen } from '../kern/tage.js';
 import { pulsJeTagBild } from './tage-bild.js';
 
 // Papier für Druck und PDF: Hochformat oder Querformat. Die Seitenregel gilt nur, solange ein Bericht offen ist.
-// Ohne eigene Wahl: Querformat, wenn der Bericht EKG-Streifen hat (10 statt 6 Sekunden je Zeile), sonst Hochformat.
+// Ohne eigene Wahl: Hat der Bericht EKG, stehen die EKG-Seiten quer (10 statt 6 Sekunden je Zeile) und der Text hoch – über benannte
+// Seiten (CSS `page`, Chrome ab 85). Ältere Browser kennen sie nicht und drucken dann alles quer, wie früher.
 const istQuer = (mitEkg) => (app.einstellungen.berichtPapier ? app.einstellungen.berichtPapier === 'quer' : mitEkg);
-function setzePapier(quer) {
+const istGemischt = (mitEkg) => mitEkg && !app.einstellungen.berichtPapier;
+function setzePapier(quer, gemischt = false) {
     let regel = document.getElementById('druck-seite');
     if (quer === null) { regel?.remove(); return; }
     if (!regel) { regel = el('style', { id: 'druck-seite' }); document.head.append(regel); }
-    regel.textContent = `@media print { @page { size: ${quer ? 'landscape' : 'portrait'}; margin: ${quer ? '9mm' : '12mm'}; } }`;
+    regel.textContent = `@media print { @page { size: ${quer ? 'landscape' : 'portrait'}; margin: ${quer ? '9mm' : '12mm'}; } }`
+        + (gemischt ? ' @media print { @page text { size: portrait; margin: 12mm; } .bericht > :not(.mit-streifen) { page: text; } }' : '');
 }
-function papierWahl(quer, beiWahl) {
+// wahl: 'hoch' | 'quer' | '' (gemischt – nur angeboten, wenn der Bericht EKG hat)
+function papierWahl(wahl, beiWahl, mitEkg = false) {
+    const moeglich = [...(mitEkg ? [['', t('bericht.papier.gemischt')]] : []), ['hoch', t('bericht.papier.hoch')], ['quer', t('bericht.papier.quer')]];
     return el('div', { class: 'feld', style: 'margin-top:14px' }, el('span', { text: t('bericht.papier') }),
-        el('div', { class: 'wahl', role: 'group', 'aria-label': t('bericht.papier') }, [[false, t('bericht.papier.hoch')], [true, t('bericht.papier.quer')]].map(([wert, text]) =>
-            el('button', { type: 'button', text, 'aria-pressed': String(wert === quer), beiClick: () => { app.aendereEinstellung({ berichtPapier: wert ? 'quer' : 'hoch' }); beiWahl(); } }))));
+        el('div', { class: 'wahl', role: 'group', 'aria-label': t('bericht.papier') }, moeglich.map(([wert, text]) =>
+            el('button', { type: 'button', text, 'aria-pressed': String(wert === wahl), beiClick: () => { app.aendereEinstellung({ berichtPapier: wert }); beiWahl(); } }))));
 }
+const papierStand = (mitEkg) => (istGemischt(mitEkg) ? '' : istQuer(mitEkg) ? 'quer' : 'hoch');
 
 // Ein Abschnitt des Berichts als Knoten: Zeilen, Tabelle, EKG-Streifen, Absätze.
 function abschnittKnoten(a, ekg = [], quer = false, mass = MASSSTAEBE.ueblich) {
-    return el('section', a.streifen || a.tabelle?.zeilen.length > 12 ? { class: 'bricht' } : {},
+    return el('section', a.streifen ? { class: 'bricht mit-streifen' } : a.tabelle?.zeilen.length > 12 ? { class: 'bricht' } : {},
         el('h2', { class: 'unter', text: a.titel }),
         a.zeilen?.length && el('dl', {}, a.zeilen.map(([was, wert]) => [el('dt', { text: was }), el('dd', { text: wert })])),
         a.tabelle && (a.nurText
@@ -68,11 +77,21 @@ export function ansichtZeitraum() {
     let gilt = true, bericht = null, koepfe = null, lauf = 0;
 
     const zeichne = async () => {
-        setzePapier(istQuer(false)); fuelle(papier, papierWahl(istQuer(false), zeichne));
+        setzePapier(istQuer(false)); fuelle(papier, papierWahl(papierStand(false), zeichne));
         fuelle(wahl, [['7', t('zeitraum.wahl.7')], ['30', t('zeitraum.wahl.30')], ['alles', t('zeitraum.wahl.alles')], ['eigen', t('zeitraum.wahl.eigen')]].map(([wert, text]) =>
             el('button', { type: 'button', text, 'aria-pressed': String(zeitraumWahl === wert), beiClick: () => { zeitraumWahl = wert; zeichne(); } })));
         const meiner = ++lauf, jetzt = Date.now();
-        if (koepfe == null) koepfe = await app.lager.listeAufzeichnungen();
+        if (koepfe == null) {
+            let liste = await app.lager.listeAufzeichnungen();
+            // Fehlt einer Aufzeichnung die Pulsverteilung noch (gerade eingelesen, noch nicht nachgetragen), fehlte sie sonst still in
+            // „Zeit mit Puls über … je Tag“ – erst nachtragen lassen (höchstens zwei Runden; scheitert es, bleibt es beim nächsten Start).
+            for (let i = 0; i < 2 && liste.some((k) => k.status === 'fertig' && (k.verteilung?.v !== VERTEILUNG_V || k.aufrichten?.v !== AUFRICHTEN_V)); i++) {
+                await app.aktualisiereBereiche();
+                if (!gilt || meiner !== lauf) return;
+                liste = await app.lager.listeAufzeichnungen();
+            }
+            koepfe = liste;
+        }
         if (!eigenVon) { eigenVon = tagText(zeitraumBeginn(7, jetzt)); eigenBis = tagText(jetzt); }
         eigen.hidden = zeitraumWahl !== 'eigen';
         if (!eigen.hidden && !eigen.childElementCount) fuelle(eigen,
@@ -92,13 +111,13 @@ export function ansichtZeitraum() {
                     el('button', { class: 'chip', type: 'button', text, 'aria-pressed': String(wort ? passtZuWort({ art: wort }, zeitraumWort) : !zeitraumWort),
                         beiClick: () => { zeitraumWort = wort; zeichne(); } }))),
         ]);
-        const gewaehlt = imZeitraum(zeitraumWort ? koepfe.filter((k) => passtZuWort(k, zeitraumWort)) : koepfe, von, bis);
+        const passend = zeitraumWort ? koepfe.filter((k) => passtZuWort(k, zeitraumWort)) : koepfe, gewaehlt = imZeitraum(passend, von, bis);
         for (const k of gewaehlt) {
             if (!gilt || meiner !== lauf) return;
-            if ((k.marken?.length || k.test?.art === 'stehen') && !geladen.has(k.id)) geladen.set(k.id, await liesNachrichten(app.lager, k.id));
+            if ((k.marken?.length || k.test?.art === 'stehen' || k.test?.art === 'ruhe' || k.test?.art === 'atmen') && !geladen.has(k.id)) geladen.set(k.id, await liesNachrichten(app.lager, k.id));
         }
         if (!gilt || meiner !== lauf) return;
-        bericht = baueZeitraumBericht(gewaehlt, { von, bis: Math.min(bis, jetzt), name: nameFeld.value.trim(), wort: zeitraumWort, jetzt, nachrichten: geladen });
+        bericht = baueZeitraumBericht(gewaehlt, { von, bis: Math.min(bis, jetzt), name: nameFeld.value.trim(), wort: zeitraumWort, jetzt, nachrichten: geladen, eigeneGrenze: app.einstellungen.berichtGrenze, grenzKoepfe: hineinreichend(passend, gewaehlt, von) });
         // Bild „Puls je Tag“ nach dem Abschnitt zum Zeitraum – nur am Bildschirm und im Druck; die Text-Fassung hat die Tabelle „Je Tag“.
         const bild = pulsJeTagBild(tagesSaeulen(tagesUebersicht(gewaehlt), von, Math.min(bis, jetzt)));
         fuelle(blatt, el('h1', { class: 'titel', text: bericht.titel }), el('p', { class: 'lauf klein', style: 'margin-top:6px', text: bericht.hinweis }),
@@ -116,6 +135,8 @@ export function ansichtZeitraum() {
         try { await navigator.clipboard.writeText(text); stand.hidden = false; setzeText(stand, t('bericht.kopiert')); }
         catch { zumSelbstKopieren.value = text; zumSelbstKopieren.hidden = false; stand.hidden = false; setzeText(stand, t('sichern.selbstKopieren')); }
     };
+    const grenzeFeld = el('input', { type: 'number', inputmode: 'numeric', min: 60, max: 220, step: 1, value: app.einstellungen.berichtGrenze ?? '' });
+    grenzeFeld.addEventListener('change', () => { const g = eigeneGrenze(grenzeFeld.value); grenzeFeld.value = g ?? ''; app.aendereEinstellung({ berichtGrenze: g }); zeichne(); });
     zeichne();
     return {
         knoten: [el('section', { class: 'block nicht-drucken' },
@@ -124,6 +145,8 @@ export function ansichtZeitraum() {
             eigen,
             wortWahl,
             el('label', { class: 'feld', style: 'margin-top:14px' }, el('span', { text: t('bericht.nameFeld') }), nameFeld),
+            el('label', { class: 'feld', style: 'margin-top:14px' }, el('span', { text: t('bericht.grenzeFeld') }), grenzeFeld,
+                el('span', { class: 'leise klein', text: t('bericht.grenzeFeld.zeitraum') })),
             papier,
             el('div', { class: 'knopfreihe', style: 'margin-top:14px' },
                 el('button', { class: 'knopf', type: 'button', text: t('bericht.drucken'), beiClick: () => window.print() }),
@@ -152,11 +175,16 @@ export function ansichtBericht(id) {
         const nameFeld = el('input', { type: 'text', maxlength: 80, autocomplete: 'off', value: app.einstellungen.berichtName ?? '' });
         const papier = el('div');
         let bericht = null;
+        const grenzeFeld = el('input', { type: 'number', inputmode: 'numeric', min: 60, max: 220, step: 1, value: app.einstellungen.berichtGrenze ?? '' });
 
         // Auf Wunsch: das ganze EKG verkleinert, ein Blatt je Stunde (ui/ekg-ganz.js). Wird nur neu gezeichnet, wenn sich Wahl oder Papier ändern.
         const ganz = el('section', { class: 'ekg-ganz', hidden: true });
-        const ekgBis = ekg.length ? ekg.at(-1).t + ekg.at(-1).werte.length * ekg.at(-1).schrittMs : 0;
-        const seiten = ekg.length ? ganzSeiten(ekg[0].t, ekgBis) : [];
+        // Nur Minuten mit EKG und nur innerhalb der Aufzeichnung – sonst füllen Stunden ohne EKG Blatt um Blatt mit leeren Zeilen.
+        const aufzEnde = Math.max(kopf.ende ?? 0, nachrichten.at(-1)?.t ?? 0, kopf.beginn) + 5000;
+        const ganzZ = ekg.length ? ganzZeilen(ekg, kopf.beginn - 5000, aufzEnde) : { zeilen: [], ausserhalbMs: 0 };
+        const ekgIn = ekgDerAufzeichnung(ekg, kopf.beginn, aufzEnde - 5000);
+        const ekgBis = ekgIn.length ? ekgIn.at(-1).t + ekgIn.at(-1).werte.length * ekgIn.at(-1).schrittMs : 0;
+        const seiten = ganzSeiten(ganzZ.zeilen);
         let ganzArt = '', ganzLauf = 0, ganzAdressen = [];
         const raeumeGanz = () => { ganzLauf++; for (const a of ganzAdressen) URL.revokeObjectURL(a); ganzAdressen = []; };
         const zeichneGanz = async (quer) => {
@@ -166,7 +194,8 @@ export function ansichtBericht(id) {
             ganz.hidden = !art;
             if (!art) { fuelle(ganz); return; }
             const meiner = ganzLauf, mass = ganzMass(quer), fortschritt = el('p', { class: 'leise klein nicht-drucken', role: 'status' }), blaetter = el('div');
-            fuelle(ganz, el('h2', { class: 'unter nicht-drucken', text: t('bericht.ganz.titel') }), fortschritt, blaetter, el('p', { class: 'lauf klein', text: t('bericht.ganz.hinweis') }));
+            fuelle(ganz, el('h2', { class: 'unter nicht-drucken', text: t('bericht.ganz.titel') }), fortschritt, blaetter, el('p', { class: 'lauf klein', text: t('bericht.ganz.hinweis') }),
+                ganzZ.ausserhalbMs >= 60_000 && el('p', { class: 'lauf klein', text: t('bericht.ganz.ausserhalb', { dauer: dauerLang(ganzZ.ausserhalbMs / 1000) }) }));
             const schrift = getComputedStyle(document.body).fontFamily;
             for (let nr = 0; nr < seiten.length; nr++) {
                 setzeText(fortschritt, t('bericht.ganz.laedt', { nr: zahl(nr + 1), n: zahl(seiten.length) }));
@@ -188,8 +217,8 @@ export function ansichtBericht(id) {
             spur?.entferne();
             const quer = istQuer(ekg.length > 0);
             const massstab = app.einstellungen.berichtMass === 'sparsam' ? 'sparsam' : 'ueblich', mass = MASSSTAEBE[massstab];
-            setzePapier(quer);
-            fuelle(papier, papierWahl(quer, zeichne), ekg.length > 0 && el('div', { class: 'feld', style: 'margin-top:14px' }, el('span', { text: t('bericht.massstab') }),
+            setzePapier(quer, istGemischt(ekg.length > 0));
+            fuelle(papier, papierWahl(papierStand(ekg.length > 0), zeichne, ekg.length > 0), ekg.length > 0 && el('div', { class: 'feld', style: 'margin-top:14px' }, el('span', { text: t('bericht.massstab') }),
                 el('div', { class: 'wahl', role: 'group', 'aria-label': t('bericht.massstab') }, ['ueblich', 'sparsam'].map((wert) =>
                     el('button', { type: 'button', text: t('bericht.massstab.' + wert), 'aria-pressed': String(wert === massstab), beiClick: () => { app.aendereEinstellung({ berichtMass: wert }); zeichne(); } }))),
                 el('p', { class: 'leise klein', text: t('bericht.massstab.text') })),
@@ -198,7 +227,7 @@ export function ansichtBericht(id) {
                         el('button', { type: 'button', text: t(wert ? 'bericht.ganz.an' : 'bericht.ganz.aus'), 'aria-pressed': String(wert === (app.einstellungen.berichtGanz === true)), beiClick: () => { app.aendereEinstellung({ berichtGanz: wert }); zeichne(); } }))),
                     el('p', { class: 'leise klein', text: t('bericht.ganz.text', { n: zahl(seiten.length) }) })));
             zeichneGanz(quer);
-            bericht = baueBericht(kopf, nachrichten, { name: nameFeld.value.trim(), lage, ekg, massstab });
+            bericht = baueBericht(kopf, nachrichten, { name: nameFeld.value.trim(), lage, ekg, massstab, eigeneGrenze: app.einstellungen.berichtGrenze });
             const punkte = nachrichten.filter((n) => n.puls > 0).map((n) => ({ t: n.t, w: n.puls }));
             const ende = kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn, spanne = Math.max(60_000, ende - kopf.beginn), raster = zeitRaster(spanne);
             const streifen = el('div', { class: 'streifen verlauf' });
@@ -219,6 +248,7 @@ export function ansichtBericht(id) {
             }
         };
         nameFeld.addEventListener('change', () => { app.aendereEinstellung({ berichtName: nameFeld.value.trim().slice(0, 80) }); zeichne(); });
+        grenzeFeld.addEventListener('change', () => { const g = eigeneGrenze(grenzeFeld.value); grenzeFeld.value = g ?? ''; app.aendereEinstellung({ berichtGrenze: g }); zeichne(); });
 
         const kopiere = async () => {
             const text = berichtAlsText(bericht);
@@ -231,6 +261,8 @@ export function ansichtBericht(id) {
             el('section', { class: 'block nicht-drucken' },
                 el('button', { class: 'textknopf', type: 'button', text: t('bericht.zurueck'), beiClick: () => app.zeige('detail', id) }),
                 el('label', { class: 'feld', style: 'margin-top:6px' }, el('span', { text: t('bericht.nameFeld') }), nameFeld),
+                (kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn) - kopf.beginn >= STUNDEN_AB_MS && el('label', { class: 'feld', style: 'margin-top:14px' }, el('span', { text: t('bericht.grenzeFeld') }), grenzeFeld,
+                    el('span', { class: 'leise klein', text: t('bericht.grenzeFeld.text') })),
                 papier,
                 el('div', { class: 'knopfreihe', style: 'margin-top:14px' },
                     el('button', { class: 'knopf', type: 'button', text: t('bericht.drucken'), beiClick: () => window.print() }),

@@ -5,6 +5,8 @@ import { el, setzeText } from './dom.js';
 import { t, zahl, uhrDauer } from '../texte/index.js';
 import { app, PULS_FRISCH_MS } from '../app.js';
 import { STEHEN_MS, BLUTDRUCK_NACH_MIN } from '../kern/stehtest.js';
+import { RUHE_GESAMT_MS, ATMEN_RUHIG_MS, ATMEN_GESAMT_MS, ZYKLEN, ZYKLUS_MS, EIN_MS } from '../kern/kurztest.js';
+import { EINSCHWING_MS } from '../kern/anspannung.js';
 import { blattMarke, blattBlutdruck } from './blatt.js';
 import { sekundenTakt } from './takt.js';
 import { zeigeRuhebild } from './ruhebild.js';
@@ -12,7 +14,85 @@ import { zeigeRuhebild } from './ruhebild.js';
 const rest = (ms) => Math.max(0, Math.ceil(ms / 1000) * 1000);      // Restzeit auf ganze Sekunden aufgerundet: zählt von 5:00 bis 0:00
 const UMSTAENDE = ['nuechtern', 'koffein', 'nikotin', 'getrunken', 'kompression', 'medikamente', 'krank', 'schlaf'];
 
-export function ansichtTest() { return app.test ? lauf() : vorbereitung(); }
+export function ansichtTest() {
+    if (app.test) return app.test.art === 'stehen' ? lauf() : kurzLauf();
+    return app.testWahl === 'stehen' ? vorbereitung() : kurzVorbereitung(app.testWahl);
+}
+
+// ── Kurze geführte Messungen (kern/kurztest.js): Ruhemessung und Tiefes Atmen ──
+
+function kurzVorbereitung(art) {
+    const zurueck = el('button', { class: 'textknopf', type: 'button', text: t('test.zurueck'), beiClick: () => app.zeige('messen') });
+    if (!app.verbunden) {
+        return { knoten: [
+            el('section', { class: 'block' }, zurueck, el('h1', { class: 'titel', text: t('kurz.' + art + '.titel') }), el('p', { class: 'lauf leise', style: 'margin-top:12px', text: t('test.ohneGurt') })),
+        ] };
+    }
+    let haltung = art === 'atmen' ? 'sitzend' : 'liegend';
+    const kasten = el('div', { class: 'wahl', role: 'group', 'aria-label': t('kurz.haltung') });
+    const zeichne = () => kasten.replaceChildren(...['liegend', 'sitzend'].map((h) =>
+        el('button', { type: 'button', text: t('kurz.haltung.' + h), 'aria-pressed': String(haltung === h), beiClick: () => { haltung = h; zeichne(); } })));
+    zeichne();
+    const ohneRr = app.quelle?.faehigkeiten?.rr === false;
+    return { knoten: [
+        el('section', { class: 'block' }, zurueck,
+            el('h1', { class: 'titel', text: t('kurz.' + art + '.titel') }),
+            el('p', { class: 'lauf', style: 'margin-top:12px', text: t('kurz.' + art + '.was') }),
+            ohneRr && el('p', { class: 'lauf leise', style: 'margin-top:8px', text: t('kurz.ohneAbstaende') })),
+        el('section', { class: 'block' }, el('h2', { class: 'unter', style: 'margin-bottom:10px', text: t('kurz.haltung') }), kasten,
+            el('p', { class: 'lauf leise klein', style: 'margin-top:8px', text: t('kurz.' + art + '.haltung') })),
+        art === 'atmen' && el('section', { class: 'block' },
+            el('h2', { class: 'unter', style: 'margin-bottom:8px', text: t('kurz.atmen.takt.titel') }),
+            el('p', { class: 'lauf leise', style: 'margin-bottom:12px', text: t('kurz.atmen.takt.text') }),
+            el('button', { class: 'knopf still', type: 'button', text: t('kurz.atmen.takt.probieren'), beiClick: () => app.probiereAtemton() })),
+        el('section', { class: 'block' }, el('button', { class: 'knopf', type: 'button', text: t('kurz.starten'), beiClick: () => app.starteKurztest({ art, haltung }) })),
+    ] };
+}
+
+function kurzLauf() {
+    const test = app.test, art = test.art, phase = test.phase;
+    const uhr = el('div', { class: art === 'atmen' && phase === 'atmen' ? 'zahl atem-wort' : 'zahl', 'aria-live': 'off' }), unterUhr = el('div', { class: 'zahl-einheit' });
+    const puls = el('span', { class: 'wert' });
+    const atem = el('div', { class: 'atem-takt', 'aria-hidden': 'true' }, el('span', { class: 'atem-balken' }));
+    const balken = atem.firstChild;
+    let halbZuletzt = -1;
+    const werte = () => {
+        if (app.test !== test) return;
+        const jetzt = Date.now(), seit = jetzt - test.beginn;
+        const frisch = app.letzterPuls && jetzt - app.letzterPuls.t < PULS_FRISCH_MS;
+        setzeText(puls, frisch ? zahl(app.letzterPuls.w) : '–');
+        if (art === 'ruhe') {
+            setzeText(uhr, uhrDauer(rest(RUHE_GESAMT_MS - seit)));
+            setzeText(unterUhr, t(seit < EINSCHWING_MS ? 'kurz.ruhe.einschwingen.rest' : 'kurz.ruhe.messen.rest'));
+        } else if (phase === 'ruhig') {
+            setzeText(uhr, uhrDauer(rest(ATMEN_RUHIG_MS - seit)));
+            setzeText(unterUhr, t('kurz.atmen.ruhig.rest'));
+        } else {
+            // Ein- und Ausatmen im 5-Sekunden-Wechsel; der Balken wächst beim Einatmen und schrumpft beim Ausatmen (eine Bewegung je Hälfte).
+            const imAtmen = Math.max(0, seit - ATMEN_RUHIG_MS), zyklus = Math.min(ZYKLEN, Math.floor(imAtmen / ZYKLUS_MS) + 1);
+            const halb = Math.floor(imAtmen / EIN_MS), ein = halb % 2 === 0;
+            setzeText(uhr, t(ein ? 'kurz.atmen.ein' : 'kurz.atmen.aus'));
+            setzeText(unterUhr, t('kurz.atmen.zyklus', { n: zahl(zyklus), von: zahl(ZYKLEN), rest: zahl(Math.max(1, Math.ceil((EIN_MS - (imAtmen % EIN_MS)) / 1000))) }));
+            if (halb !== halbZuletzt) { halbZuletzt = halb; balken.style.width = ein ? '100%' : '8%'; }
+        }
+    };
+    const stoppe = sekundenTakt(test.beginn, werte);
+    const titel = art === 'ruhe' ? (phase === 'einschwingen' ? 'kurz.ruhe.einschwingen' : 'kurz.ruhe.messen') : (phase === 'ruhig' ? 'kurz.atmen.ruhig' : 'kurz.atmen.atmen');
+    const gesamt = art === 'ruhe' ? RUHE_GESAMT_MS : ATMEN_GESAMT_MS;
+    return {
+        werte, entferne: stoppe,
+        knoten: [
+            app.quelle?.art === 'uebung' && el('div', { class: 'block live-marke', style: 'margin-bottom:10px' }, el('span', { class: 'uebung-marke', text: t('uebung.marke') })),
+            el('section', { class: 'block' }, el('h1', { class: 'titel', text: t(titel) }), el('p', { class: 'lauf leise', style: 'margin-top:8px', text: t(titel + '.text', { haltung: t('kurz.haltung.' + test.haltung), dauer: uhrDauer(gesamt) }) })),
+            el('div', { class: 'zahlzeile', style: 'margin-top:18px' }, uhr, unterUhr),
+            art === 'atmen' && phase === 'atmen' && el('section', { class: 'block' }, atem),
+            el('section', { class: 'block' }, el('ul', { class: 'zeilen' }, el('li', {}, el('span', { class: 'was', text: t('live.einheit') }), puls))),
+            el('section', { class: 'block knopfreihe' },
+                art === 'ruhe' && el('button', { class: 'knopf still', type: 'button', text: t('ruhebild.knopf'), beiClick: zeigeRuhebild }),
+                el('button', { class: 'textknopf', type: 'button', text: t('kurz.abbrechen'), beiClick: () => app.beendeTest({ abgebrochen: true }) })),
+        ],
+    };
+}
 
 function vorbereitung() {
     if (!app.verbunden) {

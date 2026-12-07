@@ -85,7 +85,9 @@ function live() {
         el('span', { class: 'name', text: t('weg.' + name) }), el('span', { class: 'rechts' }, pfeil()), el('span', { class: 'unten', text: t('weg.' + name + '.dazu') })));
     const wege = el('ul', { class: 'liste wege' },
         !app.rekorder.kopf?.langzeit && weg('langzeit', () => app.zeige('langzeit')),
-        !app.rekorder.kopf?.langzeit && weg('test', () => app.zeige('test')),      // würde die Langzeit-Aufzeichnung beenden
+        !app.rekorder.kopf?.langzeit && weg('test', () => app.waehleTest('stehen')),      // würde die Langzeit-Aufzeichnung beenden
+        !app.rekorder.kopf?.langzeit && weg('ruhe', () => app.waehleTest('ruhe')),
+        !app.rekorder.kopf?.langzeit && weg('atmen', () => app.waehleTest('atmen')),
         weg('meditation', () => app.zeige('meditation')),
         app.zeichnetAuf && weg('ruhebild', zeigeRuhebild));
 

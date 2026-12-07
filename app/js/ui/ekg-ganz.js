@@ -17,7 +17,7 @@ export function ganzMass(quer) {
 /**
  * Zeichnet ein Blatt und gibt es als PNG zurück.
  * @param {Array} bloecke  EKG-Blöcke der Aufzeichnung (entpackeEkg)
- * @param {{von:number, bis:number, zeilen:number}} seite  aus ganzSeiten
+ * @param {{von:number, bis:number, zeilen:number, beginne:number[]}} seite  aus ganzSeiten – beginne = Beginn jeder Zeile (Minuten ohne EKG fehlen)
  * @param {{quer:boolean, zeitText:(ms:number)=>string, marken?:Array<{t:number, text:string}>, schrift?:string}} o
  * @returns {Promise<Blob|null>}
  */
@@ -39,14 +39,22 @@ export async function zeichneGanzSeite(bloecke, seite, { quer, zeitText, marken 
         if (s > 0 && s < 60) { const text = `${s} s`; z.fillText(text, x - z.measureText(text).width / 2, 2.6 * PX); }
     }
 
-    const a = ekgAusschnitt(bloecke, seite.von, seite.bis), jeZeile = GANZ.zeileMs / a.schrittMs, jeUv = (mass.mmJeMv * PX) / 1000;
-    z.strokeStyle = '#000'; z.lineWidth = 1; z.lineJoin = 'round';
+    const jeUv = (mass.mmJeMv * PX) / 1000;
+    z.lineJoin = 'round';
     for (let zeile = 0; zeile < seite.zeilen; zeile++) {
-        const i0 = Math.round(zeile * jeZeile), i1 = Math.round((zeile + 1) * jeZeile), mitte = mittellinie(a.werte, i0, Math.min(i1, a.werte.length));
-        const { min, max } = spaltenMinMax(a.werte, i0, i1, jeZeile, spalten), y0 = grundlinie(zeile);
-        // Uhrzeit vor der ersten Zeile und vor jeder Zeile zu einer vollen 5-Minuten-Marke.
-        const beginn = seite.von + zeile * GANZ.zeileMs;
-        if (zeile === 0 || Math.round(beginn / 60_000) % 5 === 0) { z.fillStyle = '#000'; z.fillText(zeitText(beginn), 0.5 * PX, y0 + 0.8 * PX); }
+        const beginn = seite.beginne[zeile], y0 = grundlinie(zeile);
+        const a = ekgAusschnitt(bloecke, beginn, beginn + GANZ.zeileMs), jeZeile = a.werte.length, mitte = mittellinie(a.werte);
+        const { min, max } = spaltenMinMax(a.werte, 0, jeZeile, jeZeile, spalten);
+        // Uhrzeit vor der ersten Zeile, nach einer Lücke und vor jeder Zeile zu einer vollen 5-Minuten-Marke.
+        const davor = zeile > 0 ? seite.beginne[zeile - 1] : seite.vorige ?? null, nachLuecke = davor !== null && beginn - davor > GANZ.zeileMs;
+        if (zeile === 0 || nachLuecke || Math.round(beginn / 60_000) % 5 === 0) { z.fillStyle = '#000'; z.fillText(zeitText(beginn), 0.5 * PX, y0 + 0.8 * PX); }
+        // Lücke: gestrichelte Linie zwischen den Zeilen – hier fehlen Minuten ohne EKG.
+        if (nachLuecke) {
+            const y = Math.round(y0 - 0.5 * mass.zeile * PX) + 0.5;
+            z.strokeStyle = '#888'; z.lineWidth = 2; z.setLineDash([6, 6]);
+            z.beginPath(); z.moveTo(links, y); z.lineTo(breite - RAND_RECHTS * PX, y); z.stroke(); z.setLineDash([]);
+        }
+        z.strokeStyle = '#000'; z.lineWidth = 1;
         let offen = false;
         z.beginPath();
         for (let sp = 0; sp < spalten; sp++) {
@@ -62,7 +70,9 @@ export async function zeichneGanzSeite(bloecke, seite, { quer, zeitText, marken 
     z.font = `${1.9 * PX}px ${schrift}`;
     for (const m of marken) {
         if (!(m.t >= seite.von && m.t < seite.bis)) continue;
-        const zeile = Math.floor((m.t - seite.von) / GANZ.zeileMs), x = links + ((m.t - seite.von - zeile * GANZ.zeileMs) / 1000) * jeSekunde, y = grundlinie(zeile) - 0.9 * mass.zeile * PX * 0.5;
+        const zeile = seite.beginne.findIndex((b) => m.t >= b && m.t < b + GANZ.zeileMs);
+        if (zeile < 0) continue;                                   // Marke in einer Minute ohne EKG
+        const x = links + ((m.t - seite.beginne[zeile]) / 1000) * jeSekunde, y = grundlinie(zeile) - 0.9 * mass.zeile * PX * 0.5;
         z.fillStyle = '#000';
         z.beginPath(); z.moveTo(x, y + 6); z.lineTo(x - 5, y - 3); z.lineTo(x + 5, y - 3); z.closePath(); z.fill();
         const text = String(m.text ?? '').slice(0, 28), weite = z.measureText(text).width, tx = Math.min(x + 8, breite - weite - 4);

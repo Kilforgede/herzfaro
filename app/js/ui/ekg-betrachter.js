@@ -3,11 +3,11 @@
 // auf den Bildschirm passen. Geladen wird das EKG erst auf Knopfdruck (eine Nacht sind einige Millionen Werte).
 // Die App wertet das EKG nicht aus; der Betrachter zeigt nur.
 import { el, fuelle, setzeText } from './dom.js';
-import { t, uhrzeit } from '../texte/index.js';
+import { t, uhrzeit, dauerLang } from '../texte/index.js';
 import { app } from '../app.js';
 import { liesEkg } from '../speicher/rekorder.js';
 import { ekgStreifen } from './ekg-streifen.js';
-import { MM_JE_S } from '../kern/ekg.js';
+import { MM_JE_S, ekgDerAufzeichnung } from '../kern/ekg.js';
 
 const PX_JE_MM = 3.2, ZEILEN = 6, RAND_MM = 9;
 
@@ -18,9 +18,12 @@ export function ekgBetrachter(kopf) {
 
     const lade = async () => {
         fuelle(inhalt, el('p', { class: 'leise', role: 'status', text: t('ekgSicht.laedt') }));
-        const bloecke = await liesEkg(app.lager, kopf.id);
+        const alle = await liesEkg(app.lager, kopf.id), bloecke = ekgDerAufzeichnung(alle, kopf.beginn, kopf.ende ?? Date.now());
         if (!gilt) return;
-        if (!bloecke.length) { fuelle(inhalt, el('p', { class: 'leise', text: t('ekgSicht.leer') })); return; }
+        // EKG mit einer Zeit außerhalb der Aufzeichnung (falsch gestellte Uhr) wird nicht gezeigt – aber gesagt, wie viel.
+        const drin = new Set(bloecke), weg = alle.reduce((s, b) => (drin.has(b) ? s : s + b.werte.length * b.schrittMs), 0);
+        const ausserhalb = weg >= 1000 && el('p', { class: 'lauf leise klein', style: 'margin-top:12px', text: t('ekgSicht.ausserhalb', { dauer: dauerLang(weg / 1000) }) });
+        if (!bloecke.length) { fuelle(inhalt, el('p', { class: 'leise', text: t('ekgSicht.leer') }), ausserhalb); return; }
         const von = bloecke[0].t, letzter = bloecke.at(-1), bis = letzter.t + letzter.werte.length * letzter.schrittMs;
         // So viele ganze Sekunden je Zeile, wie bei lesbarer Größe auf den Bildschirm passen (mindestens 3, höchstens 10).
         const zeileS = Math.max(3, Math.min(10, Math.floor((inhalt.clientWidth / PX_JE_MM - RAND_MM) / MM_JE_S))), fensterMs = ZEILEN * zeileS * 1000;
@@ -48,7 +51,7 @@ export function ekgBetrachter(kopf) {
             marken.length > 0 && el('div', { style: 'margin-top:12px' }, el('p', { class: 'leise klein', text: t('ekgSicht.zuMarke') }),
                 el('div', { class: 'ekg-betrachter-marken' }, marken.slice(0, 60).map((m) =>
                     el('button', { class: 'textknopf', type: 'button', text: `${uhrzeit(m.t, true)} ${m.text}`, beiClick: () => gehe((m.t - von - fensterMs / 2) / 1000) })))),
-            el('p', { class: 'lauf leise klein', style: 'margin-top:12px', text: t('ekgSicht.massstab') }));
+            el('p', { class: 'lauf leise klein', style: 'margin-top:12px', text: t('ekgSicht.massstab') }), ausserhalb);
         zeichne();
     };
 

@@ -7,6 +7,10 @@ import { Ereignisse } from '../geraet/ereignisse.js';
 import { packePuls, entpackePuls, packeLage, entpackeLage, packeEkg, entpackeEkg } from '../kern/stuecke.js';
 import { fasseZusammen } from '../kern/schlagreihe.js';
 import { ruheFenster, packeRuhe, VERFAHREN_NR } from '../kern/anspannung.js';
+import { pulsVerteilung, VERTEILUNG_V } from '../kern/stunden.js';
+import { aufrichtenAusLage, packeAufrichten, AUFRICHTEN_V } from '../kern/aufrichten.js';
+import { lageDerAufzeichnung } from '../kern/lage.js';
+import { RAND_AUFZEICHNUNG_MS } from '../kern/ekg.js';
 
 const STUECK_MS = 20_000;
 
@@ -46,7 +50,8 @@ export class Rekorder extends Ereignisse {
 
     _haengeAn(quelle) {
         this.#abmelden = [
-            quelle.bei('messung', (m) => { this.#puffer.puls.push({ t: m.t, puls: m.puls, rr: m.rr }); if (m.rr.length && !this.#kopf.hat.abstaende) this._merke({ abstaende: true }); }),
+            // Werte von vor dem Beginn (etwa ein nach einer Bildschirm-Pause noch zurückgehaltener Stoß) gehören nicht hierher.
+            quelle.bei('messung', (m) => { if (m.t < this.#kopf.beginn) return; this.#puffer.puls.push({ t: m.t, puls: m.puls, rr: m.rr }); if (m.rr.length && !this.#kopf.hat.abstaende) this._merke({ abstaende: true }); }),
             quelle.bei('lage', (b) => { this.#puffer.lage.push(b); if (!this.#kopf.hat.lage) this._merke({ lage: true }); }),
             quelle.bei('ekg', (b) => { this.#puffer.ekg.push(b); if (!this.#kopf.hat.ekg) this._merke({ ekg: true }); }),
             quelle.bei('nachgeliefert', (n) => {
@@ -92,9 +97,11 @@ export class Rekorder extends Ereignisse {
     sichere() {
         const kopf = this.#kopf;
         if (!kopf) return this.#sichert;
-        const voll = this.#puffer;
-        this.#puffer = { puls: [], lage: [], ekg: [] };
         this.#sichert = this.#sichert.then(async () => {
+            // Den Puffer erst hier nehmen, wenn der vorige Schreibvorgang fertig ist: Was ein gescheiterter zurückgelegt hat,
+            // steht so vor dem Neueren und wird in der richtigen Reihenfolge geschrieben.
+            const voll = this.#puffer;
+            this.#puffer = { puls: [], lage: [], ekg: [] };
             // Die Nummer zählt erst nach gelungenem Schreiben weiter, und Geschriebenes wird aus dem Rest genommen: Scheitert eine Art,
             // kommt nur sie (und was danach kam) zurück in den Puffer – nichts wird doppelt gesichert, keine Nummer geht verloren.
             const schreibe = async (art, packe) => {
@@ -167,6 +174,8 @@ export class Rekorder extends Ereignisse {
         for (const ab of this.#abmelden) ab();
         this.#abmelden = [];
         await this.sichere();
+        // Scheiterte das letzte Sichern, liegt der Rest wieder im Puffer – noch zweimal versuchen, bevor abgeschlossen wird.
+        for (let versuch = 0; versuch < 2 && (this.#puffer.puls.length || this.#puffer.lage.length || this.#puffer.ekg.length); versuch++) await this.sichere();
         this.#kopf = null;
         const fertig = await schliesseAb(this.#lager, kopf.id, { ende: this.#jetzt(), unterbrochen: false });
         this.melde('stand', null);
@@ -197,41 +206,80 @@ export async function legeAusDateiAn(lager, { nachrichten, beginn, art = '', dat
 
 /** Alle Nachrichten einer Aufzeichnung aus der Ablage. */
 export async function liesNachrichten(lager, id) {
-    return (await lager.liesStuecke(id, 'puls')).flatMap(entpackePuls);
+    return nachZeit((await lager.liesStuecke(id, 'puls')).flatMap(entpackePuls));        // zur Sicherheit nach Zeit (ältere Stücke)
 }
 
 /** Alle Einträge des Lagesensors einer Aufzeichnung (Blockmittel mit Bewegungsmaß); leer, wenn keiner lief. */
 export async function liesLage(lager, id) {
-    return (await lager.liesStuecke(id, 'lage')).flatMap(entpackeLage);
+    return nachZeit((await lager.liesStuecke(id, 'lage')).flatMap(entpackeLage));
+}
+
+/**
+ * Ordnet Blöcke nach ihrer Zeit, falls sie nicht schon geordnet sind. Gespeichert wird in Ankunftsfolge; nach einer eingefrorenen Seite
+ * (Android) oder einem Fortsetzen können Blöcke außer der Reihe stehen – die Auswertung (Ausschnitte, Haltungsverlauf) setzt aber
+ * zeitlich geordnete Blöcke voraus. Die Rohdaten in der Ablage bleiben, wie sie ankamen.
+ */
+export function nachZeit(bloecke) {
+    for (let i = 1; i < bloecke.length; i++) if (bloecke[i].t < bloecke[i - 1].t) return bloecke.slice().sort((a, b) => a.t - b.t);
+    return bloecke;
 }
 
 /** Alle EKG-Blöcke einer Aufzeichnung (Rohsignal in Mikrovolt); leer, wenn kein EKG lief. */
 export async function liesEkg(lager, id) {
-    return (await lager.liesStuecke(id, 'ekg')).flatMap(entpackeEkg);
+    return nachZeit((await lager.liesStuecke(id, 'ekg')).flatMap(entpackeEkg));
 }
 
 async function schliesseAb(lager, id, { ende, unterbrochen }) {
     const nachrichten = await liesNachrichten(lager, id);
     const zusammenfassung = fasseZusammen(nachrichten);
-    const ruhe = await berechneRuhe(lager, id, nachrichten).catch(() => null);
-    return lager.aendereAufzeichnung(id, { status: 'fertig', unterbrochen, ende: ende ?? zusammenfassung.ende ?? null, zusammenfassung, ...(ruhe ? { ruhe } : {}) });
+    // Scheitert das Lesen der Lage, bleiben Ruhe-Fenster und Verteilung leer und werden beim nächsten Start nachgetragen (ergaenzeRuhe) –
+    // nicht mit leerer Lage berechnen und als aktuell speichern.
+    const lage = await liesLage(lager, id).catch(() => null);
+    const ruhe = lage ? await berechneRuhe(lager, id, nachrichten, lage).catch(() => null) : null;
+    const verteilung = lage ? await berechneVerteilung(lager, id, nachrichten, lage).catch(() => null) : null;
+    const aufrichten = lage ? await berechneAufrichten(lager, id, nachrichten, lage).catch(() => null) : null;
+    return lager.aendereAufzeichnung(id, { status: 'fertig', unterbrochen, ende: ende ?? zusammenfassung.ende ?? null, zusammenfassung, ...(ruhe ? { ruhe } : {}), ...(verteilung ? { verteilung } : {}), ...(aufrichten ? { aufrichten } : {}) });
 }
 
 /** Ruhe-Fenster einer Aufzeichnung für den eigenen üblichen Bereich (kern/anspannung.js) – abgeleitet, jederzeit neu berechenbar. */
-export async function berechneRuhe(lager, id, nachrichten = null) {
-    return packeRuhe(ruheFenster(nachrichten ?? await liesNachrichten(lager, id), await liesLage(lager, id)));
+export async function berechneRuhe(lager, id, nachrichten = null, lage = null) {
+    const test = (await lager.liesAufzeichnung(id))?.test ?? null;          // geführte Ruhemessung ohne Lagesensor (kern/kurztest.js)
+    return packeRuhe(ruheFenster(nachrichten ?? await liesNachrichten(lager, id), lage ?? await liesLage(lager, id), test));
+}
+
+/** Pulsverteilung je Tag (kern/stunden.js) – abgeleitet, für den Bericht über einen Zeitraum. */
+export async function berechneVerteilung(lager, id, nachrichten = null, lage = null) {
+    return pulsVerteilung(nachrichten ?? await liesNachrichten(lager, id), lage ?? await liesLage(lager, id));
+}
+
+/** Puls nach dem Aufrichten (kern/aufrichten.js) – abgeleitet, für den Bericht über einen Zeitraum; nicht bei „Liegen und Stehen“. */
+export async function berechneAufrichten(lager, id, nachrichten = null, lage = null) {
+    const kopf = await lager.liesAufzeichnung(id);
+    if (kopf?.test?.art === 'stehen') return packeAufrichten([]);
+    const n = nachrichten ?? await liesNachrichten(lager, id);
+    // Wie Einzelbericht und Einzelansicht: Lage mit falscher Zeit außerhalb der Aufzeichnung zählt nicht.
+    const l = lageDerAufzeichnung(lage ?? await liesLage(lager, id), kopf?.beginn ?? -Infinity, kopf?.ende ?? n.at(-1)?.t ?? Infinity, RAND_AUFZEICHNUNG_MS);
+    return packeAufrichten(aufrichtenAusLage(n, l));
 }
 
 /**
- * Trägt die Ruhe-Fenster bei allen fertigen Aufzeichnungen nach, denen sie fehlen (ältere, eingelesene, anderes Verfahren).
+ * Trägt Ruhe-Fenster und Pulsverteilung bei allen fertigen Aufzeichnungen nach, denen sie fehlen (ältere, eingelesene, anderes Verfahren).
  * @returns {Promise<Array>} alle Köpfe, auf dem neuesten Stand
  */
 export async function ergaenzeRuhe(lager) {
     const koepfe = await lager.listeAufzeichnungen();
     for (let i = 0; i < koepfe.length; i++) {
         const kopf = koepfe[i];
-        if (kopf.status !== 'fertig' || kopf.ruhe?.v === VERFAHREN_NR) continue;
-        try { koepfe[i] = await lager.aendereAufzeichnung(kopf.id, { ruhe: await berechneRuhe(lager, kopf.id) }) ?? kopf; } catch { /* beim nächsten Start noch einmal */ }
+        const ohneRuhe = kopf.ruhe?.v !== VERFAHREN_NR, ohneVerteilung = kopf.verteilung?.v !== VERTEILUNG_V, ohneAufrichten = kopf.aufrichten?.v !== AUFRICHTEN_V;
+        if (kopf.status !== 'fertig' || (!ohneRuhe && !ohneVerteilung && !ohneAufrichten)) continue;
+        try {
+            const nachrichten = await liesNachrichten(lager, kopf.id), lage = await liesLage(lager, kopf.id);
+            koepfe[i] = await lager.aendereAufzeichnung(kopf.id, {
+                ...(ohneRuhe ? { ruhe: await berechneRuhe(lager, kopf.id, nachrichten, lage) } : {}),
+                ...(ohneVerteilung ? { verteilung: await berechneVerteilung(lager, kopf.id, nachrichten, lage) } : {}),
+                ...(ohneAufrichten ? { aufrichten: await berechneAufrichten(lager, kopf.id, nachrichten, lage) } : {}),
+            }) ?? kopf;
+        } catch { /* beim nächsten Start noch einmal */ }
     }
     return koepfe;
 }

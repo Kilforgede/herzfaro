@@ -34,14 +34,18 @@ export class BluetoothGurt extends Quelle {
     #bt; #jetzt; #warte; #bekannt = null;
     #ordner = new Zeitordner(); #ordnerUhr = null; #holtNach = false; #alle = false;
     #geraet = null; #server = null;
-    #gewolltGetrennt = false; #verbindeLaeuft = false; #versuch = 0;
+    #gewolltGetrennt = false; #aufbauLauf = null; #wiederLaeuft = false; #versuch = 0;
     #nachrichtenOhneRr = 0;
     #pmd = null;                       // { steuerung, daten, wartende:Map }
     #pmdUnterwegs = 0;                 // Zusatz-Zugriffe, die gerade laufen
     #pmdFehlerUm = -Infinity;          // Zeitpunkt des letzten gescheiterten Zusatz-Zugriffs
     #reihe = Promise.resolve();        // Zusatz-Zugriffe laufen streng nacheinander: Android verträgt nur einen Bluetooth-Zugriff zugleich
     #hoererSteuerung = (e) => this._beiSteuerAntwort(e.target.value);
-    #hoererDaten = (e) => this._beiDatenblock(e.target.value);
+    #hoererDaten = (e) => this._beiDatenblock(e.target.value, e.ankunft);
+    // Feste Hörer: Chrome gibt nach einem neuen Versuch dieselben Merkmal-Objekte zurück – mit festen Funktionen bleibt es bei einem Hörer
+    // (addEventListener übergeht dieselbe Funktion), sonst käme jede Nachricht doppelt an.
+    #hoererMessung = (e) => this._beiMessung(e.target.value, e.ankunft);
+    #hoererAkku = (e) => { this.akku = e.target.value.getUint8(0); this.melde('akku', this.akku); };
     #strom = { [MESSART.EKG]: null, [MESSART.LAGE]: null };   // je Messart: { rate, vorigerNs, versatzNs } solange der Strom läuft
     #gewuenscht = { ekg: false, lage: 0 };                     // was nach einem Wiederverbinden wieder gestartet werden soll
     #letzteNachricht = 0; #geprueftUm = 0; #waechter = null; #abrissSelbst = false;
@@ -131,11 +135,15 @@ export class BluetoothGurt extends Quelle {
 
     // ───────────────────────── Verbindung ─────────────────────────
 
-    async _aufbauen() {
-        if (this.#verbindeLaeuft) return;
-        this.#verbindeLaeuft = true;
+    // Läuft schon ein Aufbau, warten alle weiteren Aufrufe auf ihn (statt still „geschafft“ zu melden).
+    _aufbauen() {
+        if (!this.#aufbauLauf) this.#aufbauLauf = this._aufbauenEinmal().finally(() => { this.#aufbauLauf = null; });
+        return this.#aufbauLauf;
+    }
+
+    async _aufbauenEinmal() {
         this.setzeZustand(this.#versuch ? 'unterbrochen' : 'verbinde');
-        try {
+        {
             const server = await this.#geraet.gatt.connect();
             this.#server = server;
 
@@ -153,7 +161,7 @@ export class BluetoothGurt extends Quelle {
             this.#ordner.setzeZurueck();                 // nach (Wieder-)Verbinden beginnt die Zählung neu
             // ankunft: Zeitpunkt, zu dem die Nachricht am Gerät ankam, wenn die Umgebung ihn kennt (Android-App, geraet/android-bruecke.js) –
             // dann stimmt die Zeit auch, wenn die Seite kurz eingefroren war. Im Browser fehlt er; dann gilt die eigene Uhr.
-            messung.addEventListener('characteristicvaluechanged', (e) => this._beiMessung(e.target.value, e.ankunft));
+            messung.addEventListener('characteristicvaluechanged', this.#hoererMessung);
             await messung.startNotifications();
 
             // Alles Weitere ist Beiwerk: fehlt es, läuft die Messung trotzdem.
@@ -170,17 +178,14 @@ export class BluetoothGurt extends Quelle {
             // Was vor einem Abriss lief, wird wieder angefordert – nacheinander (die Reihe sorgt dafür).
             if (this.#gewuenscht.ekg && this.faehigkeiten.ekg === 'moeglich') this.starteEkg().catch(() => {});
             if (this.#gewuenscht.lage && this.faehigkeiten.lage === 'moeglich') this.starteLage(this.#gewuenscht.lage).catch(() => {});
-        } finally {
-            this.#verbindeLaeuft = false;
         }
     }
 
     async _leseAkku(server) {
         const dienst = await server.getPrimaryService('battery_service');
         const stand = await dienst.getCharacteristic('battery_level');
-        const setze = (dv) => { this.akku = dv.getUint8(0); this.melde('akku', this.akku); };
-        setze(await stand.readValue());
-        stand.addEventListener('characteristicvaluechanged', (e) => setze(e.target.value));
+        this.#hoererAkku({ target: { value: await stand.readValue() } });
+        stand.addEventListener('characteristicvaluechanged', this.#hoererAkku);
         await stand.startNotifications().catch(() => {});
     }
 
@@ -253,13 +258,20 @@ export class BluetoothGurt extends Quelle {
             for (const name of ['ekg', 'lage']) if (this.faehigkeiten[name] === 'laeuft') this.setzeFaehigkeiten({ [name]: 'moeglich' });
         }
         if (this.#gewolltGetrennt) { this.setzeZustand('getrennt'); return; }
+        const schonWeg = this.zustand === 'unterbrochen';            // Abriss mitten in einem Wiederverbinden: kein zweiter Hinweis
         this.setzeZustand('unterbrochen');
-        this.melde('hinweis', { art: 'verbindung-verloren' });
+        if (!schonWeg) this.melde('hinweis', { art: 'verbindung-verloren' });
         this._wiederVerbinden();
     }
 
     // Innerhalb derselben Sitzung darf ohne neuen Tipp wieder verbunden werden; nach einem Neuladen der Seite nicht.
     async _wiederVerbinden() {
+        if (this.#wiederLaeuft) return;                 // höchstens eine Schleife – ein Abriss mitten im Versuch startet keine zweite
+        this.#wiederLaeuft = true;
+        try { await this._wiederSchleife(); } finally { this.#wiederLaeuft = false; }
+    }
+
+    async _wiederSchleife() {
         while (!this.#gewolltGetrennt && this.zustand === 'unterbrochen') {
             const stufe = WARTE_STUFEN_S[Math.min(this.#versuch, WARTE_STUFEN_S.length - 1)];
             this.#versuch++;
@@ -429,7 +441,9 @@ export class BluetoothGurt extends Quelle {
         }
     }
 
-    _beiDatenblock(dv) {
+    // ankunft wie bei _beiMessung: in der Android-App die native Ankunftszeit – sonst gälte nach einer eingefrorenen Seite die Zeit der
+    // Verarbeitung, und ein Angleichen an die Handy-Uhr (erster Block, Uhr des Gurts springt zurück) verschöbe das EKG um die Pause.
+    _beiDatenblock(dv, ankunft) {
         const block = leseDatenblock(dv);
         if (!block) return;
         const strom = this.#strom[block.messart];
@@ -440,9 +454,14 @@ export class BluetoothGurt extends Quelle {
         // Die Uhr des Gurts ist nicht lesbar und springt zurück: beim ersten Block (und nach einer Lücke) an die Handy-Uhr angleichen.
         // Nach einer Lücke bleibt der Versatz aber stehen, wenn die Uhr des Gurts vorwärts lief und der Block damit nicht in der Zukunft
         // läge: Nach einer Bildschirm-Pause kommen alte Blöcke im Stoß an – ihre Ankunft sagt dann nichts über ihre Zeit.
-        const jetztNs = BigInt(this.#jetzt()) * 1_000_000n;
+        const jetztNs = BigInt(Math.round(Number.isFinite(ankunft) ? ankunft : this.#jetzt())) * 1_000_000n;
+        const vorher = strom.versatzNs;
         if (strom.versatzNs === null) strom.versatzNs = jetztNs - block.zeitNs;
         else if (zeiten.luecke && (block.zeitNs <= strom.vorigerNs || block.zeitNs + strom.versatzNs > jetztNs + 1_000_000_000n)) strom.versatzNs = jetztNs - block.zeitNs;
+        // Fürs technische Protokoll: wann und um wie viel die Zeit von EKG/Lage an die Handy-Uhr angeglichen wurde (Fehlersuche bei
+        // Zeiten außerhalb der Aufzeichnung). Kein Hinweis an die Person.
+        if (strom.versatzNs !== vorher) this.melde('technik', { text: `${block.messart === MESSART.EKG ? 'ekg' : 'lage'} Zeit angeglichen`
+            + (vorher === null ? '' : `, Sprung ${Math.round(Number(strom.versatzNs - vorher) / 1e9)} s`) + (Number.isFinite(ankunft) ? ', Ankunft nativ' : '') });
         strom.vorigerNs = block.zeitNs;
         this.melde(block.messart === MESSART.EKG ? 'ekg' : 'lage', {
             t: Number((zeiten.ersterNs + strom.versatzNs) / 1_000_000n),

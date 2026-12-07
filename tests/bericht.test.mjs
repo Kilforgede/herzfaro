@@ -120,6 +120,37 @@ test('Bericht: eine lange Aufzeichnung bekommt die Stundenübersicht mit Tag und
     assert.match(stunden.zeilen[1][1], /niedrigster 58/);
     const haltung = bericht.abschnitte.find((a) => a.titel === 'Haltung laut Lagesensor');
     assert.deepEqual(haltung.zeilen.slice(-2), [['Mittlerer Puls im Liegen', '58 je Minute'], ['Mittlerer Puls aufrecht', '75 je Minute']]);
+    const grenzen = bericht.abschnitte.find((a) => a.titel === 'Zeit mit Puls über 100 und unter 50');
+    assert.deepEqual(grenzen.tabelle.kopf, ['Lage', 'Messzeit', 'über 100', 'unter 50']);
+    assert.deepEqual(grenzen.tabelle.zeilen.map((z) => z[0]), ['liegend, ruhig', 'aufrecht, ruhig (Sitzen oder Stehen)', 'ohne Lagesensor', 'zusammen']);
+    assert.deepEqual(grenzen.tabelle.zeilen.at(-1), ['zusammen', '3 h 00 min', '0 s', '0 s']);
+    assert.match(grenzen.text.join(' '), /Sheldon.*ACC\/AHA\/HRS 2018/);
+    assert.ok(!grenzen.text.join(' ').includes('{'), 'alle Platzhalter gefüllt');
+    const mitEigener = baueBericht(kopf, nachrichten, { jetzt: beginn + sekunden * 1000, lage, eigeneGrenze: 70 }).abschnitte.find((a) => a.titel === grenzen.titel);
+    assert.equal(mitEigener.tabelle.kopf.at(-1), 'über 70 (eigene Grenze)');
+    assert.deepEqual(mitEigener.tabelle.zeilen.at(-1).slice(-1), ['1 h 30 min']);      // die 90 Minuten mit Puls 75
+    assert.match(mitEigener.text.at(-1), /selbst gewählt/);
+    const ohneLage = baueBericht(kopf, nachrichten, { jetzt: beginn + sekunden * 1000 }).abschnitte.find((a) => a.titel === grenzen.titel);
+    assert.deepEqual(ohneLage.tabelle.zeilen.map((z) => z[0]), ['zusammen']);
+    assert.match(ohneLage.text[0], /Ohne Lagesensor/);
+    assert.match(grenzen.text[0], /In Bewegung/);
     assert.ok(!baueBericht({ ...kopf, ende: beginn + 3600_000 }, nachrichten.slice(0, 3600), {}).abschnitte.some((a) => a.titel === 'Puls je Stunde'));
+    // Ein Lage-Eintrag mit falscher Zeit 30 Stunden später bringt keine zusätzliche Stunde und keinen Haltungs-Abschnitt.
+    const mitAusreisser = baueBericht(kopf, nachrichten, { jetzt: beginn + sekunden * 1000, lage: [...lage, { t: beginn + 30 * 3600_000, x: -980, y: 0, z: 100, bewegung: 5 }] });
+    assert.equal(mitAusreisser.abschnitte.find((a) => a.titel === 'Puls je Stunde').tabelle.zeilen.length, 4);
+    assert.deepEqual(mitAusreisser.abschnitte.find((a) => a.titel === 'Haltung laut Lagesensor').tabelle.zeilen, haltung.tabelle.zeilen);
 });
 
+
+test('Eigene Pulsgrenze: nur ganze Zahlen von 60 bis 220, sonst keine', async () => {
+    const { eigeneGrenze, ladeEinstellungen } = await import('../app/js/ui/einstellungen.js');
+    assert.deepEqual([eigeneGrenze('120'), eigeneGrenze(99.6), eigeneGrenze(''), eigeneGrenze(null), eigeneGrenze(59), eigeneGrenze(221), eigeneGrenze('abc')], [120, 100, null, null, null, null, null]);
+    const speicher = { getItem: () => JSON.stringify({ berichtGrenze: 'x' }) };
+    assert.equal(ladeEinstellungen(speicher).berichtGrenze, null);
+});
+
+test('Dauer: erst auf Minuten runden, dann in Stunden teilen – nie „60 min“', async () => {
+    const { dauerLang } = await import('../app/js/texte/index.js');
+    setzeSprache('de');
+    assert.deepEqual([dauerLang(7170), dauerLang(3599), dauerLang(3540), dauerLang(5400), dauerLang(59)], ['2 h 00 min', '1 h 00 min', '59 min', '1 h 30 min', '59 s']);
+});

@@ -57,7 +57,7 @@ export function uhrDauer(ms) {
 export function dauerLang(sekunden) {
     const s = Math.max(0, Math.round(sekunden));
     if (s < 60) return t('dauer.sekunden', { n: s });
-    const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
+    const minuten = Math.round(s / 60), h = Math.floor(minuten / 60), m = minuten % 60;      // erst runden, dann teilen: nie „1 h 60 min“
     return h ? `${h} h ${String(m).padStart(2, '0')} min` : `${m} min`;
 }
 

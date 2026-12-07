@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { packePuls, entpackePuls, packeLage, entpackeLage, packeEkg, entpackeEkg } from '../app/js/kern/stuecke.js';
 import { SpeicherLager, FORMAT } from '../app/js/speicher/lager.js';
-import { Rekorder, liesNachrichten, schliesseOffeneAb } from '../app/js/speicher/rekorder.js';
+import { Rekorder, liesNachrichten, schliesseOffeneAb, nachZeit } from '../app/js/speicher/rekorder.js';
 import { UebungsSensor } from '../app/js/geraet/simulator.js';
 
 test('Stücke: Puls-Nachrichten kommen unverändert wieder heraus', () => {
@@ -194,4 +194,33 @@ test('Speicherfehler: keine Nummer geht verloren, nichts wird doppelt gesichert;
     assert.equal(stuecke.length, 5, 'Stücke 0, 1, 2, 7 bleiben, das neue kommt als 8 dazu');
     assert.equal(await lager.naechsteNummer(kopf.id, 'puls'), 9);
     await neu.beende();
+});
+
+test('Blöcke außer der Reihe werden beim Lesen nach Zeit geordnet; geordnete bleiben dieselbe Liste', () => {
+    const geordnet = [{ t: 1 }, { t: 2 }, { t: 2 }, { t: 5 }];
+    assert.equal(nachZeit(geordnet), geordnet);
+    const durcheinander = [{ t: 10, n: 'a' }, { t: 30, n: 'b' }, { t: 20, n: 'c' }, { t: 30, n: 'd' }];
+    assert.deepEqual(nachZeit(durcheinander).map((b) => b.n), ['a', 'c', 'b', 'd']);
+    assert.deepEqual(durcheinander.map((b) => b.n), ['a', 'b', 'c', 'd'], 'die gelesene Liste bleibt unverändert');
+    assert.deepEqual(nachZeit([]), []);
+});
+
+test('Sichern scheitert einmal: Stücke bleiben in zeitlicher Reihenfolge, Beenden verliert nichts, Werte von vor dem Beginn fallen weg', async () => {
+    const { Quelle } = await import('../app/js/geraet/ereignisse.js');
+    for (const mitBeende of [false, true]) {
+        const lager = await new SpeicherLager().oeffne(), echt = lager.schreibeStueck.bind(lager);
+        let scheitern = 1;
+        lager.schreibeStueck = async (...a) => { await new Promise((r) => setTimeout(r, 15)); if (scheitern-- > 0) throw new Error('vorübergehend'); return echt(...a); };
+        const q = new Quelle(); let t = 100_000;
+        const sende = (n) => { for (let i = 0; i < n; i++) q.melde('messung', { t: t += 1000, puls: 60, rr: [1024] }); };
+        const r = new Rekorder({ lager, stueckMs: 0, jetzt: () => t });
+        const kopf = await r.beginne(q);
+        q.melde('messung', { t: kopf.beginn - 50_000, puls: 99, rr: [] });       // zurückgehaltener Stoß von vor dem Beginn
+        sende(5); const a = r.sichere();
+        sende(5); const b = r.sichere();
+        if (mitBeende) { sende(5); await r.beende(); } else { await a; await b; sende(5); await r.sichere(); await r.beende(); }
+        const roh = (await lager.liesStuecke(kopf.id, 'puls')).flatMap(entpackePuls).map((n) => n.t);
+        assert.equal(roh.length, 15, `mitBeende=${mitBeende}`);
+        assert.deepEqual(roh, [...roh].sort((x, y) => x - y), `Reihenfolge der Stücke, mitBeende=${mitBeende}`);
+    }
 });

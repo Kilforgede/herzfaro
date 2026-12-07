@@ -426,3 +426,9 @@ div.schalt-zeile { cursor: default; }
 .zeilen > li > * + * { margin-left: 16px; }
 .aufz-stand > * + * { margin-left: 16px; }
 .aufz-stand .laeuft::before { margin-right: 10px; }
+
+/* ── Tiefes Atmen: Takt als Balken, der in 5 s wächst (einatmen) und in 5 s schrumpft (ausatmen) – nur eine Minute lang ── */
+.zahl.atem-wort { font-size: clamp(44px, 13vw, 76px); min-width: 0; margin-right: 12px; }
+.atem-takt { height: 28px; border: 2px solid var(--tinte-3); border-radius: var(--rund); overflow: hidden; }
+.atem-balken { display: block; height: 100%; width: 8%; background: var(--spur); transition: width 5s linear; }
+@media (prefers-reduced-motion: reduce) { .atem-balken { transition: none; } }

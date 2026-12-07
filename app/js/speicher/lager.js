@@ -72,8 +72,9 @@ export class BrowserLager {
         };
         this.#db = await fertig(anfrage);
         this.#db.onversionchange = () => this.#db.close();          // ein anderer Tab bringt eine neuere Fassung mit
-        // Den Browser bitten, die Daten nicht von sich aus zu löschen, wenn der Platz knapp wird.
-        try { await navigator.storage?.persist?.(); } catch {}
+        // Den Browser bitten, die Daten nicht von sich aus zu löschen, wenn der Platz knapp wird. Nicht abwarten: Firefox fragt dafür
+        // die Person, und bis sie antwortet (oder wenn sie die Frage übersieht), bliebe die Ablage sonst zu – kopflose Browser antworten nie.
+        try { navigator.storage?.persist?.()?.catch?.(() => {}); } catch {}
         return this;
     }
 

@@ -26,6 +26,7 @@ export function bildeSchlaege(nachrichten) {
     const zeiten = [], abstaende = [], marken = [], luecken = [];
     let letzter = null;            // Zeitpunkt des letzten Schlags der Kette
     let verdacht = 0;              // Nachrichten in Folge mit fehlender Zeit
+    let verdachtAb = null;         // wo der Verdacht begann: erster Schlag der ersten verdächtigen Nachricht, Kette davor
     let letzteAnkunft = null;
 
     for (const n of nachrichten) {
@@ -40,9 +41,25 @@ export function bildeSchlaege(nachrichten) {
             const fehlt = n.t - (letzter + summe);
             const mittel = summe / ms.length;
             verdacht = fehlt > LUECKE_ANTEIL * mittel ? verdacht + 1 : 0;
-            if (fehlt > LUECKE_SOFORT_MS || verdacht >= LUECKE_NACHRICHTEN) {
+            if (verdacht === 1) verdachtAb = { index: zeiten.length, letzter };
+            if (fehlt > LUECKE_SOFORT_MS) {
+                // Stand schon ein Verdacht über mehrere Nachrichten an, war dort vermutlich auch etwas verloren: ebenfalls markieren.
+                if (verdacht >= LUECKE_NACHRICHTEN && verdachtAb.index < zeiten.length && !marken[verdachtAb.index]) {
+                    marken[verdachtAb.index] = 1;
+                    luecken.push({ von: verdachtAb.letzter, bis: zeiten[verdachtAb.index] - abstaende[verdachtAb.index] });
+                }
                 luecke = true; start = n.t - summe; verdacht = 0;
                 luecken.push({ von: letzter, bis: start });
+            } else if (verdacht >= LUECKE_NACHRICHTEN) {
+                // Bestätigt erst jetzt, entstanden aber vor der ersten verdächtigen Nachricht: Marke dorthin setzen und die Schläge
+                // seither als durchgehende Kette neu verankern, die an der Ankunft dieser Nachricht endet.
+                start = n.t - summe; verdacht = 0;
+                let t = start;
+                for (let k = zeiten.length - 1; k >= verdachtAb.index; k--) { zeiten[k] = t; t -= abstaende[k]; }
+                if (verdachtAb.index < zeiten.length) {
+                    marken[verdachtAb.index] = 1;
+                    luecken.push({ von: verdachtAb.letzter, bis: t });
+                } else { luecke = true; luecken.push({ von: verdachtAb.letzter, bis: start }); }
             } else if (fehlt < -LUECKE_SOFORT_MS) {
                 start = n.t - summe; verdacht = 0;               // Kette der Uhr weit voraus (Uhr gestellt?): neu ansetzen, ohne Lücke zu behaupten
             } else {

@@ -78,13 +78,30 @@ test('EKG-Streifen im sparsamen Maßstab: 60 Sekunden je Streifen, Nahes fällt 
 });
 
 
-test('Gesamtübersicht: Blätter zu 60 Zeilen ab der vollen Minute; je Spalte kleinster und größter Wert', async () => {
-    const { ganzSeiten, spaltenMinMax } = await import('../app/js/kern/ekg.js');
-    const von = 1_750_000_000_000 + 23_000, seiten = ganzSeiten(von, von + 150 * 60_000);
+test('Gesamtübersicht: nur Minuten mit EKG innerhalb der Aufzeichnung, Blätter zu 60 Zeilen; je Spalte kleinster und größter Wert', async () => {
+    const { ganzSeiten, ganzZeilen, spaltenMinMax } = await import('../app/js/kern/ekg.js');
+    const block = (t) => ({ t, schrittMs: 1000 / 130, luecke: false, werte: new Float32Array(73) });
+    const von = 1_750_000_000_000 + 23_000, bloecke = [];
+    for (let t = von; t < von + 150 * 60_000; t += 73_000 / 130) bloecke.push(block(t));
+    const seiten = ganzSeiten(ganzZeilen(bloecke, von, von + 150 * 60_000).zeilen);
     assert.deepEqual(seiten.map((s) => s.zeilen), [60, 60, 31]);
     assert.equal(seiten[0].von % 60_000, 0);
     assert.ok(seiten[0].von <= von && seiten.at(-1).bis >= von + 150 * 60_000);
-    assert.deepEqual(ganzSeiten(5, 5), []);
+    assert.deepEqual(ganzSeiten([]), []);
+    // 3,5 Stunden Aufzeichnung, EKG nur in der ersten und letzten halben Stunde, dazu ein Block mit falscher Uhr 30 Stunden später:
+    // vorher 37 Blätter fast ohne Inhalt, jetzt nur die 60 Minuten mit EKG.
+    const beginn = Date.UTC(2026, 11, 7, 15, 0), ende = beginn + 3.5 * 3600_000, teils = [];
+    for (let t = beginn; t + 73_000 / 130 <= beginn + 1800_000; t += 73_000 / 130) teils.push(block(t));
+    for (let t = ende - 1800_000; t + 73_000 / 130 <= ende; t += 73_000 / 130) teils.push(block(t));
+    teils.push(block(ende + 30 * 3600_000));
+    const z = ganzZeilen(teils, beginn, ende);
+    assert.equal(z.zeilen.length, 60);
+    assert.ok(z.ausserhalbMs > 500 && z.ausserhalbMs < 600, String(z.ausserhalbMs));
+    const s2 = ganzSeiten(z.zeilen);
+    assert.equal(s2.length, 1);
+    assert.equal(s2[0].beginne[30] - s2[0].beginne[29], 2.5 * 3600_000 + 60_000, 'die Lücke von 2,5 Stunden kostet keine Zeile');
+    assert.equal(s2[0].vorige, null);
+    assert.equal(seiten[1].vorige, seiten[0].beginne.at(-1), 'jedes Blatt kennt die letzte Zeile davor – für die Lückenlinie am Blattwechsel');
     const werte = Float32Array.from([0, 5, -3, NaN, NaN, NaN, 7, 8]);
     const { min, max } = spaltenMinMax(werte, 0, 8, 8, 4);
     assert.deepEqual([...min].map((w) => (Number.isNaN(w) ? null : w)), [0, -3, null, 7]);
@@ -103,4 +120,12 @@ test('Kontakt: EKG am Rand des Messbereichs = ohne Kontakt (am H10 beobachtet), 
     assert.equal(kontaktStand([...mit.slice(0, 260), ...ohne.slice(0, 130)]), null, 'ein Drittel am Rand: Stand bleibt');
     assert.equal(kontaktStand([]), null);
     assert.equal(anteilAmRand([0, 15000, -15000, 14999]), 0.5);
+});
+
+test('EKG der Aufzeichnung: Blöcke mit falscher Zeit weit außerhalb fallen weg, Blöcke am Rand bleiben', async () => {
+    const { ekgDerAufzeichnung } = await import('../app/js/kern/ekg.js');
+    const b = (t) => ({ t, schrittMs: 1000 / 130, luecke: false, werte: new Float32Array(73) });
+    const von = 1_000_000, bis = 2_000_000;
+    const bloecke = [b(von - 3000), b(von + 10), b(bis - 100), b(bis + 4000), b(bis + 30 * 3600_000), b(von - 3600_000)];
+    assert.deepEqual(ekgDerAufzeichnung(bloecke, von, bis).map((x) => x.t), [von - 3000, von + 10, bis - 100, bis + 4000]);
 });

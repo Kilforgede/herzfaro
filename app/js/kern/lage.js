@@ -18,7 +18,8 @@
 export const GRENZWINKEL_GRAD = 50;
 export const RUHE_BIS_MG = 20;
 export const VERWEIL_MS = 30_000;
-const ANTEIL_RUHIG = 0.9, LUECKE_MS = 10_000;
+export const ANTEIL_RUHIG = 0.9;
+export const LUECKE_MS = 10_000;
 
 /** Haltung aus einem Blockmittel x, y, z (Tausendstel g). */
 export function haltungAus(x, y, z) {
@@ -86,4 +87,13 @@ export function haltungsVerlauf(eintraege, verweilMs = VERWEIL_MS) {
         if (a.bis - a.von < verweilMs && angrenzend(a, b)) { b.von = a.von; stuecke.splice(i, 1); i--; }
     }
     return stuecke.map((s) => ({ von: s.von, bis: s.bis, haltung: s.haltung, neigungGrad: s.winkel / s.n, anteilRuhig: s.ruhige / s.n }));
+}
+
+/**
+ * Nur die Lage-Einträge in der Zeit der Aufzeichnung (von…bis, mit 5 s Spielraum an den Rändern). Einträge mit falscher Zeit
+ * – Stunden davor oder danach, etwa nach einem Sprung der Uhr des Geräts – brächten sonst leere Stunden und falsche
+ * Haltungs-Abschnitte. Die gespeicherten Rohdaten bleiben unberührt.
+ */
+export function lageDerAufzeichnung(eintraege, von, bis, randMs = 5000) {
+    return eintraege.filter((e) => e.t >= von - randMs && e.t <= bis + randMs);
 }

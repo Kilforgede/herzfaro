@@ -8,6 +8,8 @@ import { rrZuMs } from './kern/hr-messung.js';
 import { bildeSchlaege } from './kern/schlagreihe.js';
 import { letztesFenster, LIVE_FENSTER_MS } from './kern/kennzahlen.js';
 import { STEHEN_MS, BLUTDRUCK_NACH_MIN } from './kern/stehtest.js';
+import { RUHE_GESAMT_MS, ATMEN_RUHIG_MS, ATMEN_GESAMT_MS, ZYKLEN, EIN_MS, HALTUNGEN } from './kern/kurztest.js';
+import { EINSCHWING_MS } from './kern/anspannung.js';
 import { packeLage, entpackeLage } from './kern/stuecke.js';
 import { kontaktStand, KONTAKT_FENSTER_MS } from './kern/ekg.js';
 import { lageImZeitraum } from './kern/lage.js';
@@ -50,10 +52,12 @@ class App extends Ereignisse {
     einstellungen = ladeEinstellungen();
     ansicht = 'messen';        // 'messen' | 'test' | 'verlauf' | 'detail' | 'mehr'
     test = null;               // laufende geführte Messung: Angaben wie in kern/stehtest.js, dazu phase: 'liegen' | 'aufstehen' | 'stehen'
+    testWahl = 'stehen';       // welche geführte Messung die Ansicht „test“ vorbereitet: 'stehen' | 'ruhe' | 'atmen'
     meditation = null;         // laufende geführte Meditation: { welche, titel, beginn, dauerS, teile, ton, aufgezeichnet }
     #stimme = new Stimme(); #halbzeitGesagt = false;
     #letzteMessungT = null;
     #kontaktWeggetippt = false;    // Zeit der letzten Nachricht bei stehender Verbindung – für den Hinweis auf stille Lücken
+    #atemToene = [];           // vorausgeplante Töne des Atemtakts – beim Abbrechen anhalten
     #ton = null; #signalUm = 0; #signalRest = 0; #anspannung = null;
     detailId = null;
     quelle = null;
@@ -76,6 +80,7 @@ class App extends Ereignisse {
     #gibSperreFrei = null;
     #startet = false;          // eine Meditation oder geführte Messung wird gerade begonnen
     fortsetzbar = null;        // Kopf einer eben unterbrochenen Aufzeichnung, die weiterlaufen kann (Seite neu geladen)
+    #bereicheLauf = null; #bereicheNochmal = false;
 
     async starte() {
         this.lager = await oeffneLager();
@@ -174,12 +179,23 @@ class App extends Ereignisse {
     nachAenderung() { this.merkeBestand(); this.aktualisiereBereiche(); }
 
     /** Liest die Ruhe-Fenster aller Aufzeichnungen (und trägt fehlende nach) und bildet daraus die üblichen Bereiche. */
-    async aktualisiereBereiche() {
+    // Läuft schon eine Runde, wird danach genau eine weitere angehängt – nie zwei gleichzeitig (sonst rechnete jede alles doppelt nach).
+    aktualisiereBereiche() {
+        if (this.#bereicheLauf) { this.#bereicheNochmal = true; return this.#bereicheLauf; }
+        this.#bereicheLauf = this._bereicheRunde().finally(() => {
+            this.#bereicheLauf = null;
+            if (this.#bereicheNochmal) { this.#bereicheNochmal = false; this.aktualisiereBereiche(); }
+        });
+        return this.#bereicheLauf;
+    }
+
+    async _bereicheRunde() {
         try {
             const fenster = { echt: [], uebung: [] };
             for (const kopf of await ergaenzeRuhe(this.lager)) if (kopf.status === 'fertig') fenster[kopf.uebung ? 'uebung' : 'echt'].push(...entpackeRuhe(kopf.ruhe));
             const jetzt = Date.now();
             this.bereiche = { echt: ueblicheBereiche(fenster.echt, jetzt), uebung: ueblicheBereiche(fenster.uebung, jetzt) };
+            this.ruheFenster = fenster;                       // für den Verlauf über Tage („Mehr“)
             this.#anspannung = null;
         } catch { /* die Anzeige bleibt dann bei „noch nicht“ */ }
     }
@@ -250,6 +266,9 @@ class App extends Ereignisse {
         this.quelle = quelle;
         this.pulsPunkte = []; this.letzterPuls = null; this.letzterAbstandMs = null; this.juengste = []; this.ekgPunkte = []; this.lage = null; this.lageJuengste = [];
         this.hinweise = this.hinweise.filter((h) => h.art.startsWith('speicher'));
+        // Ereignisse einer Quelle, die nicht mehr die aktuelle ist (gescheitertes Verbinden, getrennt), zählen nicht – sonst kämen
+        // Werte doppelt in Anzeige und Aufzeichnung, wenn eine alte Quelle von sich aus wieder verbindet.
+        const meine = (fn) => (x) => { if (quelle === this.quelle) fn(x); };
         quelle.bei('zustand', () => {
             this._notiere('zustand', quelle.zustand);
             if (quelle.zustand !== 'verbunden') this.#letzteMessungT = null;      // Abriss hat seinen eigenen Hinweis
@@ -258,17 +277,17 @@ class App extends Ereignisse {
             if (quelle === this.quelle && quelle.zustand === 'getrennt') { if (this.test) this.beendeTest({ abgebrochen: true }); else if (this.zeichnetAuf) this.beendeAufzeichnung(); }
             this._neuBeimMessen();
         });
-        quelle.bei('faehigkeiten', () => {
+        quelle.bei('faehigkeiten', meine(() => {
             // Läuft kein EKG mehr, kann es auch nichts über den Kontakt sagen – den Hinweis nicht stehen lassen.
             if (quelle.faehigkeiten.ekg !== 'laeuft' && this.hinweise.some((h) => h.art === 'ekg-ohne-kontakt')) {
                 this.hinweise = this.hinweise.filter((h) => h.art !== 'ekg-ohne-kontakt'); this.melde('hinweise');
             }
             this._notiere('faehigkeiten', JSON.stringify(quelle.faehigkeiten));
             this.melde('werte');
-        });
-        quelle.bei('geraet', () => { this._notiere('geraet', [quelle.geraet.hersteller, quelle.geraet.modell, quelle.geraet.firmware].join(' ')); this.melde('werte'); });
-        quelle.bei('akku', () => this.melde('werte'));
-        quelle.bei('messung', (m) => {
+        }));
+        quelle.bei('geraet', meine(() => { this._notiere('geraet', [quelle.geraet.hersteller, quelle.geraet.modell, quelle.geraet.firmware].join(' ')); this.melde('werte'); }));
+        quelle.bei('akku', meine(() => this.melde('werte')));
+        quelle.bei('messung', meine((m) => {
             // Lange nichts angekommen, obwohl die Verbindung stand: meist hat das Handy die Seite oder App bei ausgeschaltetem Bildschirm
             // angehalten (am Gerät beobachtet 07.12.2026). Technischer Hinweis danach, damit „verbunden“ nicht über eine Lücke täuscht.
             const vor = this.#letzteMessungT;
@@ -285,29 +304,30 @@ class App extends Ereignisse {
             this.juengste.push({ t: m.t, rr: m.rr });
             while (this.juengste.length && this.juengste[0].t < m.t - JUENGSTE_MS) this.juengste.shift();
             this.melde('werte');
-        });
-        quelle.bei('ekg', (block) => {
+        }));
+        quelle.bei('ekg', meine((block) => {
             for (let i = 0; i < block.werte.length; i++) this.ekgPunkte.push({ t: block.t + i * block.schrittMs, w: block.werte[i], bruch: i === 0 && block.luecke });
             const ende = this.ekgPunkte.at(-1).t;
             while (this.ekgPunkte.length && this.ekgPunkte[0].t < ende - EKG_FENSTER_MS - 1000) this.ekgPunkte.shift();
             this._pruefeKontakt(ende);
             this.melde('ekg');
-        });
-        quelle.bei('lage', (block) => {
+        }));
+        quelle.bei('lage', meine((block) => {
             const n = block.werte.length / 3, summe = [0, 0, 0];
             for (let i = 0; i < block.werte.length; i++) summe[i % 3] += block.werte[i];
             this.lage = summe.map((s) => Math.round(s / n));
             this.lageJuengste.push(...entpackeLage(packeLage([block])));          // dieselbe Verdichtung wie beim Speichern
             while (this.lageJuengste.length && this.lageJuengste[0].t < block.t - JUENGSTE_MS) this.lageJuengste.shift();
             this.melde('werte');
-        });
-        quelle.bei('hinweis', (h) => this.hinweis(h.art, h.text));
-        quelle.bei('nachgeliefert', (n) => {
+        }));
+        quelle.bei('hinweis', meine((h) => this.hinweis(h.art, h.text)));
+        quelle.bei('technik', meine((x) => this._notiere('zeit', x.text)));
+        quelle.bei('nachgeliefert', meine((n) => {
             this._notiere('nachgeliefert', `${n.anzahl} Nachrichten über ${Math.round((n.bis - n.von) / 1000)} s`);
             // Kurz stehen lassen, was eingeordnet wurde – dann verschwindet die Zeile.
             if (n.anzahl >= 5) { this.nachholen = { fertig: true, dauerS: Math.round((n.bis - n.von) / 1000) }; this.melde('nachholen'); clearTimeout(this.#nachholenUhr); this.#nachholenUhr = setTimeout(() => { this.nachholen = null; this.melde('nachholen'); }, 6000); }
-        });
-        quelle.bei('nachholen', (n) => { if (n) { clearTimeout(this.#nachholenUhr); this.nachholen = { fertig: false, anzahl: n.anzahl }; this.melde('nachholen'); } else if (this.nachholen && !this.nachholen.fertig) { this.nachholen = null; this.melde('nachholen'); } });
+        }));
+        quelle.bei('nachholen', meine((n) => { if (n) { clearTimeout(this.#nachholenUhr); this.nachholen = { fertig: false, anzahl: n.anzahl }; this.melde('nachholen'); } else if (this.nachholen && !this.nachholen.fertig) { this.nachholen = null; this.melde('nachholen'); } }));
     }
 
     async verbinde(quelle, { fortsetzen = null, leise = false } = {}) {
@@ -317,6 +337,8 @@ class App extends Ereignisse {
         } catch (fehler) {
             if (this.zeichnetAuf) await this.beendeAufzeichnung();
             this.quelle = null;
+            // Die Quelle selbst ausdrücklich beenden: Sonst verbindet sie nach einem Abriss mitten im Aufbau von sich aus wieder.
+            await quelle.trennen?.()?.catch?.(() => {});
             this._regleTakt();
             this.melde('neu');
             if (leise) return;
@@ -493,10 +515,67 @@ class App extends Ereignisse {
 
     _testAngaben() { const { phase: _p, blutdruckGemeldet: _b, ...angaben } = this.test; return angaben; }
 
+    /** Öffnet die Vorbereitung einer geführten Messung: 'stehen' (Liegen und Stehen), 'ruhe' (Ruhemessung), 'atmen' (Tiefes Atmen). */
+    waehleTest(art) { this.testWahl = ['stehen', 'ruhe', 'atmen'].includes(art) ? art : 'stehen'; this.zeige('test'); }
+
+    /**
+     * Beginnt eine kurze geführte Messung (kern/kurztest.js): 'ruhe' – 90 s einschwingen, 2 min messen; 'atmen' – 1 min ruhig,
+     * dann 6 Atemzüge nach Takt (5 s ein, 5 s aus). Braucht einen Tipp des Nutzers (Töne).
+     */
+    async starteKurztest({ art, haltung = 'sitzend' } = {}) {
+        if (!this.verbunden || this.test || this.meditation || this.#startet || this.rekorder.kopf?.langzeit || (art !== 'ruhe' && art !== 'atmen')) return;
+        this.#startet = true;
+        try {
+            this._oeffneTon();
+            if (this.zeichnetAuf) await this.beendeAufzeichnung();
+            const test = { art, haltung: HALTUNGEN.includes(haltung) ? haltung : 'sitzend', beginn: Date.now(), ende: null, abgebrochen: false };
+            this.#gibSperreFrei = await nimmSperre();
+            if (!this.#gibSperreFrei) { this.hinweis('anderes-fenster'); return; }
+            try { await this.rekorder.beginne(this.quelle, { art: t('kurz.' + art + '.name'), test }); }
+            catch { this.#gibSperreFrei(); this.#gibSperreFrei = null; this.hinweis('speicher-voll'); return; }
+            this.test = { ...test, phase: art === 'ruhe' ? 'einschwingen' : 'ruhig' };
+            this.melde('neu');
+        } finally { this.#startet = false; }
+    }
+
+    /** Spielt einmal „ein“ (heller Ton) und „aus“ (tiefer Ton) vor. */
+    probiereAtemton() { this._oeffneTon(); this._atemTakt(1, 1500); }
+
+    // Takt fürs Atmen: alle zwölf Töne gleich zu Beginn vorausplanen – die Tonausgabe hält die Zeit genauer als ein Sekundentakt.
+    // Einatmen: heller Ton, Ausatmen: tiefer Ton.
+    _atemTakt(zyklen = ZYKLEN, einMs = EIN_MS, verzugMs = 0) {
+        const k = this.#ton;
+        if (!k) return;
+        try {
+            if (k.state !== 'running') k.resume?.();
+            const jetzt = k.currentTime + Math.max(0.05, verzugMs / 1000);       // erster Ton genau zum Beginn des Atmens
+            for (let z = 0; z < zyklen; z++) for (const [ab, hz] of [[0, 784], [einMs / 1000, 523]]) {
+                const start = jetzt + (z * 2 * einMs) / 1000 + ab, schwinger = k.createOscillator(), laut = k.createGain();
+                schwinger.type = 'sine'; schwinger.frequency.value = hz;
+                laut.gain.setValueAtTime(0.0001, start); laut.gain.exponentialRampToValueAtTime(0.6, start + 0.04);
+                laut.gain.setValueAtTime(0.6, start + 0.3); laut.gain.exponentialRampToValueAtTime(0.0001, start + 0.45);
+                schwinger.connect(laut).connect(k.destination); schwinger.start(start); schwinger.stop(start + 0.5);
+                this.#atemToene.push(schwinger);
+            }
+            this._notiere('signal', 'atemtakt geplant');
+        } catch { this._notiere('signal', 'atemtakt fehler'); }
+    }
+
     // Jede Sekunde: Phasen weiterschalten, wenn ihre Zeit um ist.
     _testTakt() {
         const test = this.test, jetzt = Date.now();
         if (!test) return;
+        if (test.art === 'ruhe') {
+            if (test.phase === 'einschwingen' && jetzt - test.beginn >= EINSCHWING_MS) { test.phase = 'messen'; this.melde('neu'); }
+            else if (jetzt - test.beginn >= RUHE_GESAMT_MS) this.beendeTest();
+            return;
+        }
+        if (test.art === 'atmen') {
+            if (test.phase === 'ruhig' && jetzt - test.beginn >= ATMEN_RUHIG_MS - 10_000 && !test.taktGeplant) { test.taktGeplant = true; this._atemTakt(ZYKLEN, EIN_MS, test.beginn + ATMEN_RUHIG_MS - jetzt); }
+            if (test.phase === 'ruhig' && jetzt - test.beginn >= ATMEN_RUHIG_MS) { test.phase = 'atmen'; this.melde('neu'); }
+            else if (jetzt - test.beginn >= ATMEN_GESAMT_MS) this.beendeTest();
+            return;
+        }
         if (test.phase === 'liegen' && jetzt - test.liegenAb >= test.liegenSollMs) { test.phase = 'aufstehen'; this.#signalUm = jetzt; this.#signalRest = SIGNAL_WIEDERHOLUNGEN; this._signal(3, 'aufstehen'); this.melde('neu'); }
         // Wer liegt, überhört ein einzelnes Signal leicht: bis zum Tipp „Ich stehe“ wird es einige Male wiederholt.
         else if (test.phase === 'aufstehen' && this.#signalRest > 0 && jetzt - this.#signalUm >= SIGNAL_ABSTAND_MS) { this.#signalUm = jetzt; this.#signalRest--; this._signal(3, 'aufstehen-nochmal'); }
@@ -531,12 +610,17 @@ class App extends Ereignisse {
         if (!test) return;
         this.test = null;
         test.ende = Date.now(); test.abgebrochen = abgebrochen;
-        const { phase: _p, blutdruckGemeldet: _b, ...angaben } = test;
+        const { phase: _p, blutdruckGemeldet: _b, taktGeplant: _g, ...angaben } = test;
         await this.rekorder.setzeTest(angaben).catch(() => {});
-        if (!abgebrochen) this._signal(3, 'fertig');
+        // Die gesprochenen Ansagen „fertig“/„abgebrochen“ sind für „Liegen und Stehen“ geschrieben (hinsetzen, liegen bleiben) –
+        // bei den kurzen Messungen nur der Signalton.
+        if (test.art !== 'stehen') { if (!abgebrochen) this._signal(3); }
+        else if (!abgebrochen) this._signal(3, 'fertig');
         else if (this.einstellungen.stimme) this.#stimme.sprich('abgebrochen', sprache());
-        const kopf = await this.beendeAufzeichnung({ art: t('test.name') });
-        this.hinweis(abgebrochen ? 'test-abgebrochen' : 'test-fertig');
+        for (const schwinger of this.#atemToene) try { schwinger.stop(); } catch { /* schon verklungen */ }
+        this.#atemToene = [];
+        const kopf = await this.beendeAufzeichnung({ art: test.art === 'stehen' ? t('test.name') : t('kurz.' + test.art + '.name') });
+        this.hinweis(test.art !== 'stehen' ? (abgebrochen ? 'kurz-abgebrochen' : 'kurz-fertig') : abgebrochen ? 'test-abgebrochen' : 'test-fertig');
         if (kopf) this.zeige('detail', kopf.id); else this.zeige('messen');
     }
 

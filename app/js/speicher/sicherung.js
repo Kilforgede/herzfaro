@@ -4,7 +4,10 @@
 import { packe, entpacke, alsText, ausText, istTextCode, SicherungsFehler, FORMAT_SICHERUNG } from '../kern/tausch.js';
 import { FORMAT } from './lager.js';
 import { saeubereTest } from '../kern/stehtest.js';
+import { saeubereKurztest } from '../kern/kurztest.js';
 import { saeubereRuhe } from '../kern/anspannung.js';
+import { saeubereVerteilung } from '../kern/stunden.js';
+import { saeubereAufrichten } from '../kern/aufrichten.js';
 import { saeubereMeditation } from '../kern/meditation.js';
 import { saeubereSchlagworte } from '../kern/schlagworte.js';
 
@@ -44,11 +47,14 @@ export function saeubereKopf(roh) {
         nachgeliefert: Array.isArray(roh.nachgeliefert) ? roh.nachgeliefert.filter((n) => n && zahl(n.von) !== null && zahl(n.bis) !== null && zahl(n.anzahl) !== null).slice(0, 2000).map((n) => ({ von: n.von, bis: n.bis, anzahl: n.anzahl })) : [],
         // nur bei fortgesetzten Aufzeichnungen vorhanden (speicher/rekorder.js setzeFort) – fehlt sonst, damit hin und zurück gleich bleibt
         ...(Array.isArray(roh.fortgesetzt) && roh.fortgesetzt.length ? { fortgesetzt: roh.fortgesetzt.filter((f) => f && zahl(f.um) !== null).slice(0, 200).map((f) => ({ um: f.um, vorher: zahl(f.vorher) })) } : {}),
-        test: saeubereTest(roh.test),
+        test: saeubereTest(roh.test) ?? saeubereKurztest(roh.test),
         meditation: saeubereMeditation(roh.meditation),
         langzeit: zahl(roh.langzeit?.zielMs) !== null && roh.langzeit.zielMs > 0 ? { zielMs: Math.min(roh.langzeit.zielMs, 30 * 86_400_000) } : null,
         ...(roh.datei ? { datei: saeubereDatei(roh.datei) } : {}),   // nur bei Aufzeichnungen aus der Datei einer anderen App
         ruhe: saeubereRuhe(roh.ruhe),          // abgeleitet; fehlt es oder passt es nicht, wird es aus den Rohdaten neu berechnet
+        // ebenso abgeleitet; nur vorhanden, wenn schon berechnet – fehlt sonst, damit hin und zurück gleich bleibt
+        ...(saeubereVerteilung(roh.verteilung) ? { verteilung: saeubereVerteilung(roh.verteilung) } : {}),
+        ...(saeubereAufrichten(roh.aufrichten) ? { aufrichten: saeubereAufrichten(roh.aufrichten) } : {}),
         zusammenfassung: z ? {
             beginn: zahlOderNull(z, 'beginn'), ende: zahlOderNull(z, 'ende'), dauerS: zahlOderNull(z, 'dauerS') ?? 0, messzeitS: zahlOderNull(z, 'messzeitS') ?? 0,
             pulsMin: zahlOderNull(z, 'pulsMin'), pulsMax: zahlOderNull(z, 'pulsMax'), pulsMittel: zahlOderNull(z, 'pulsMittel'),

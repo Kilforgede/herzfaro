@@ -90,3 +90,72 @@ test('Eigener Zeitraum: ganze Tage in Ortszeit, vertauschte Tage getauscht, Unle
     const k = kopf('spaet', new Date(2026, 5, 5, 23, 30).getTime());
     assert.equal(imZeitraum([k], z.von, z.bis).length, 1);
 });
+
+test('Zeitraum-Bericht: Zeit über 100, unter 50 und über der eigenen Grenze je Kalendertag, nur Tage im Zeitraum', async () => {
+    const { pulsVerteilung } = await import('../app/js/kern/stunden.js');
+    const nacht = reihe(um(9, 23, 50), 1200, (i) => (i < 600 ? 45 : 110));          // 9.6. 23:50 bis 10.6. 0:10
+    const frueh = reihe(um(5, 10), 600, () => 120);                                    // vor dem Zeitraum
+    const koepfe = [kopf('nacht', um(9, 23, 50), { verteilung: pulsVerteilung(nacht) }), kopf('frueh', um(5, 10), { verteilung: pulsVerteilung(frueh) })];
+    const b = baueZeitraumBericht(koepfe, { von: um(6, 0), bis: um(12, 15), jetzt: um(12, 15), eigeneGrenze: 90 });
+    const g = b.abschnitte.find((a) => a.titel === 'Zeit mit Puls über 100 und unter 50 je Tag');
+    assert.deepEqual(g.tabelle.kopf.slice(1), ['Messzeit', 'über 100', 'unter 50', 'über 90 (eigene Grenze)']);
+    assert.equal(g.tabelle.zeilen.length, 2, 'der 5.6. liegt vor dem Zeitraum');
+    assert.deepEqual(g.tabelle.zeilen.map((z) => z.slice(1)), [['10 min', '0 s', '10 min', '0 s'], ['10 min', '10 min', '0 s', '10 min']]);
+    assert.ok(!verbotene.test(g.text.join(' ')));
+    // ohne Verteilung (ältere Aufzeichnungen vor dem Nachtragen) kein Abschnitt
+    assert.ok(!baueZeitraumBericht([kopf('alt', um(9, 8))], { von: um(6, 0), bis: um(12, 15), jetzt: um(12, 15) }).abschnitte.some((a) => a.titel === g.titel));
+});
+
+test('Zeitraum-Bericht: eine Nacht, die am Abend vor dem ersten Tag begann, zählt für die Zeit über/unter Grenzen mit', async () => {
+    const { pulsVerteilung } = await import('../app/js/kern/stunden.js');
+    const { hineinreichend } = await import('../app/js/bericht-zeitraum.js');
+    const nacht = reihe(um(5, 23, 50), 1200, () => 45);                               // 5.6. 23:50 bis 6.6. 0:10
+    const alle = [kopf('nacht', um(5, 23, 50), { ende: um(6, 0, 10), verteilung: pulsVerteilung(nacht) }), kopf('tag', um(7, 9), { verteilung: pulsVerteilung(reihe(um(7, 9), 60, () => 70)) }),
+        kopf('alt', um(1, 9), { ende: um(1, 10) })];
+    const gewaehlt = imZeitraum(alle, um(6, 0), um(12, 15));
+    assert.deepEqual(gewaehlt.map((k) => k.id), ['tag']);
+    const grenzKoepfe = hineinreichend(alle, gewaehlt, um(6, 0));
+    assert.deepEqual(grenzKoepfe.map((k) => k.id), ['nacht', 'tag']);
+    const b = baueZeitraumBericht(gewaehlt, { von: um(6, 0), bis: um(12, 15), jetzt: um(12, 15), grenzKoepfe });
+    const g = b.abschnitte.find((a) => a.titel === 'Zeit mit Puls über 100 und unter 50 je Tag');
+    assert.deepEqual(g.tabelle.zeilen.map((z) => z.slice(1, 4)), [['10 min', '0 s', '10 min'], ['1 min', '0 s', '0 s']], 'vom 5.6. nichts, vom 6.6. die 10 Minuten nach Mitternacht');
+});
+
+test('Hineinreichende Nacht: Übung und echte Aufzeichnungen werden nicht gemischt', async () => {
+    const { hineinreichend } = await import('../app/js/bericht-zeitraum.js');
+    const alle = [kopf('echtNacht', um(5, 23), { ende: um(6, 1) }), kopf('uebNacht', um(5, 23, 30), { ende: um(6, 1), uebung: true })];
+    assert.deepEqual(hineinreichend(alle, [kopf('uebTag', um(7, 9), { uebung: true })], um(6, 0)).map((k) => k.id), ['uebNacht', 'uebTag']);
+    assert.deepEqual(hineinreichend(alle, [kopf('tag', um(7, 9))], um(6, 0)).map((k) => k.id), ['echtNacht', 'tag']);
+    assert.deepEqual(hineinreichend(alle, [], um(6, 0)).map((k) => k.id), ['echtNacht']);
+});
+
+test('Zeitraum-Bericht: Verhältnis 30:15 als Spalte, sobald eine Messung Schlagabstände hat', () => {
+    const liegenAb = um(10, 9), stehenAb = liegenAb + 300_000, ende = stehenAb + 120_000;
+    // Ein Schlag je Nachricht; nach dem Aufstehen erst kürzer (Schlag 15: 600 ms), dann wieder länger (Schlag 40: 900 ms).
+    const abstand = (k) => (k <= 0 ? 1000 : k <= 15 ? 1000 - 400 * k / 15 : Math.min(900, 600 + 12 * (k - 15)));
+    const n = []; let t = liegenAb, k = -300;
+    while (t < ende) { const ms = abstand(k); t += ms; n.push({ t, puls: Math.round(60000 / ms), rr: [Math.round(ms * 1.024)] }); k = t > stehenAb ? Math.max(k + 1, 1) : k + 1; }
+    const test = { art: 'stehen', variante: 'frei', liegenAb, stehenAb, ende, abgebrochen: false, blutdruck: [], umstaende: [] };
+    const b = baueZeitraumBericht([kopf('s', liegenAb, { art: 'Liegen und Stehen', ende, test })], { von: um(6, 0), bis: um(12, 15), jetzt: um(12, 15), nachrichten: new Map([['s', n]]) });
+    const teil = b.abschnitte.find((a) => a.titel === 'Geführte Messungen „Liegen und Stehen“');
+    const spalte = teil.tabelle.kopf.indexOf('Verhältnis 30:15');
+    assert.ok(spalte > 0);
+    assert.match(teil.tabelle.zeilen[0][spalte], /^1,[45]\d$/);
+    assert.ok(teil.text.some((x) => x.startsWith('Verhältnis 30:15: längster')));
+});
+
+test('Zeitraum-Bericht: Ruhemessung und Tiefes Atmen je als eigene Tabelle', () => {
+    const ab = um(8, 0), n = []; let t = ab;
+    // Abstand schwingt mit 10 s Periode zwischen 800 und 1200 ms
+    while (t < ab + 215_000) { const ms = Math.round(1000 + 200 * Math.sin((2 * Math.PI * (t - ab)) / 10_000)); t += ms; n.push({ t, puls: Math.round(60000 / ms), rr: [Math.round(ms * 1.024)] }); }
+    const atmen = { art: 'atmen', haltung: 'sitzend', beginn: ab, ende: ab + 120_000, abgebrochen: false };
+    const ruhe = { art: 'ruhe', haltung: 'liegend', beginn: ab, ende: ab + 210_000, abgebrochen: false };
+    const b = baueZeitraumBericht([kopf('a', ab, { art: 'Tiefes Atmen', ende: ab + 120_000, test: atmen }), kopf('r', ab + 1, { art: 'Ruhemessung', ende: ab + 210_000, test: ruhe })],
+        { von: um(6, 0), bis: um(12, 15), jetzt: um(12, 15), nachrichten: new Map([['a', n], ['r', n]]) });
+    const ta = b.abschnitte.find((x) => x.titel === 'Tiefes Atmen'), tr = b.abschnitte.find((x) => x.titel === 'Ruhemessungen');
+    assert.ok(ta && tr);
+    assert.equal(ta.tabelle.zeilen[0][1], 'sitzend');
+    assert.match(ta.tabelle.zeilen[0][4], /^1,\d\d$/);
+    assert.equal(tr.tabelle.zeilen[0][1], 'liegend');
+    assert.match(tr.tabelle.zeilen[0][3], /^\d+ ms$/);
+});

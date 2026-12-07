@@ -18,10 +18,12 @@ ergaenze(String.prototype, 'at', function (i) { const z = at.call(this, i); retu
 ergaenze(Object.getPrototypeOf(Int8Array.prototype), 'at', at);
 
 // .findLast(f): letztes Element, für das f wahr ist (Chrome 97)
-ergaenze(Array.prototype, 'findLast', function (f, dies) {
+function findLast(f, dies) {
     for (let i = this.length - 1; i >= 0; i--) if (f.call(dies, this[i], i, this)) return this[i];
     return undefined;
-});
+}
+ergaenze(Array.prototype, 'findLast', findLast);
+ergaenze(Object.getPrototypeOf(Int8Array.prototype), 'findLast', findLast);      // auch für Zahlenreihen (Float64Array …)
 
 // structuredClone: tiefe Kopie (Chrome 98). Reicht für die Daten der App: Objekte, Listen, Zahlen-Listen, Datum, Map, Set.
 ergaenze(globalThis, 'structuredClone', function kopie(w, gesehen = new Map()) {

@@ -4,7 +4,7 @@ import { inAndroidApp } from './geraet/android-bruecke.js';     // zuerst: bilde
 import './ergaenzungen.js';                                    // gleich danach: fehlende Funktionen älterer Browser
 import { el, fuelle, setzeText } from './ui/dom.js';
 import { zeichenSpur, symbol, stilBild } from './ui/zeichen.js';
-import { t, setzeSprache, sprache, SPRACHEN, dauerLang, APP_NAME } from './texte/index.js';
+import { t, setzeSprache, sprache, SPRACHEN, dauerLang, APP_NAME, zahl } from './texte/index.js';
 import { wendeThemaAn, wendeStilAn, STILE } from './ui/einstellungen.js';
 import { Wachhalter, wachhaltenMoeglich } from './ui/wach.js';
 import { Hintergrundton } from './ui/hintergrund.js';
@@ -16,6 +16,8 @@ import { ansichtTest } from './ui/ansicht-test.js';
 import { ansichtBericht, ansichtZeitraum } from './ui/ansicht-bericht.js';
 import { ansichtLangzeit } from './ui/ansicht-langzeit.js';
 import { ansichtMeditation } from './ui/ansicht-meditation.js';
+import { anspannungBild } from './ui/anspannung-bild.js';
+import { tagesVerlauf, haeufigsteZelle, TAGE_MINDESTENS } from './kern/anspannung.js';
 
 const wurzel = document.getElementById('app');
 const wach = new Wachhalter();
@@ -111,12 +113,14 @@ function ansichtMehr() {
                 !inAndroidApp && schalter('hintergrund', 'mehr.hintergrund', { text: t('mehr.hintergrund.text') }))),
         el('section', { class: 'teil' }, el('h2', { class: 'unter block', style: 'margin-bottom:10px', text: t('mehr.gruppe.anzeige') }),
             el('div', { class: 'block gruppe', style: 'margin-bottom:16px' }, mitName(t('mehr.stimme'), wahl([[true, t('mehr.stimme.an')], [false, t('mehr.stimme.aus')]], app.einstellungen.stimme, (k) => setze({ stimme: k }), t('mehr.stimme')))),
-            el('ul', { class: 'schalt-liste' }, schalter('anspannung', 'mehr.anspannung', { text: t('mehr.anspannung.text') }))),
+            el('ul', { class: 'schalt-liste' }, schalter('anspannung', 'mehr.anspannung', { text: t('mehr.anspannung.text') })),
+            app.einstellungen.anspannung && anspannungVerlauf()),
         abschnittSichern(),
         abschnitt(t('mehr.ueber.titel'),
             el('p', { class: 'lauf', text: t('mehr.ueber.text') }),
             el('p', { class: 'lauf', text: t('start.privat') }),
             el('p', { class: 'lauf leise', text: t('mehr.notfall') }),
+            technikProtokoll(),
             // Ein einfacher Verweis – öffnet die Seite nur, wenn man ihn antippt; die App selbst ruft nichts auf.
             el('p', { class: 'lauf leise klein' }, t('mehr.kilforge')),
             el('p', { class: 'lauf leise klein verweise' },
@@ -147,3 +151,34 @@ document.fonts?.ready.then(() => werte());      // Kurven noch einmal zeichnen, 
 app.starte().then(() => {
     if ('serviceWorker' in navigator && !inAndroidApp) navigator.serviceWorker.register('sw.js').catch(() => {});
 });
+
+// „Mehr“ → Anspannung: Verlauf über Tage (kern/anspannung.js: tagesVerlauf) – nur echte Aufzeichnungen, nicht der Übungs-Sensor.
+function anspannungVerlauf() {
+    const fenster = app.ruheFenster?.echt ?? [], jetzt = Date.now(), zelle = haeufigsteZelle(fenster, jetzt);
+    const kasten = el('div', { class: 'block anspannung-verlauf' }, el('h3', { class: 'unter', text: t('anspannung.verlauf.titel') }));
+    const v = zelle ? tagesVerlauf(fenster, jetzt, zelle) : null, bild = v ? anspannungBild(v) : null;
+    if (!bild) {
+        kasten.append(el('p', { class: 'lauf klein leise', text: v?.bereich ? t('anspannung.verlauf.zuletztWenig') : t('anspannung.verlauf.fehlt', { n: zahl(TAGE_MINDESTENS) }) }));
+        return kasten;
+    }
+    const [haltung, zeit] = zelle.split('-');
+    kasten.append(
+        el('p', { class: 'lauf' }, v.stufe ? t('anspannung.verlauf.stand', { stufe: t('anspannung.' + v.stufe), haltung: t('lage.' + haltung), zeit: t('anspannung.zeit.' + zeit) })
+            : t('anspannung.verlauf.ohneStand', { haltung: t('lage.' + haltung), zeit: t('anspannung.zeit.' + zeit) })),
+        bild,
+        el('p', { class: 'lauf klein leise', text: t('anspannung.verlauf.erklaerung') }));
+    return kasten;
+}
+
+// „Mehr“ → Technisches Protokoll dieser Sitzung (app.protokoll): Verbindungszustände, Geräteangaben, Hinweise, Zeitangleichungen –
+// keine Messwerte. Bleibt auf dem Gerät; wer bei der Fehlersuche helfen will, kopiert es selbst.
+function technikProtokoll() {
+    const feld = el('textarea', { class: 'code', readonly: true, rows: 8, 'aria-label': t('mehr.technik') });
+    const kasten = el('details', { class: 'aufklapp' }, el('summary', { text: t('mehr.technik') }), el('p', { class: 'lauf klein leise', text: t('mehr.technik.text') }), feld);
+    kasten.addEventListener('toggle', () => {
+        if (!kasten.open) return;
+        const zwei = (n) => String(n).padStart(2, '0'), zeit = (ms) => { const d = new Date(ms); return `${zwei(d.getHours())}:${zwei(d.getMinutes())}:${zwei(d.getSeconds())}`; };
+        feld.value = app.protokoll.slice(-300).map((e) => `${zeit(e.t)} ${e.was} ${e.mehr}`).join('\n') || t('mehr.technik.leer');
+    });
+    return kasten;
+}

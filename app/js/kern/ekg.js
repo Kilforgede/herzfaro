@@ -109,18 +109,47 @@ export function mittellinie(werte, von = 0, bis = werte.length) {
 // ── Gesamtübersicht: das ganze EKG stark verkleinert (nur auf Wunsch im Bericht) ──
 // Eine Zeile je Minute, 60 Zeilen je Blatt – also ein Blatt je Stunde. Der Maßstab ist eine Festlegung dieser App für das
 // Durchsehen, keine Norm (wissenschaft.md: „Ganzes EKG verkleinert“); zum Ausmessen sind die Streifen da.
+/** Spielraum an den Rändern der Aufzeichnung: ein Block, der kurz vor dem Beginn anfängt oder kurz nach dem Ende aufhört, gehört dazu. */
+export const RAND_AUFZEICHNUNG_MS = 5000;
+
+/**
+ * Nur die EKG-Blöcke, die in die Zeit der Aufzeichnung fallen (von…bis, mit RAND_AUFZEICHNUNG_MS Spielraum). Ein Block mit falscher Zeit
+ * – Stunden davor oder danach – würde sonst Schieber, Streifen und Übersicht über die ganze Spanne dehnen. Die Rohdaten bleiben unberührt.
+ */
+export function ekgDerAufzeichnung(bloecke, von, bis) {
+    return bloecke.filter((b) => b.t + b.werte.length * b.schrittMs > von - RAND_AUFZEICHNUNG_MS && b.t < bis + RAND_AUFZEICHNUNG_MS);
+}
+
 export const GANZ = Object.freeze({ zeileMs: 60_000, zeilenJeSeite: 60, mmJeMv: 2.5, hoechstensSeiten: 24 * 8 });
 
 /**
- * Teilt die Zeit von von bis bis in Blätter: jedes mit `zeilenJeSeite` Zeilen zu `zeileMs`, die erste Zeile beginnt an der vollen Minute.
- * @returns {Array<{von:number, bis:number, zeilen:number}>}  bis = Ende der letzten Zeile des Blatts
+ * Die Zeilen der Übersicht: Beginn jeder Minute, in der EKG ankam – nur innerhalb der Aufzeichnung (von…bis). Minuten ohne EKG
+ * (Gerät ohne EKG-Strom, Funklücke, Bildschirm aus) bekommen keine leere Zeile; vorher füllten sie Blatt um Blatt mit nichts.
+ * EKG-Blöcke außerhalb der Aufzeichnung (falscher Zeitstempel) werden nicht gedruckt, aber gezählt, damit der Bericht es sagt.
+ * @returns {{zeilen:number[], ausserhalbMs:number}}
  */
-export function ganzSeiten(von, bis, zeileMs = GANZ.zeileMs, zeilenJeSeite = GANZ.zeilenJeSeite) {
-    if (!(bis > von) || !(zeileMs > 0) || !(zeilenJeSeite >= 1)) return [];
-    const beginn = Math.floor(von / zeileMs) * zeileMs, zeilen = Math.min(Math.ceil((bis - beginn) / zeileMs), GANZ.hoechstensSeiten * zeilenJeSeite), seiten = [];
-    for (let z = 0; z < zeilen; z += zeilenJeSeite) {
-        const n = Math.min(zeilenJeSeite, zeilen - z);
-        seiten.push({ von: beginn + z * zeileMs, bis: beginn + (z + n) * zeileMs, zeilen: n });
+export function ganzZeilen(bloecke, von, bis, zeileMs = GANZ.zeileMs) {
+    const minuten = new Set();
+    let ausserhalbMs = 0;
+    for (const b of bloecke) {
+        const a = b.t, e = b.t + b.werte.length * b.schrittMs;
+        if (!(e > von && a < bis)) { if (e > a) ausserhalbMs += e - a; continue; }
+        for (let m = Math.floor(Math.max(a, von) / zeileMs) * zeileMs; m < Math.min(e, bis); m += zeileMs) minuten.add(m);
+    }
+    return { zeilen: [...minuten].sort((x, y) => x - y).slice(0, GANZ.hoechstensSeiten * GANZ.zeilenJeSeite), ausserhalbMs };
+}
+
+/**
+ * Teilt die Zeilen (Beginn je Minute, aufsteigend; aus ganzZeilen) in Blätter zu `zeilenJeSeite` Zeilen.
+ * @returns {Array<{von:number, bis:number, zeilen:number, beginne:number[], vorige:number|null}>}  bis = Ende der letzten Zeile des Blatts;
+ *          vorige = Beginn der letzten Zeile des Blatts davor (damit eine Lücke genau am Blattwechsel markiert wird)
+ */
+export function ganzSeiten(zeilen, zeileMs = GANZ.zeileMs, zeilenJeSeite = GANZ.zeilenJeSeite) {
+    if (!(zeileMs > 0) || !(zeilenJeSeite >= 1)) return [];
+    const seiten = [];
+    for (let z = 0; z < zeilen.length; z += zeilenJeSeite) {
+        const beginne = zeilen.slice(z, z + zeilenJeSeite);
+        seiten.push({ von: beginne[0], bis: beginne.at(-1) + zeileMs, zeilen: beginne.length, beginne, vorige: z > 0 ? zeilen[z - 1] : null });
     }
     return seiten;
 }

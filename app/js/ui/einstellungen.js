@@ -9,8 +9,9 @@ export const STILE = Object.freeze(['papier', 'koralle', 'meer', 'flieder', 'zit
 const STANDARD = Object.freeze({ sprache: null, thema: 'auto', stil: 'papier', wach: true, sofort: true, lageAuto: true, ekgAuto: true, anspannung: true, hintergrund: false, stimme: true, marken: [], arten: [], schlagworte: [],
     berichtName: '',                                // Name auf dem Bericht – bleibt auf diesem Gerät
     berichtMass: 'ueblich',                         // Maßstab der EKG-Streifen im Bericht: 'ueblich' | 'sparsam' (kern/ekg.js: MASSSTAEBE)
-    berichtPapier: '',                              // 'hoch' | 'quer' | '' = selbst wählen lassen (quer, wenn der Bericht EKG-Streifen hat)
+    berichtPapier: '',                              // 'hoch' | 'quer' | '' = selbst wählen lassen (mit EKG: Text hoch, EKG quer; sonst hoch)
     berichtGanz: false,                             // true = das ganze EKG verkleinert an den Bericht hängen (ui/ekg-ganz.js)
+    berichtGrenze: null,                            // eigene Pulsgrenze für den Bericht (Schläge je Minute, 60–220) oder null
 });
 
 export function ladeEinstellungen(speicher = globalThis.localStorage) {
@@ -31,9 +32,16 @@ export function ladeEinstellungen(speicher = globalThis.localStorage) {
     e.berichtPapier = e.berichtPapier === 'hoch' || e.berichtPapier === 'quer' ? e.berichtPapier : '';
     e.berichtMass = e.berichtMass === 'sparsam' ? 'sparsam' : 'ueblich';
     e.berichtGanz = e.berichtGanz === true;
+    e.berichtGrenze = eigeneGrenze(e.berichtGrenze);
     delete e.pruefSenden; delete e.pruefGesendet;      // Reste der früheren Testfassung (Prüfdaten) – nicht mehr gebraucht
     for (const liste of ['marken', 'arten', 'schlagworte']) e[liste] = Array.isArray(e[liste]) ? e[liste].filter((w) => typeof w === 'string').slice(0, 12) : [];
     return e;
+}
+
+/** Eigene Pulsgrenze: ganze Zahl von 60 bis 220, sonst null (keine). */
+export function eigeneGrenze(wert) {
+    const n = Math.round(Number(wert));
+    return wert !== null && wert !== '' && Number.isFinite(n) && n >= 60 && n <= 220 ? n : null;
 }
 
 export function speichereEinstellungen(einstellungen, speicher = globalThis.localStorage) {
