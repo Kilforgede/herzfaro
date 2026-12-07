@@ -10,11 +10,16 @@ import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.PowerManager;
 
 /**
  * Vordergrund-Dienst „Herzfaro ist verbunden“. Er tut selbst nichts außer da zu sein: Solange er läuft, gilt die App für Android
  * als aktiv, und die Bluetooth-Verbindung (Funk) samt Seite bleibt auch bei ausgeschaltetem Bildschirm am Leben.
  * Läuft vom Verbinden bis zum Trennen durch den Nutzer.
+ *
+ * Dazu hält er eine Teil-Wachsperre (Prozessor an, Bildschirm darf aus): Ohne sie legt Android den Prozessor einige Minuten nach
+ * dem Ausschalten des Bildschirms schlafen, wenn das Handy nicht lädt – die Verbindung bleibt dann stehen, aber die Werte des Gurts
+ * gehen verloren (am Zweithandy, Android 8.1, beobachtet 07.12.2026: ab 5 Minuten nach „Bildschirm aus“ 37 Minuten ohne Werte).
  */
 public final class MessDienst extends Service {
 
@@ -22,6 +27,8 @@ public final class MessDienst extends Service {
     private static final int NUMMER = 1;
 
     private static volatile boolean laeuft;
+    private static final long SPERRE_HOECHSTENS_MS = 60L * 60 * 60 * 1000;   // Sicherung: auch eine 48-h-Aufzeichnung passt hinein
+    private PowerManager.WakeLock sperre;
 
     /**
      * Startet den Dienst, falls er noch nicht läuft. Beim Wiederverbinden nach einem Abriss bei ausgeschaltetem Bildschirm läuft er
@@ -63,6 +70,14 @@ public final class MessDienst extends Service {
                 .build();
         if (Build.VERSION.SDK_INT >= 29) startForeground(NUMMER, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE);
         else startForeground(NUMMER, n);
+        if (sperre == null) {
+            PowerManager pm = getSystemService(PowerManager.class);
+            if (pm != null) {
+                sperre = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "herzfaro:messen");
+                sperre.setReferenceCounted(false);
+                sperre.acquire(SPERRE_HOECHSTENS_MS);
+            }
+        }
         laeuft = true;
         return START_NOT_STICKY;
     }
@@ -70,6 +85,8 @@ public final class MessDienst extends Service {
     @Override
     public void onDestroy() {
         laeuft = false;
+        if (sperre != null && sperre.isHeld()) sperre.release();
+        sperre = null;
         super.onDestroy();
     }
 
