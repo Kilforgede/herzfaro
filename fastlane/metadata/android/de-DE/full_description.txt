@@ -2,7 +2,7 @@
 <ul>
 <li>Aufzeichnungen mit freier Art, Schlagworten und Marken (Beschwerden, Medikament, Lagewechsel …)</li>
 <li>Geführte Messungen wie „Liegen und Stehen“ als Messprotokoll</li>
-<li>Langzeit-Aufzeichnung; misst mit Dauer-Benachrichtigung auch bei ausgeschaltetem Bildschirm weiter</li>
+<li>Langzeit-Aufzeichnung; versucht mit Dauer-Benachrichtigung auch bei ausgeschaltetem Bildschirm weiterzumessen – wie lange das klappt, hängt vom Handy und seinen Stromspar-Einstellungen ab, Lücken stehen im Bericht</li>
 <li>Sachlicher Messbericht zum Drucken oder als PDF, mit Verfahren und Messgüte</li>
 <li>Schlagabstände aus Dateien anderer Apps einlesen</li>
 <li>Deutsch und Englisch, helle und dunkle Ansicht</li>

@@ -2,7 +2,7 @@
 <ul>
 <li>Recordings with a free type, tags and markers (symptoms, medication, change of position …)</li>
 <li>Guided measurements such as “lying and standing” as a measurement protocol</li>
-<li>Long-term recording; keeps measuring with the screen off, shown by a persistent notification</li>
+<li>Long-term recording; tries to keep measuring with the screen off, shown by a persistent notification – how long this works depends on the phone and its battery settings, gaps are listed in the report</li>
 <li>Factual report to print or save as PDF, with methods and signal quality</li>
 <li>Import beat-to-beat intervals from files of other apps</li>
 <li>German and English, light and dark theme</li>

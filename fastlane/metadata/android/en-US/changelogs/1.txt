@@ -1,1 +1,1 @@
-First version: the same Herzfaro as in the browser, with native Bluetooth and measuring while the screen is off. No internet permission.
+First version: the same Herzfaro as in the browser, with native Bluetooth, a persistent notification while the screen is off and automatic reconnection. No internet permission.

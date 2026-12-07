@@ -1,1 +1,1 @@
-Erste Fassung: dieselbe Herzfaro-Seite wie im Browser, mit eigenem Bluetooth und Messung bei ausgeschaltetem Bildschirm. Ohne Internet-Berechtigung.
+Erste Fassung: dieselbe Herzfaro-Seite wie im Browser, mit eigenem Bluetooth, Dauer-Benachrichtigung bei ausgeschaltetem Bildschirm und selbstständigem Wiederverbinden. Ohne Internet-Berechtigung.
