@@ -10,4 +10,5 @@
     <string name="ohne_name">(ohne Namen)</string>
     <string name="keine_app">Keine App gefunden, die das öffnen kann.</string>
     <string name="standort_aus">Zum Suchen nach Bluetooth-Geräten braucht Android den eingeschalteten Standort (Herzfaro fragt ihn nicht ab). Einschalten, dann noch einmal versuchen.</string>
+    <string name="suche_fehler">Die Gerätesuche ist fehlgeschlagen (Code %1$d). Bitte kurz warten und noch einmal versuchen.</string>
 </resources>

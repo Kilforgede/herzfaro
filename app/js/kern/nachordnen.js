@@ -29,10 +29,10 @@ export class Zeitordner {
     /** So viele Nachrichten sind gerade zurückgehalten (für die Anzeige „holt Messwerte nach“). */
     get haeltAnzahl() { return this.#halte.length; }
     /** So lange ohne neue Nachricht, bis das Zurückgehaltene freigegeben wird: länger, solange der Stoß für die Pause noch zu klein ist. */
-    get abschlussMs() { return this.#vollstaendig() ? ABSCHLUSS_MS : STOCKUNG_MS; }
+    get abschlussMs() { return this._vollstaendig() ? ABSCHLUSS_MS : STOCKUNG_MS; }
 
     // Füllt das Zurückgehaltene die Pause (oder ist es sogar mehr)? Dann ist der Stoß zu Ende.
-    #vollstaendig() {
+    _vollstaendig() {
         const n = this.#halte.length;
         return n > 0 && (this.#halte[n - 1].an - this.#letzteZeit) / n <= SOLL_BIS * this.#takt;
     }
@@ -48,8 +48,8 @@ export class Zeitordner {
         this.#letzteAn = an;
         if (this.#halte.length) {
             if (pause < STOSS_MS && pause >= 0) { this.#halte.push({ nachricht, an }); return aus; }      // der Stoß geht weiter
-            if (pause >= 0 && pause < STOCKUNG_MS && !this.#vollstaendig()) { this.#halte.push({ nachricht, an }); return aus; }   // kurze Stockung im Stoß
-            this.#gibFrei(aus);                                                               // der Stoß ist vorbei
+            if (pause >= 0 && pause < STOCKUNG_MS && !this._vollstaendig()) { this.#halte.push({ nachricht, an }); return aus; }   // kurze Stockung im Stoß
+            this._gibFrei(aus);                                                               // der Stoß ist vorbei
             if (pause > PAUSE_MS) { this.#halte.push({ nachricht, an }); return aus; }       // … und nach neuer Pause beginnt der nächste
         } else if (pause > PAUSE_MS && this.#letzteZeit !== null) {
             this.#halte.push({ nachricht, an });                                              // vielleicht der Anfang eines Stoßes: kurz abwarten
@@ -68,14 +68,14 @@ export class Zeitordner {
      */
     leere({ amAnfang = false } = {}) {
         const aus = { nachrichten: [], nachgeliefert: null };
-        this.#gibFrei(aus, amAnfang);
+        this._gibFrei(aus, amAnfang);
         return aus;
     }
 
     /** Nach einem Verbindungsabriss beginnt die Zählung neu: was danach kommt, ist nicht nachgeliefert. */
     setzeZurueck() { this.#letzteAn = null; this.#letzteZeit = null; this.#halte = []; }
 
-    #gibFrei(aus, amAnfang = false) {
+    _gibFrei(aus, amAnfang = false) {
         const n = this.#halte.length;
         if (!n) return;
         const beginn = this.#letzteZeit, ende = this.#halte[n - 1].an;

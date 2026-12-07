@@ -35,8 +35,8 @@ export class BluetoothGurt extends Quelle {
     #pmdUnterwegs = 0;                 // Zusatz-Zugriffe, die gerade laufen
     #pmdFehlerUm = -Infinity;          // Zeitpunkt des letzten gescheiterten Zusatz-Zugriffs
     #reihe = Promise.resolve();        // Zusatz-Zugriffe laufen streng nacheinander: Android verträgt nur einen Bluetooth-Zugriff zugleich
-    #hoererSteuerung = (e) => this.#beiSteuerAntwort(e.target.value);
-    #hoererDaten = (e) => this.#beiDatenblock(e.target.value);
+    #hoererSteuerung = (e) => this._beiSteuerAntwort(e.target.value);
+    #hoererDaten = (e) => this._beiDatenblock(e.target.value);
     #strom = { [MESSART.EKG]: null, [MESSART.LAGE]: null };   // je Messart: { rate, vorigerNs, versatzNs } solange der Strom läuft
     #gewuenscht = { ekg: false, lage: 0 };                     // was nach einem Wiederverbinden wieder gestartet werden soll
 
@@ -64,15 +64,15 @@ export class BluetoothGurt extends Quelle {
             throw fehler;                // „NotFoundError“ = Nutzer hat die Liste geschlossen
         }
         this.geraet = { name: this.#geraet.name ?? '', hersteller: '', modell: '', firmware: '' };
-        this.#geraet.addEventListener('gattserverdisconnected', () => this.#beiAbriss());
+        this.#geraet.addEventListener('gattserverdisconnected', () => this._beiAbriss());
         this.#versuch = 0;
-        await this.#aufbauen();
+        await this._aufbauen();
     }
 
     async trennen() {
         this.#gewolltGetrennt = true;
         this.#gewuenscht = { ekg: false, lage: 0 };
-        await this.#stoppeStroeme();
+        await this._stoppeStroeme();
         try { this.#geraet?.gatt?.disconnect(); } catch {}
         this.#server = null; this.#pmd = null;
         this.setzeZustand('getrennt');
@@ -81,23 +81,23 @@ export class BluetoothGurt extends Quelle {
     /** EKG-Rohsignal anfordern (nur Geräte mit Polars Zusatzdienst). Ergebnis steht in faehigkeiten.ekg. */
     async starteEkg() {
         this.#gewuenscht.ekg = true;
-        return this.#starteStrom(MESSART.EKG, befehlStartEkg(), EKG_RATE, 'ekg');
+        return this._starteStrom(MESSART.EKG, befehlStartEkg(), EKG_RATE, 'ekg');
     }
 
     async stoppeEkg() {
         this.#gewuenscht.ekg = false;
-        return this.#stoppeStrom(MESSART.EKG, 'ekg');
+        return this._stoppeStrom(MESSART.EKG, 'ekg');
     }
 
     /** Beschleunigung anfordern (für die Lage: 25 Hz genügen). */
     async starteLage(rate = 25) {
         this.#gewuenscht.lage = rate;
-        return this.#starteStrom(MESSART.LAGE, befehlStartLage(rate, 2), rate, 'lage');
+        return this._starteStrom(MESSART.LAGE, befehlStartLage(rate, 2), rate, 'lage');
     }
 
     async stoppeLage() {
         this.#gewuenscht.lage = 0;
-        return this.#stoppeStrom(MESSART.LAGE, 'lage');
+        return this._stoppeStrom(MESSART.LAGE, 'lage');
     }
 
     /** Ein als gesperrt eingestufter Zusatz darf auf Wunsch des Nutzers noch einmal versucht werden. */
@@ -108,7 +108,7 @@ export class BluetoothGurt extends Quelle {
     }
 
     // Hängt eine Aufgabe hinten an die Reihe der Zusatz-Zugriffe; ein Fehler der einen hält die nächste nicht auf.
-    #nacheinander(aufgabe) {
+    _nacheinander(aufgabe) {
         const lauf = this.#reihe.then(aufgabe, aufgabe);
         this.#reihe = lauf.catch(() => {});
         return lauf;
@@ -116,7 +116,7 @@ export class BluetoothGurt extends Quelle {
 
     // ───────────────────────── Verbindung ─────────────────────────
 
-    async #aufbauen() {
+    async _aufbauen() {
         if (this.#verbindeLaeuft) return;
         this.#verbindeLaeuft = true;
         this.setzeZustand(this.#versuch ? 'unterbrochen' : 'verbinde');
@@ -138,13 +138,13 @@ export class BluetoothGurt extends Quelle {
             this.#ordner.setzeZurueck();                 // nach (Wieder-)Verbinden beginnt die Zählung neu
             // ankunft: Zeitpunkt, zu dem die Nachricht am Gerät ankam, wenn die Umgebung ihn kennt (Android-App, geraet/android-bruecke.js) –
             // dann stimmt die Zeit auch, wenn die Seite kurz eingefroren war. Im Browser fehlt er; dann gilt die eigene Uhr.
-            messung.addEventListener('characteristicvaluechanged', (e) => this.#beiMessung(e.target.value, e.ankunft));
+            messung.addEventListener('characteristicvaluechanged', (e) => this._beiMessung(e.target.value, e.ankunft));
             await messung.startNotifications();
 
             // Alles Weitere ist Beiwerk: fehlt es, läuft die Messung trotzdem.
-            await this.#leseAkku(server).catch(() => {});
-            await this.#leseGeraeteangaben(server).catch(() => {});
-            await this.#sucheZusatz(server).catch(() => {});
+            await this._leseAkku(server).catch(() => {});
+            await this._leseGeraeteangaben(server).catch(() => {});
+            await this._sucheZusatz(server).catch(() => {});
 
             this.#versuch = 0;
             this.#nachrichtenOhneRr = 0;
@@ -158,7 +158,7 @@ export class BluetoothGurt extends Quelle {
         }
     }
 
-    async #leseAkku(server) {
+    async _leseAkku(server) {
         const dienst = await server.getPrimaryService('battery_service');
         const stand = await dienst.getCharacteristic('battery_level');
         const setze = (dv) => { this.akku = dv.getUint8(0); this.melde('akku', this.akku); };
@@ -167,7 +167,7 @@ export class BluetoothGurt extends Quelle {
         await stand.startNotifications().catch(() => {});
     }
 
-    async #leseGeraeteangaben(server) {
+    async _leseGeraeteangaben(server) {
         const dienst = await server.getPrimaryService('device_information');
         const lies = async (merkmal) => { try { return text(await (await dienst.getCharacteristic(merkmal)).readValue()); } catch { return ''; } };
         this.geraet = {
@@ -180,7 +180,7 @@ export class BluetoothGurt extends Quelle {
     }
 
     // Nur nachsehen, ob es den Zusatzdienst gibt – noch nichts Geschütztes lesen.
-    async #sucheZusatz(server) {
+    async _sucheZusatz(server) {
         this.#pmd = null;
         let dienst;
         try { dienst = await server.getPrimaryService(PMD_DIENST); }
@@ -190,7 +190,7 @@ export class BluetoothGurt extends Quelle {
         this.setzeFaehigkeiten({ ekg: gesperrt(this.faehigkeiten.ekg), lage: gesperrt(this.faehigkeiten.lage) });
     }
 
-    #beiAbriss() {
+    _beiAbriss() {
         // Legt der Gurt mitten in einem Zusatz-Zugriff oder gleich nach einem gescheiterten auf, lässt er ihn nicht zu („sicherer Modus“).
         // Ein Abriss nach gelungenen Zugriffen ist ein gewöhnlicher Abriss.
         const zusatzSchuld = this.#pmdUnterwegs > 0 || this.#jetzt() - this.#pmdFehlerUm < PMD_ABBRUCH_FENSTER_MS;
@@ -199,7 +199,7 @@ export class BluetoothGurt extends Quelle {
         this.#strom[MESSART.EKG] = null; this.#strom[MESSART.LAGE] = null;
         // Was nach einer Bildschirm-Pause noch zurückgehalten ist, stammt bei einem Abriss vom Anfang der Pause (kern/nachordnen.js).
         clearTimeout(this.#ordnerUhr);
-        this.#gibWeiter(this.#ordner.leere({ amAnfang: true }));
+        this._gibWeiter(this.#ordner.leere({ amAnfang: true }));
         if (zusatzSchuld) {
             // Der Gurt hat nach dem Zugriff auf EKG/Lage aufgelegt: Zusatz nicht mehr anfassen, mit Puls und Schlagabständen weiter.
             this.#gewuenscht = { ekg: false, lage: 0 };
@@ -212,18 +212,18 @@ export class BluetoothGurt extends Quelle {
         if (this.#gewolltGetrennt) { this.setzeZustand('getrennt'); return; }
         this.setzeZustand('unterbrochen');
         this.melde('hinweis', { art: 'verbindung-verloren' });
-        this.#wiederVerbinden();
+        this._wiederVerbinden();
     }
 
     // Innerhalb derselben Sitzung darf ohne neuen Tipp wieder verbunden werden; nach einem Neuladen der Seite nicht.
-    async #wiederVerbinden() {
+    async _wiederVerbinden() {
         while (!this.#gewolltGetrennt && this.zustand === 'unterbrochen') {
             const stufe = WARTE_STUFEN_S[Math.min(this.#versuch, WARTE_STUFEN_S.length - 1)];
             this.#versuch++;
             await this.#warte(stufe * 1000);
             if (this.#gewolltGetrennt || this.zustand !== 'unterbrochen') return;
             try {
-                await this.#aufbauen();
+                await this._aufbauen();
                 this.melde('hinweis', { art: 'verbindung-wieder-da' });
                 return;
             } catch { /* nächster Versuch */ }
@@ -232,7 +232,7 @@ export class BluetoothGurt extends Quelle {
 
     // ───────────────────────── Puls und Schlagabstände ─────────────────────────
 
-    #beiMessung(dv, ankunft) {
+    _beiMessung(dv, ankunft) {
         const m = leseHerzfrequenzMessung(dv);
         if (!m) return;
         if (m.rr.length) {
@@ -242,18 +242,18 @@ export class BluetoothGurt extends Quelle {
             this.setzeFaehigkeiten({ rr: false });
         }
         // Nachgelieferte Nachrichten (Bildschirm war aus) bekommen ihre richtige Zeit – kern/nachordnen.js.
-        this.#gibWeiter(this.#ordner.nimm({ puls: m.puls, rr: m.rr, kontakt: m.kontakt }, Number.isFinite(ankunft) ? ankunft : this.#jetzt()));
+        this._gibWeiter(this.#ordner.nimm({ puls: m.puls, rr: m.rr, kontakt: m.kontakt }, Number.isFinite(ankunft) ? ankunft : this.#jetzt()));
         clearTimeout(this.#ordnerUhr);
-        if (this.#ordner.haelt) this.#ordnerUhr = setTimeout(() => this.#gibWeiter(this.#ordner.leere()), this.#ordner.abschlussMs);
+        if (this.#ordner.haelt) this.#ordnerUhr = setTimeout(() => this._gibWeiter(this.#ordner.leere()), this.#ordner.abschlussMs);
         // Solange ein Stoß einläuft, erfährt die Oberfläche, wie viel schon da ist (alle 20 Nachrichten) – sie zeigt „holt Messwerte nach“.
         const n = this.#ordner.haeltAnzahl;
         if (n >= NACHHOLEN_AB && (n === NACHHOLEN_AB || n % 20 === 0)) { this.#holtNach = true; this.melde('nachholen', { anzahl: n }); }
     }
 
     /** Gibt zurückgehaltene (nachgelieferte) Nachrichten sofort frei – vor dem Beenden einer Aufzeichnung, damit nichts fehlt. */
-    gibNachgeholtesFrei() { clearTimeout(this.#ordnerUhr); this.#gibWeiter(this.#ordner.leere()); }
+    gibNachgeholtesFrei() { clearTimeout(this.#ordnerUhr); this._gibWeiter(this.#ordner.leere()); }
 
-    #gibWeiter({ nachrichten, nachgeliefert }) {
+    _gibWeiter({ nachrichten, nachgeliefert }) {
         for (const nachricht of nachrichten) this.melde('messung', nachricht);
         if (nachgeliefert) this.melde('nachgeliefert', nachgeliefert);
         if (this.#holtNach && !this.#ordner.haelt) { this.#holtNach = false; this.melde('nachholen', null); }
@@ -261,7 +261,7 @@ export class BluetoothGurt extends Quelle {
 
     // ───────────────────────── Zusatz: EKG und Lage ─────────────────────────
 
-    async #oeffneZusatz() {
+    async _oeffneZusatz() {
         const pmd = this.#pmd;
         if (!pmd) throw new Error('kein-zusatz');
         if (pmd.steuerung) return pmd;
@@ -281,7 +281,7 @@ export class BluetoothGurt extends Quelle {
         return pmd;
     }
 
-    async #sende(pmd, messart, befehl) {
+    async _sende(pmd, messart, befehl) {
         const schluessel = befehl[0] + ':' + messart;
         let frist;
         const antwort = new Promise((ok, nein) => {
@@ -298,7 +298,7 @@ export class BluetoothGurt extends Quelle {
         }
     }
 
-    #beiSteuerAntwort(dv) {
+    _beiSteuerAntwort(dv) {
         const a = leseSteuerAntwort(dv);
         if (!a) return;
         if (!a.istAntwort) {
@@ -310,16 +310,16 @@ export class BluetoothGurt extends Quelle {
         if (fertig) { this.#pmd.wartende.delete(schluessel); fertig(a); }
     }
 
-    #starteStrom(messart, befehl, rate, name) { return this.#nacheinander(() => this.#starteStromJetzt(messart, befehl, rate, name)); }
+    _starteStrom(messart, befehl, rate, name) { return this._nacheinander(() => this._starteStromJetzt(messart, befehl, rate, name)); }
 
-    async #starteStromJetzt(messart, befehl, rate, name) {
+    async _starteStromJetzt(messart, befehl, rate, name) {
         if (this.faehigkeiten[name] === 'gesperrt' || this.faehigkeiten[name] === 'nein') return false;
         if (!this.#server || !this.#pmd) return false;          // gerade nicht verbunden: nach dem Wiederverbinden wird neu angefordert
         this.#pmdUnterwegs++;
         try {
-            const pmd = await this.#oeffneZusatz();
+            const pmd = await this._oeffneZusatz();
             if (this.faehigkeiten[name] === 'nein') return false;
-            const antwort = await this.#sende(pmd, messart, befehl);
+            const antwort = await this._sende(pmd, messart, befehl);
             // Status 6 = läuft schon (z. B. nach kurzem Abriss): gilt als gestartet.
             if (!antwort.ok && antwort.status !== 6) {
                 this.melde('hinweis', { art: 'zusatz-abgelehnt', text: antwort.statusText });
@@ -332,7 +332,7 @@ export class BluetoothGurt extends Quelle {
             // Die Grundmessung bleibt in jedem Fall unberührt. Nicht von selbst noch einmal versuchen – sonst droht eine Schleife.
             this.#pmdFehlerUm = this.#jetzt();
             this.#gewuenscht[name] = name === 'ekg' ? false : 0;
-            if (!this.#server) return false;                    // Verbindung ist weg: #beiAbriss hat schon eingestuft und gemeldet
+            if (!this.#server) return false;                    // Verbindung ist weg: _beiAbriss hat schon eingestuft und gemeldet
             const grund = String(fehler?.name && fehler.name !== 'Error' ? fehler.name : fehler?.message || fehler);
             if (istSperrFehler(fehler)) {
                 const schonGemeldet = this.faehigkeiten.ekg === 'gesperrt' || this.faehigkeiten.lage === 'gesperrt';
@@ -348,19 +348,19 @@ export class BluetoothGurt extends Quelle {
         }
     }
 
-    #stoppeStrom(messart, name) { return this.#nacheinander(() => this.#stoppeStromJetzt(messart, name)); }
+    _stoppeStrom(messart, name) { return this._nacheinander(() => this._stoppeStromJetzt(messart, name)); }
 
-    async #stoppeStromJetzt(messart, name) {
+    async _stoppeStromJetzt(messart, name) {
         if (!this.#strom[messart]) return;
         this.#strom[messart] = null;
-        try { await this.#sende(this.#pmd, messart, befehlStopp(messart)); } catch {}
+        try { await this._sende(this.#pmd, messart, befehlStopp(messart)); } catch {}
         if (this.faehigkeiten[name] === 'laeuft') this.setzeFaehigkeiten({ [name]: 'moeglich' });
     }
 
     // Vor dem Trennen und beim Verlassen der Seite: sonst bleibt der H10 an, bis die Batterie leer ist.
-    async #stoppeStroeme() {
-        await this.#stoppeStrom(MESSART.EKG, 'ekg');
-        await this.#stoppeStrom(MESSART.LAGE, 'lage');
+    async _stoppeStroeme() {
+        await this._stoppeStrom(MESSART.EKG, 'ekg');
+        await this._stoppeStrom(MESSART.LAGE, 'lage');
     }
 
     /** Für das Verlassen der Seite: Stoppbefehle abschicken, ohne auf Antworten zu warten. */
@@ -372,7 +372,7 @@ export class BluetoothGurt extends Quelle {
         }
     }
 
-    #beiDatenblock(dv) {
+    _beiDatenblock(dv) {
         const block = leseDatenblock(dv);
         if (!block) return;
         const strom = this.#strom[block.messart];

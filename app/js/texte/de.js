@@ -12,6 +12,7 @@ export default {
 
     'start.titel': 'Gerät anlegen, dann verbinden',
     'start.text': 'Brustgurt, Armband oder Uhr – alles, was den Puls über Bluetooth sendet. Bei einem Gurt die Elektroden anfeuchten. Nach dem Tippen zeigt dein Browser eine Liste – wähle dort dein Gerät.',
+    'start.text.app': 'Brustgurt, Armband oder Uhr – alles, was den Puls über Bluetooth sendet. Bei einem Gurt die Elektroden anfeuchten. Nach dem Tippen zeigt {app} eine Liste – wähle dort dein Gerät.',
     'start.verbinden': 'Gerät verbinden',
     'start.uebung': 'Ohne Gerät ausprobieren',
     'start.privat': 'Alles bleibt auf deinem Handy oder Rechner. {app} schickt keine Messwerte irgendwohin.',

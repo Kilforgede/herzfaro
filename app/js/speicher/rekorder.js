@@ -40,9 +40,9 @@ export class Rekorder extends Ereignisse {
             langzeit,             // Langzeit-Aufzeichnung: { zielMs } oder null
         });
         this.#abmelden = [
-            quelle.bei('messung', (m) => { this.#puffer.puls.push({ t: m.t, puls: m.puls, rr: m.rr }); if (m.rr.length && !this.#kopf.hat.abstaende) this.#merke({ abstaende: true }); }),
-            quelle.bei('lage', (b) => { this.#puffer.lage.push(b); if (!this.#kopf.hat.lage) this.#merke({ lage: true }); }),
-            quelle.bei('ekg', (b) => { this.#puffer.ekg.push(b); if (!this.#kopf.hat.ekg) this.#merke({ ekg: true }); }),
+            quelle.bei('messung', (m) => { this.#puffer.puls.push({ t: m.t, puls: m.puls, rr: m.rr }); if (m.rr.length && !this.#kopf.hat.abstaende) this._merke({ abstaende: true }); }),
+            quelle.bei('lage', (b) => { this.#puffer.lage.push(b); if (!this.#kopf.hat.lage) this._merke({ lage: true }); }),
+            quelle.bei('ekg', (b) => { this.#puffer.ekg.push(b); if (!this.#kopf.hat.ekg) this._merke({ ekg: true }); }),
             quelle.bei('nachgeliefert', (n) => {
                 this.#kopf.nachgeliefert = [...(this.#kopf.nachgeliefert ?? []), { von: n.von, bis: n.bis, anzahl: n.anzahl }].slice(-2000);
                 this.#lager.aendereAufzeichnung(this.#kopf.id, { nachgeliefert: this.#kopf.nachgeliefert }).catch(() => {});
@@ -54,7 +54,7 @@ export class Rekorder extends Ereignisse {
         return this.#kopf;
     }
 
-    #merke(teil) {
+    _merke(teil) {
         this.#kopf.hat = { ...this.#kopf.hat, ...teil };
         this.#lager.aendereAufzeichnung(this.#kopf.id, { hat: this.#kopf.hat }).catch(() => {});
     }

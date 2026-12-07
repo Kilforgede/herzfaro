@@ -99,7 +99,7 @@ class App extends Ereignisse {
     }
 
     // Die Mess-Ansicht wird neu gebaut; andere Ansichten (Verlauf, Formulare) bleiben stehen und bekommen nur neue Werte.
-    #neuBeimMessen() { this.melde(this.ansicht === 'messen' ? 'neu' : 'werte'); }
+    _neuBeimMessen() { this.melde(this.ansicht === 'messen' ? 'neu' : 'werte'); }
 
     /** Haltung und Ruhe über die letzte Minute (kern/lage.js); anzahl = 0, wenn der Lagesensor nicht läuft. */
     lageJetzt(jetzt = Date.now()) { return lageImZeitraum(this.lageJuengste, jetzt - LIVE_FENSTER_MS, jetzt); }
@@ -163,13 +163,13 @@ class App extends Ereignisse {
         for (const wort of [...(Array.isArray(woerter) ? woerter : [])].reverse()) this.merkeWort(liste, wort);
     }
 
-    #notiere(was, mehr = '') {
+    _notiere(was, mehr = '') {
         this.protokoll.push({ t: Date.now(), was, mehr: String(mehr).slice(0, 200) });
         if (this.protokoll.length > 2000) this.protokoll.splice(0, 500);
     }
 
     hinweis(art, grund = '') {
-        this.#notiere('hinweis', art + (grund ? ': ' + grund : ''));
+        this._notiere('hinweis', art + (grund ? ': ' + grund : ''));
         this.hinweise = this.hinweise.filter((h) => h.art !== art);
         if (art === 'verbindung-wieder-da') this.hinweise = this.hinweise.filter((h) => h.art !== 'verbindung-verloren');
         this.hinweise.push({ art, grund });
@@ -184,19 +184,19 @@ class App extends Ereignisse {
 
     // ───────────────────────── Datenquelle ─────────────────────────
 
-    #haengeAn(quelle) {
+    _haengeAn(quelle) {
         this.quelle = quelle;
         this.pulsPunkte = []; this.letzterPuls = null; this.letzterAbstandMs = null; this.juengste = []; this.ekgPunkte = []; this.lage = null; this.lageJuengste = [];
         this.hinweise = this.hinweise.filter((h) => h.art.startsWith('speicher'));
         quelle.bei('zustand', () => {
-            this.#notiere('zustand', quelle.zustand);
-            this.#regleTakt();
+            this._notiere('zustand', quelle.zustand);
+            this._regleTakt();
             // Hört die Quelle von sich aus auf, wird die Aufzeichnung mit dem Vorhandenen abgeschlossen.
             if (quelle === this.quelle && quelle.zustand === 'getrennt') { if (this.test) this.beendeTest({ abgebrochen: true }); else if (this.zeichnetAuf) this.beendeAufzeichnung(); }
-            this.#neuBeimMessen();
+            this._neuBeimMessen();
         });
-        quelle.bei('faehigkeiten', () => { this.#notiere('faehigkeiten', JSON.stringify(quelle.faehigkeiten)); this.melde('werte'); });
-        quelle.bei('geraet', () => { this.#notiere('geraet', [quelle.geraet.hersteller, quelle.geraet.modell, quelle.geraet.firmware].join(' ')); this.melde('werte'); });
+        quelle.bei('faehigkeiten', () => { this._notiere('faehigkeiten', JSON.stringify(quelle.faehigkeiten)); this.melde('werte'); });
+        quelle.bei('geraet', () => { this._notiere('geraet', [quelle.geraet.hersteller, quelle.geraet.modell, quelle.geraet.firmware].join(' ')); this.melde('werte'); });
         quelle.bei('akku', () => this.melde('werte'));
         quelle.bei('messung', (m) => {
             if (m.puls > 0) {
@@ -225,7 +225,7 @@ class App extends Ereignisse {
         });
         quelle.bei('hinweis', (h) => this.hinweis(h.art, h.text));
         quelle.bei('nachgeliefert', (n) => {
-            this.#notiere('nachgeliefert', `${n.anzahl} Nachrichten über ${Math.round((n.bis - n.von) / 1000)} s`);
+            this._notiere('nachgeliefert', `${n.anzahl} Nachrichten über ${Math.round((n.bis - n.von) / 1000)} s`);
             // Kurz stehen lassen, was eingeordnet wurde – dann verschwindet die Zeile.
             if (n.anzahl >= 5) { this.nachholen = { fertig: true, dauerS: Math.round((n.bis - n.von) / 1000) }; this.melde('nachholen'); clearTimeout(this.#nachholenUhr); this.#nachholenUhr = setTimeout(() => { this.nachholen = null; this.melde('nachholen'); }, 6000); }
         });
@@ -233,13 +233,13 @@ class App extends Ereignisse {
     }
 
     async verbinde(quelle) {
-        this.#haengeAn(quelle);
+        this._haengeAn(quelle);
         try {
             await quelle.verbinden();
         } catch (fehler) {
             if (this.zeichnetAuf) await this.beendeAufzeichnung();
             this.quelle = null;
-            this.#regleTakt();
+            this._regleTakt();
             this.melde('neu');
             if (fehler?.name === 'KeinPuls') this.hinweis('kein-puls');                   // das gewählte Gerät sendet keinen Puls
             else if (fehler?.name !== 'NotFoundError') this.hinweis('verbinden-fehler');   // NotFoundError = Liste ohne Auswahl geschlossen
@@ -258,7 +258,7 @@ class App extends Ereignisse {
                 const laeuft = await quelle.starteEkg();
                 if (!laeuft && quelle.faehigkeiten.ekg === 'gesperrt') this.aendereEinstellung({ ekgAuto: false });
             }
-            this.#neuBeimMessen();
+            this._neuBeimMessen();
         })().catch(() => {});
     }
 
@@ -269,7 +269,7 @@ class App extends Ereignisse {
         const quelle = this.quelle;
         this.quelle = null;
         await quelle?.trennen().catch(() => {});
-        this.#regleTakt();
+        this._regleTakt();
         this.melde('neu');
     }
 
@@ -287,13 +287,13 @@ class App extends Ereignisse {
             this.startet[name] = false;
             if (name === 'ekg') this.ekgPunkte = [];
             if (name === 'lage') { this.lage = null; this.lageJuengste = []; }
-            this.#neuBeimMessen();
+            this._neuBeimMessen();
         }
     }
 
     // Solange eine Quelle hängt, läuft das Papier jede Sekunde weiter – auch wenn gerade nichts ankommt: Lücken sollen sichtbar sein.
-    #regleTakt() {
-        if (this.verbunden && !this.#takt) this.#takt = setInterval(() => { this.#testTakt(); this.melde('werte'); }, 1000);
+    _regleTakt() {
+        if (this.verbunden && !this.#takt) this.#takt = setInterval(() => { this._testTakt(); this.melde('werte'); }, 1000);
         if (!this.verbunden && this.#takt) { clearInterval(this.#takt); this.#takt = null; }
     }
 
@@ -302,7 +302,7 @@ class App extends Ereignisse {
     // Ton und Vibrieren: Wer liegt oder steht, schaut nicht aufs Handy.
     // Was der Browser dazu meldet, steht im technischen Protokoll – am Handy lässt sich sonst nicht sehen, warum nichts kommt.
     // ansage = Name einer gesprochenen Ansage (app/ton/<sprache>/…); läuft sie an, entfällt der Ton.
-    async #signal(anzahl = 2, ansage = null) {
+    async _signal(anzahl = 2, ansage = null) {
         let vibriert = 'fehlt', ton = 'fehlt';
         const gesprochen = ansage && this.einstellungen.stimme ? await this.#stimme.sprich(ansage, sprache()) : false;
         try { if (navigator.vibrate) vibriert = String(navigator.vibrate(Array.from({ length: anzahl * 2 - 1 }, (_, i) => (i % 2 ? 250 : 600)))); } catch { vibriert = 'fehler'; }
@@ -322,18 +322,18 @@ class App extends Ereignisse {
                 }
             }
         } catch { ton = 'fehler'; }
-        this.#notiere('signal', `ton ${ton}, vibrieren ${vibriert}`);
+        this._notiere('signal', `ton ${ton}, vibrieren ${vibriert}`);
     }
 
     // Die Tonausgabe darf der Browser nur nach einem Tipp öffnen – deshalb hier, im Tipp auf „Starten“ oder „Signal probieren“.
-    #oeffneTon() {
+    _oeffneTon() {
         this.#stimme.oeffne();
         if (this.einstellungen.stimme) this.#stimme.ladeVor(ANSAGEN, sprache());
-        try { this.#ton ??= new (globalThis.AudioContext ?? globalThis.webkitAudioContext)(); this.#ton.resume?.(); } catch { this.#ton = null; }
+        try { if (!this.#ton) this.#ton = new (globalThis.AudioContext ?? globalThis.webkitAudioContext)(); this.#ton.resume?.(); } catch { this.#ton = null; }
     }
 
     /** Spielt das Signal einmal vor – damit man vor dem Hinlegen weiß, ob Ton und Vibrieren ankommen. */
-    probiereSignal() { this.#oeffneTon(); return this.#signal(2, 'probe'); }
+    probiereSignal() { this._oeffneTon(); return this._signal(2, 'probe'); }
 
     // ───────────────────────── Geführte Meditation ─────────────────────────
 
@@ -344,10 +344,10 @@ class App extends Ereignisse {
     async starteMeditation(welche) {
         if (this.meditation || this.test || this.#startet) return;
         this.#startet = true;                                        // ein zweiter Tipp, bevor die erste läuft, startet keine zweite
-        try { await this.#starteMeditation(welche); } finally { this.#startet = false; }
+        try { await this._starteMeditation(welche); } finally { this.#startet = false; }
     }
 
-    async #starteMeditation(welche) {
+    async _starteMeditation(welche) {
         const spr = sprache(), ton = new Audio(`ton/${spr}/meditation-${welche}.mp3`);
         const spielt = ton.play();                                   // noch im Tipp – sonst lässt der Browser den Ton nicht zu
         let leiste = { titel: t('meditation.' + welche), dauerS: 0, teile: [] };
@@ -368,7 +368,7 @@ class App extends Ereignisse {
         }
         this.meditation = { welche, titel: leiste.titel, beginn, dauerS: leiste.dauerS, teile: leiste.teile, ton, aufgezeichnet };
         ton.addEventListener('ended', () => this.beendeMeditation({ vollstaendig: true }));
-        this.#notiere('meditation', `${welche}, aufgezeichnet ${aufgezeichnet}`);
+        this._notiere('meditation', `${welche}, aufgezeichnet ${aufgezeichnet}`);
         this.zeige('meditation');
     }
 
@@ -391,11 +391,11 @@ class App extends Ereignisse {
         // Während einer Langzeit-Aufzeichnung gibt es keine geführte Messung – sie würde die Langzeit-Aufzeichnung beenden.
         if (!this.verbunden || this.test || this.#startet || this.rekorder.kopf?.langzeit) return;
         this.#startet = true;
-        try { await this.#starteTest({ variante, liegenSollMs, umstaende }); } finally { this.#startet = false; }
+        try { await this._starteTest({ variante, liegenSollMs, umstaende }); } finally { this.#startet = false; }
     }
 
-    async #starteTest({ variante, liegenSollMs, umstaende }) {
-        this.#oeffneTon();
+    async _starteTest({ variante, liegenSollMs, umstaende }) {
+        this._oeffneTon();
         if (this.zeichnetAuf) await this.beendeAufzeichnung();              // die laufende Aufzeichnung wird gesichert, die Messung bekommt eine eigene
         const test = { art: 'stehen', variante, liegenSollMs, umstaende, liegenAb: Date.now(), stehenAb: null, ende: null, abgebrochen: false, abbruchGrund: '', blutdruck: [] };
         this.#gibSperreFrei = await nimmSperre();
@@ -408,18 +408,18 @@ class App extends Ereignisse {
         this.melde('neu');
     }
 
-    #testAngaben() { const { phase: _p, blutdruckGemeldet: _b, ...angaben } = this.test; return angaben; }
+    _testAngaben() { const { phase: _p, blutdruckGemeldet: _b, ...angaben } = this.test; return angaben; }
 
     // Jede Sekunde: Phasen weiterschalten, wenn ihre Zeit um ist.
-    #testTakt() {
+    _testTakt() {
         const test = this.test, jetzt = Date.now();
         if (!test) return;
-        if (test.phase === 'liegen' && jetzt - test.liegenAb >= test.liegenSollMs) { test.phase = 'aufstehen'; this.#signalUm = jetzt; this.#signalRest = SIGNAL_WIEDERHOLUNGEN; this.#signal(3, 'aufstehen'); this.melde('neu'); }
+        if (test.phase === 'liegen' && jetzt - test.liegenAb >= test.liegenSollMs) { test.phase = 'aufstehen'; this.#signalUm = jetzt; this.#signalRest = SIGNAL_WIEDERHOLUNGEN; this._signal(3, 'aufstehen'); this.melde('neu'); }
         // Wer liegt, überhört ein einzelnes Signal leicht: bis zum Tipp „Ich stehe“ wird es einige Male wiederholt.
-        else if (test.phase === 'aufstehen' && this.#signalRest > 0 && jetzt - this.#signalUm >= SIGNAL_ABSTAND_MS) { this.#signalUm = jetzt; this.#signalRest--; this.#signal(3, 'aufstehen-nochmal'); }
+        else if (test.phase === 'aufstehen' && this.#signalRest > 0 && jetzt - this.#signalUm >= SIGNAL_ABSTAND_MS) { this.#signalUm = jetzt; this.#signalRest--; this._signal(3, 'aufstehen-nochmal'); }
         else if (test.phase === 'stehen') {
             const minute = (jetzt - test.stehenAb) / 60_000;
-            for (const m of BLUTDRUCK_NACH_MIN) if (minute >= m && !test.blutdruckGemeldet.includes(m)) { test.blutdruckGemeldet.push(m); this.#signal(1, 'blutdruck'); }
+            for (const m of BLUTDRUCK_NACH_MIN) if (minute >= m && !test.blutdruckGemeldet.includes(m)) { test.blutdruckGemeldet.push(m); this._signal(1, 'blutdruck'); }
             if (minute >= 5 && !this.#halbzeitGesagt) { this.#halbzeitGesagt = true; if (this.einstellungen.stimme) this.#stimme.sprich('halbzeit', sprache()); }
             if (jetzt - test.stehenAb >= STEHEN_MS) this.beendeTest();
         }
@@ -428,7 +428,7 @@ class App extends Ereignisse {
     async testIchStehe() {
         if (!this.test || this.test.stehenAb) return;
         this.test.stehenAb = Date.now(); this.test.phase = 'stehen';
-        await this.rekorder.setzeTest(this.#testAngaben()).catch(() => {});
+        await this.rekorder.setzeTest(this._testAngaben()).catch(() => {});
         await this.rekorder.setzeMarke(t('marke.vorschlaege').split(',')[0]).catch(() => {});       // „aufgestanden“
         if (this.einstellungen.stimme) this.#stimme.sprich('stehen', sprache());
         this.melde('neu');
@@ -438,7 +438,7 @@ class App extends Ereignisse {
         const test = this.test;
         if (!test || !(sys > 0) || !(dia > 0)) return;
         test.blutdruck.push({ t: Date.now(), sys: Math.round(sys), dia: Math.round(dia), wann: test.stehenAb ? 'stehen' : 'liegen' });
-        await this.rekorder.setzeTest(this.#testAngaben()).catch(() => {});
+        await this.rekorder.setzeTest(this._testAngaben()).catch(() => {});
         this.melde('werte');
     }
 
@@ -450,7 +450,7 @@ class App extends Ereignisse {
         test.ende = Date.now(); test.abgebrochen = abgebrochen;
         const { phase: _p, blutdruckGemeldet: _b, ...angaben } = test;
         await this.rekorder.setzeTest(angaben).catch(() => {});
-        if (!abgebrochen) this.#signal(3, 'fertig');
+        if (!abgebrochen) this._signal(3, 'fertig');
         else if (this.einstellungen.stimme) this.#stimme.sprich('abgebrochen', sprache());
         const kopf = await this.beendeAufzeichnung({ art: t('test.name') });
         this.hinweis(abgebrochen ? 'test-abgebrochen' : 'test-fertig');
@@ -467,7 +467,7 @@ class App extends Ereignisse {
         if (!this.zeichnetAuf) { await this.starteAufzeichnung({ art: t('langzeit.name'), langzeit: { zielMs } }); return; }
         await this.rekorder.setzeLangzeit({ zielMs });
         if (!this.rekorder.kopf.art) await this.rekorder.benenne({ art: t('langzeit.name') });
-        this.#notiere('langzeit', `Ziel ${Math.round(zielMs / 3600_000)} h`);
+        this._notiere('langzeit', `Ziel ${Math.round(zielMs / 3600_000)} h`);
     }
 
     /** Beginnt eine Aufzeichnung. art = Bezeichnung von vornherein; langzeit = { zielMs } für eine Langzeit-Aufzeichnung. */
@@ -477,7 +477,7 @@ class App extends Ereignisse {
         if (!this.#gibSperreFrei) { this.hinweis('anderes-fenster'); return; }
         try { await this.rekorder.beginne(this.quelle, { art, langzeit }); }
         catch { this.#gibSperreFrei(); this.#gibSperreFrei = null; this.hinweis('speicher-voll'); }
-        this.#neuBeimMessen();
+        this._neuBeimMessen();
     }
 
     async setzeMarke(text, vorMinuten = 0) {
@@ -495,10 +495,10 @@ class App extends Ereignisse {
         this.#gibSperreFrei?.(); this.#gibSperreFrei = null;
         // Verworfen wird auf Wunsch – und von selbst, was leer ist: unter 10 Sekunden, ohne Namen, Notiz, Marken und ohne geführte Messung.
         const leer = kopf && (kopf.zusammenfassung?.dauerS ?? 0) < 10 && !kopf.art && !kopf.notiz && !kopf.schlagworte?.length && !kopf.marken.length && !kopf.test && !kopf.meditation;
-        if (kopf && (verwerfen || leer)) { await this.lager.loescheAufzeichnung(kopf.id); this.#neuBeimMessen(); return null; }
+        if (kopf && (verwerfen || leer)) { await this.lager.loescheAufzeichnung(kopf.id); this._neuBeimMessen(); return null; }
         this.merkeWort('arten', art);
         this.merkeWoerter('schlagworte', kopf?.schlagworte);
-        this.#neuBeimMessen();
+        this._neuBeimMessen();
         this.nachAenderung();
         return kopf;
     }

@@ -49,6 +49,20 @@ for (const rel of ausgeliefert) {
 }
 ok(fremd.length === 0, 'nichts von fremden Adressen eingebunden (' + ausgeliefert.length + ' Dateien geprüft)' + (fremd.length ? ' – ' + fremd.slice(0, 5).join(' | ') : ''));
 
+// Ältere Browser (WebView 83, Android 8 ohne Aktualisierung) brechen beim Lesen der ganzen Datei ab, wenn sie eine neuere
+// Schreibweise sehen – die App bliebe leer. Fehlende Funktionen ergänzt app/js/ergaenzungen.js; Schreibweisen lassen sich nicht ergänzen.
+const zuNeu = [];
+for (const rel of ausgeliefert.filter((f) => f.endsWith('.js'))) {
+    lies(rel).split('\n').forEach((zeile, i) => {
+        const code = zeile.replace(/\/\/.*$/, '');
+        if (/^\s*(static\s+)?(async\s+)?(get\s+|set\s+)?#\w+\s*\(/.test(code)) zuNeu.push(`${rel}:${i + 1} private Methode (#name() erst ab Chrome 84) – _name() nehmen`);
+        if (/(\?\?|\|\||&&)=/.test(code)) zuNeu.push(`${rel}:${i + 1} ??= / ||= / &&= (erst ab Chrome 85)`);
+        if (/^await\s/.test(code)) zuNeu.push(`${rel}:${i + 1} await auf oberster Ebene (erst ab Chrome 89)`);
+        if (/#\w+\s+in\s/.test(code)) zuNeu.push(`${rel}:${i + 1} #feld in objekt (erst ab Chrome 91)`);
+    });
+}
+ok(zuNeu.length === 0, 'Schreibweisen auch für ältere Browser (WebView 83)' + (zuNeu.length ? ' – ' + zuNeu.slice(0, 5).join(' | ') : ''));
+
 // Android-App (F-Droid): Fassung wie in der Web-App, und zu jeder Versionsnummer eine Änderungsnotiz je Sprache (F-Droid zeigt sie an).
 const gradle = lies('android/app/build.gradle.kts');
 if (gradle) {

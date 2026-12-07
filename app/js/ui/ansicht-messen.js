@@ -10,6 +10,7 @@ import { TAGE_MINDESTENS } from '../kern/anspannung.js';
 import { Spur } from './spur.js';
 import { app, PULS_FENSTER_MS, EKG_FENSTER_MS, PULS_FRISCH_MS } from '../app.js';
 import { BluetoothGurt, bluetoothVorhanden } from '../geraet/bluetooth.js';
+import { inAndroidApp } from '../geraet/android-bruecke.js';
 import { UebungsSensor } from '../geraet/simulator.js';
 import { blattMarke, blattBeenden, markenZeit } from './blatt.js';
 
@@ -22,7 +23,7 @@ function start() {
         herzspurBild(),
         el('section', { class: 'block' },
             el('h1', { class: 'titel', text: t(kann ? 'start.titel' : 'start.ohneBluetooth.titel') }),
-            el('p', { class: 'lauf leise', style: 'margin-top:12px', text: t(kann ? 'start.text' : 'start.ohneBluetooth.text') })),
+            el('p', { class: 'lauf leise', style: 'margin-top:12px', text: t(kann ? (inAndroidApp ? 'start.text.app' : 'start.text') : 'start.ohneBluetooth.text') })),
         // Ohne Bluetooth ist das Einlesen der Datei einer anderen App die Hauptaktion (iPhone, Firefox, Safari).
         !kann && el('section', { class: 'block' }, abschnittFremdimport({ hauptknopf: true })),
         el('section', { class: 'block knopfreihe' },

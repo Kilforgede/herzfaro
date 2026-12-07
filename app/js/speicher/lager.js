@@ -71,18 +71,18 @@ export class BrowserLager {
         return this;
     }
 
-    #ablage(namen, schreibend = false) { return this.#db.transaction(namen, schreibend ? 'readwrite' : 'readonly'); }
+    _ablage(namen, schreibend = false) { return this.#db.transaction(namen, schreibend ? 'readwrite' : 'readonly'); }
 
     async neueAufzeichnung(kopf) {
         const voll = { ...kopf, id: kopf.id ?? neueKennung(), format: FORMAT };
-        const v = this.#ablage('aufzeichnungen', true);
+        const v = this._ablage('aufzeichnungen', true);
         v.objectStore('aufzeichnungen').add(voll);
         await abgeschlossen(v);
         return voll;
     }
 
     async aendereAufzeichnung(id, teil) {
-        const v = this.#ablage('aufzeichnungen', true), ablage = v.objectStore('aufzeichnungen');
+        const v = this._ablage('aufzeichnungen', true), ablage = v.objectStore('aufzeichnungen');
         const kopf = await fertig(ablage.get(id));
         if (!kopf) throw new Error('unbekannte-aufzeichnung');
         Object.assign(kopf, teil);
@@ -91,28 +91,28 @@ export class BrowserLager {
         return kopf;
     }
 
-    async liesAufzeichnung(id) { return (await fertig(this.#ablage('aufzeichnungen').objectStore('aufzeichnungen').get(id))) ?? null; }
+    async liesAufzeichnung(id) { return (await fertig(this._ablage('aufzeichnungen').objectStore('aufzeichnungen').get(id))) ?? null; }
 
     async listeAufzeichnungen() {
-        const alle = await fertig(this.#ablage('aufzeichnungen').objectStore('aufzeichnungen').getAll());
+        const alle = await fertig(this._ablage('aufzeichnungen').objectStore('aufzeichnungen').getAll());
         return alle.sort((a, b) => b.beginn - a.beginn);
     }
 
     async loescheAufzeichnung(id) {
-        const v = this.#ablage(['aufzeichnungen', 'stuecke'], true);
+        const v = this._ablage(['aufzeichnungen', 'stuecke'], true);
         v.objectStore('aufzeichnungen').delete(id);
         v.objectStore('stuecke').delete(IDBKeyRange.bound([id], [id, []]));
         await abgeschlossen(v);
     }
 
     async schreibeStueck(id, art, nr, daten) {
-        const v = this.#ablage('stuecke', true);
+        const v = this._ablage('stuecke', true);
         v.objectStore('stuecke').put({ id, art, nr, daten });
         await abgeschlossen(v);
     }
 
     async liesStuecke(id, art) {
-        const alle = await fertig(this.#ablage('stuecke').objectStore('stuecke').getAll(IDBKeyRange.bound([id, art, 0], [id, art, Number.MAX_SAFE_INTEGER])));
+        const alle = await fertig(this._ablage('stuecke').objectStore('stuecke').getAll(IDBKeyRange.bound([id, art, 0], [id, art, Number.MAX_SAFE_INTEGER])));
         return alle.map((eintrag) => eintrag.daten);
     }
 }

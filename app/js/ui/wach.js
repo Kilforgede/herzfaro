@@ -9,17 +9,17 @@ export class Wachhalter {
 
     constructor() {
         if (typeof document !== 'undefined') {
-            document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') this.#fordere(); });
+            document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') this._fordere(); });
         }
     }
 
     setze(gewuenscht) {
         this.#gewuenscht = gewuenscht;
-        if (gewuenscht) this.#fordere();
+        if (gewuenscht) this._fordere();
         else { this.#sperre?.release().catch(() => {}); this.#sperre = null; }
     }
 
-    async #fordere() {
+    async _fordere() {
         if (!this.#gewuenscht || this.#sperre || !wachhaltenMoeglich()) return;
         try {
             this.#sperre = await navigator.wakeLock.request('screen');

@@ -10,19 +10,19 @@ export class Hintergrundton {
     setze(gewuenscht) {
         if (gewuenscht === this.#gewuenscht) return;
         this.#gewuenscht = gewuenscht;
-        if (gewuenscht) this.#spiele();
+        if (gewuenscht) this._spiele();
         else { this.#ton?.pause(); }
     }
 
     get laeuft() { return !!this.#ton && !this.#ton.paused; }
 
-    #spiele() {
+    _spiele() {
         if (typeof Audio === 'undefined') return;
         if (!this.#ton) {
             this.#ton = new Audio('ton/stille.wav');
             this.#ton.loop = true;
             // Hält das Handy die Wiedergabe an (Anruf, anderer Ton), danach von selbst weiterspielen.
-            this.#ton.addEventListener('pause', () => { if (this.#gewuenscht) setTimeout(() => this.#gewuenscht && this.#spiele(), 3000); });
+            this.#ton.addEventListener('pause', () => { if (this.#gewuenscht) setTimeout(() => this.#gewuenscht && this._spiele(), 3000); });
         }
         try {
             if ('mediaSession' in navigator) navigator.mediaSession.metadata = new MediaMetadata({ title: t('hintergrund.wiedergabe'), artist: APP_NAME });
@@ -31,7 +31,7 @@ export class Hintergrundton {
             // Ohne Tipp darf der Browser keinen Ton beginnen: beim nächsten Tipp noch einmal.
             if (this.#wartetAufTipp) return;
             this.#wartetAufTipp = true;
-            addEventListener('pointerdown', () => { this.#wartetAufTipp = false; if (this.#gewuenscht) this.#spiele(); }, { once: true });
+            addEventListener('pointerdown', () => { this.#wartetAufTipp = false; if (this.#gewuenscht) this._spiele(); }, { once: true });
         });
     }
 }

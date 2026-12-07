@@ -10,10 +10,14 @@ import android.bluetooth.BluetoothGattDescriptor;
 import android.bluetooth.BluetoothGattService;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 
 import java.util.ArrayDeque;
 import java.util.UUID;
@@ -59,7 +63,32 @@ public final class Funk {
     private Antwort beimVerbinden;
     private Hoerer hoerer;
 
-    private Funk(Context ctx) { this.ctx = ctx; }
+    /** Android koppelt gerade mit dem Gerät (ausgelöst von einem geschützten Zugriff, z. B. EKG beim H10). */
+    private boolean koppelt;
+
+    private Funk(Context ctx) {
+        this.ctx = ctx;
+        // Ein geschützter Zugriff auf ein nicht gekoppeltes Gerät startet bei Android die Kopplung und wartet bis zu 30 s auf die
+        // Bestätigung des Nutzers. Scheitert sie (niemand bestätigt, Bildschirm aus), soll der Zugriff wie in Web Bluetooth mit
+        // SecurityError enden – dann lässt die Seite den Zusatz weg, statt es nach jedem Neuverbinden wieder zu versuchen.
+        BroadcastReceiver kopplung = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context c, Intent i) {
+                BluetoothDevice d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
+                int neu = i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE);
+                if (d == null || adresse == null || !adresse.equalsIgnoreCase(d.getAddress())) return;
+                Log.i("HerzfaroFunk", "Kopplung " + neu + (laufend != null ? " bei " + laufend.art + " " + laufend.merkmal : " ohne laufenden Zugriff"));
+                if (neu == BluetoothDevice.BOND_BONDING) { koppelt = true; return; }
+                boolean war = koppelt;
+                koppelt = false;
+                Zugriff z = laufend;
+                if (war && neu == BluetoothDevice.BOND_NONE && z != null) fertig(z, "SecurityError", null);
+            }
+        };
+        IntentFilter f = new IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED);
+        if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(kopplung, f, null, haupt, Context.RECEIVER_EXPORTED);
+        else ctx.registerReceiver(kopplung, f, null, haupt);
+    }
 
     public void setzeHoerer(Hoerer h) { hoerer = h; }
 
@@ -94,6 +123,7 @@ public final class Funk {
     }
 
     private void schliesse() {
+        koppelt = false;
         if (gatt != null) { try { gatt.close(); } catch (Exception ignoriert) { } }
         gatt = null;
         Zugriff z = laufend; laufend = null;
@@ -136,6 +166,7 @@ public final class Funk {
         if (laufend != null || reihe.isEmpty() || gatt == null) return;
         Zugriff z = reihe.poll();
         laufend = z;
+        Log.i("HerzfaroFunk", "Zugriff " + z.art + " " + z.merkmal);   // nur Art und Kennung des Merkmals, keine Messwerte
         BluetoothGattService s = gatt.getService(UUID.fromString(z.dienst));
         BluetoothGattCharacteristic c = s == null ? null : s.getCharacteristic(UUID.fromString(z.merkmal));
         if (c == null) { fertig(z, "NotFoundError", null); return; }
@@ -170,7 +201,16 @@ public final class Funk {
             }
         }
         if (!begonnen) { fertig(z, "NetworkError", null); return; }
-        haupt.postDelayed(() -> { if (laufend == z) fertig(z, "NetworkError", null); }, FRIST_MS);
+        frist(z, 0);
+    }
+
+    // Frist für einen Zugriff. Solange Android koppelt, wird gewartet (höchstens 45 s) – der Ausgang kommt über die Kopplung.
+    private void frist(Zugriff z, long schonGewartet) {
+        haupt.postDelayed(() -> {
+            if (laufend != z) return;
+            if (koppelt && schonGewartet + FRIST_MS < 45_000) { frist(z, schonGewartet + FRIST_MS); return; }
+            fertig(z, koppelt ? "SecurityError" : "NetworkError", null);
+        }, FRIST_MS);
     }
 
     private void fertig(Zugriff z, String fehler, byte[] wert) {

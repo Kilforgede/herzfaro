@@ -69,11 +69,11 @@ export class UebungsSensor extends Quelle {
             for (let i = 0; i < anzahl; i++) werte.set(schwerkraftFuer(lage, this.#zufall), i * 3);
             this.melde('lage', { t: t - (anzahl - 1) * (1000 / LAGE_RATE), werte, schrittMs: 1000 / LAGE_RATE, luecke: false });
         }
-        if (this.#ekgAn) this.#meldeEkg(vergangen);
+        if (this.#ekgAn) this._meldeEkg(vergangen);
     }
 
     // Künstliches EKG seit dem letzten Takt, in Blöcken wie vom Gurt (73 Werte bei 130 je Sekunde).
-    #meldeEkg(vergangen) {
+    _meldeEkg(vergangen) {
         const schritt = 1000 / EKG_RATE;
         while (this.#schlagZeiten.length && this.#schlagZeiten[0] < this.#ekgBis - 1000) this.#schlagZeiten.shift();
         const schlaege = [...this.#schlagZeiten, this.#naechster.tMs];

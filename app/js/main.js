@@ -1,6 +1,7 @@
 // Herzspur – Einstieg. Baut das Gerüst (Kopf, Hinweise, Ansicht, Fußleiste) und zeigt die Ansicht, die der Zustand verlangt.
 // Der Zustand und alle Handlungen liegen in app.js; die Ansichten in ui/ansicht-*.js.
 import { inAndroidApp } from './geraet/android-bruecke.js';     // zuerst: bildet in der Android-App navigator.bluetooth nach
+import './ergaenzungen.js';                                    // gleich danach: fehlende Funktionen älterer Browser
 import { el, fuelle, setzeText } from './ui/dom.js';
 import { zeichenSpur, symbol, stilBild } from './ui/zeichen.js';
 import { t, setzeSprache, sprache, SPRACHEN, dauerLang, APP_NAME } from './texte/index.js';
@@ -139,8 +140,9 @@ app.bei('nachholen', () => {
 });
 document.fonts?.ready.then(() => werte());      // Kurven noch einmal zeichnen, sobald die Schrift da ist
 
-await app.starte();
-
+// Ohne „await“ auf oberster Ebene: ältere Browser (WebView vor Chrome 89, etwa Android 8 ohne Aktualisierung) lesen die Datei sonst gar nicht.
 // Offline-Helfer anmelden (sw.js): danach startet die App auch ohne Internet. Scheitert das, läuft alles wie bisher – nur eben mit Netz.
 // In der Android-App liegen die Dateien schon im Gerät – dort braucht es keinen Offline-Helfer.
-if ('serviceWorker' in navigator && !inAndroidApp) navigator.serviceWorker.register('sw.js').catch(() => {});
+app.starte().then(() => {
+    if ('serviceWorker' in navigator && !inAndroidApp) navigator.serviceWorker.register('sw.js').catch(() => {});
+});

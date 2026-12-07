@@ -38,15 +38,15 @@ export class Spur {
         behaelter.append(this.#leinwand, this.#zeiger);
         this.#bild = this.#leinwand.getContext('2d');
 
-        const bewege = (e) => { this.#zeigerX = e.clientX - this.#leinwand.getBoundingClientRect().left; this.#zeichne(); };
-        const verlasse = () => { this.#zeigerX = null; this.#zeichne(); };
+        const bewege = (e) => { this.#zeigerX = e.clientX - this.#leinwand.getBoundingClientRect().left; this._zeichne(); };
+        const verlasse = () => { this.#zeigerX = null; this._zeichne(); };
         behaelter.addEventListener('pointerdown', bewege);
         behaelter.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' || e.buttons) bewege(e); });
         behaelter.addEventListener('pointerleave', verlasse);
         behaelter.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') verlasse(); });
         behaelter.addEventListener('pointercancel', verlasse);
 
-        this.#beobachter = new ResizeObserver(() => this.#zeichne());
+        this.#beobachter = new ResizeObserver(() => this._zeichne());
         this.#beobachter.observe(behaelter);
     }
 
@@ -59,14 +59,14 @@ export class Spur {
      */
     setze(punkte, jetzt, { luecken = [], marken = [] } = {}) {
         this.#punkte = punkte; this.#jetzt = jetzt; this.#luecken = luecken; this.#marken = marken;
-        this.#zeichne();
+        this._zeichne();
     }
 
     setzeFenster(fensterMs, zeitFein, zeitKraeftig) { Object.assign(this.#o, { fensterMs, zeitFein, zeitKraeftig }); }
 
     entferne() { this.#beobachter.disconnect(); this.#leinwand.remove(); this.#zeiger.remove(); }
 
-    #zeichne() {
+    _zeichne() {
         const o = this.#o, b = this.#bild;
         const breite = this.#behaelter.clientWidth, hoehe = this.#behaelter.clientHeight;
         if (!breite || !hoehe) return;

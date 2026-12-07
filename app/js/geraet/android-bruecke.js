@@ -148,7 +148,9 @@ export function speichereNativ(bytes, name, art = 'application/octet-stream') {
 }
 
 if (nativ) {
-    if (nativ.verfuegbar?.() && !globalThis.navigator.bluetooth) {
+    // Immer ersetzen, auch wenn es schon eins gibt: Ältere WebViews (z. B. 83 auf Android 8) bringen ein eigenes navigator.bluetooth
+    // mit, das in einer App nicht funktioniert (requestDevice scheitert mit SecurityError).
+    if (nativ.verfuegbar?.()) {
         const { bluetooth, empfang } = baueBluetooth(nativ);
         Object.defineProperty(globalThis.navigator, 'bluetooth', { value: bluetooth, configurable: true });
         globalThis.__herzfaroNativ = empfang;

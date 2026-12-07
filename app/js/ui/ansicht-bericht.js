@@ -72,7 +72,7 @@ export function ansichtZeitraum() {
         fuelle(wahl, [['7', t('zeitraum.wahl.7')], ['30', t('zeitraum.wahl.30')], ['alles', t('zeitraum.wahl.alles')], ['eigen', t('zeitraum.wahl.eigen')]].map(([wert, text]) =>
             el('button', { type: 'button', text, 'aria-pressed': String(zeitraumWahl === wert), beiClick: () => { zeitraumWahl = wert; zeichne(); } })));
         const meiner = ++lauf, jetzt = Date.now();
-        koepfe ??= await app.lager.listeAufzeichnungen();
+        if (koepfe == null) koepfe = await app.lager.listeAufzeichnungen();
         if (!eigenVon) { eigenVon = tagText(zeitraumBeginn(7, jetzt)); eigenBis = tagText(jetzt); }
         eigen.hidden = zeitraumWahl !== 'eigen';
         if (!eigen.hidden && !eigen.childElementCount) fuelle(eigen,

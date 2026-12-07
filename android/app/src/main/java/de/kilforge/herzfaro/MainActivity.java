@@ -80,9 +80,12 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle zustand) {
         super.onCreate(zustand);
         funk = Funk.von(this);
+        // Nur in Entwicklungs-Bauten: Seite über die Entwicklerwerkzeuge am Rechner (USB) ansehbar. Nie in der veröffentlichten App.
+        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
         web = new WebView(this);
         setContentView(web);
         randFreihalten(web);
+        zurueckHaelt();
 
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -92,6 +95,9 @@ public final class MainActivity extends Activity {
         s.setAllowContentAccess(false);
         s.setSupportMultipleWindows(false);                 // target="_blank" landet in shouldOverrideUrlLoading
         web.addJavascriptInterface(new Bruecke(), "HerzfaroAndroid");
+        // Der Darstellungsprozess der Seite bleibt auch bei ausgeschaltetem Bildschirm wichtig – sonst darf Android ihn zuerst beenden,
+        // und mit ihm die laufende Aufzeichnung.
+        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -159,6 +165,15 @@ public final class MainActivity extends Activity {
     }
 
     // Zurück schließt die App nicht, sondern legt sie in den Hintergrund – eine laufende Aufzeichnung geht weiter.
+    // Ab Android 13 über den neuen Rückruf: Für Apps mit targetSdk 36 ruft Android 16 onBackPressed gar nicht mehr auf und
+    // würde die App sonst beenden (und damit die Messung).
+    private void zurueckHaelt() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, () -> moveTaskToBack(true));
+        }
+    }
+
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() { moveTaskToBack(true); }
@@ -423,6 +438,12 @@ public final class MainActivity extends Activity {
                 if (alle && (name == null || name.isEmpty())) return;    // ohne Namen ist bei „alle Geräte“ nichts wiederzuerkennen
                 adressen.add(adresse);
                 liste.add(name == null || name.isEmpty() ? getString(R.string.ohne_name) + "  " + adresse : name);
+            }
+
+            // Suche verweigert (z. B. zu oft hintereinander gestartet): sagen statt eine leere Liste stehen zu lassen.
+            @Override
+            public void onScanFailed(int fehler) {
+                runOnUiThread(() -> Toast.makeText(MainActivity.this, getString(R.string.suche_fehler, fehler), Toast.LENGTH_LONG).show());
             }
         };
 

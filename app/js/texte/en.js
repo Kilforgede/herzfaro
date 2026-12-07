@@ -12,6 +12,7 @@ export default {
 
     'start.titel': 'Put on your device, then connect',
     'start.text': 'Chest strap, armband or watch – anything that sends the heart rate over Bluetooth. With a strap, moisten the electrodes. After you tap, your browser shows a list – choose your device there.',
+    'start.text.app': 'Chest strap, armband or watch – anything that sends the heart rate over Bluetooth. With a strap, moisten the electrodes. After you tap, {app} shows a list – choose your device there.',
     'start.verbinden': 'Connect device',
     'start.uebung': 'Try it without a device',
     'start.privat': 'Everything stays on your phone or computer. {app} does not send measurements anywhere.',
