@@ -166,3 +166,32 @@ test('Fortsetzen nach dem Neuladen: dieselbe Aufzeichnung läuft weiter, alte St
     assert.ok(fertig.zusammenfassung.stilleAnzahl >= 1, 'die Pause steht als Stille in der Zusammenfassung');
     await assert.rejects(() => neu.setzeFort(sensor, 'gibt-es-nicht'), /nicht-fortsetzbar/);
 });
+
+test('Speicherfehler: keine Nummer geht verloren, nichts wird doppelt gesichert; Fortsetzen nimmt die höchste Nummer + 1', async () => {
+    const { uhr, lager, rekorder, sensor, laufe } = await aufbau();
+    await sensor.starteLage();
+    const kopf = await rekorder.beginne(sensor, { art: 'Test' });
+    laufe(20); await rekorder.sichere();                                   // puls 0, lage 0
+    // Die Ablage lehnt das Lage-Stück einmal ab: Puls ist geschrieben, nur Lage kommt zurück in den Puffer
+    const echt = lager.schreibeStueck.bind(lager);
+    let einmal = true;
+    lager.schreibeStueck = async (id, art, nr, daten) => { if (art === 'lage' && einmal) { einmal = false; throw new Error('voll'); } return echt(id, art, nr, daten); };
+    laufe(20); await rekorder.sichere();                                   // puls 1 gelingt, lage scheitert
+    laufe(20); await rekorder.sichere();                                   // puls 2, lage 1 (mit dem zurückgelegten Rest)
+    lager.schreibeStueck = echt;
+    const puls = await liesNachrichten(lager, kopf.id);
+    assert.equal(puls.length, 60, 'keine Puls-Nachricht doppelt');
+    assert.equal(await lager.naechsteNummer(kopf.id, 'puls'), 3);
+    assert.equal(await lager.naechsteNummer(kopf.id, 'lage'), 2, 'die gescheiterte Lage hat keine Nummer verbraucht');
+    // Eine Lücke in den Nummern (älterer Stand): Fortsetzen überschreibt nichts
+    await lager.schreibeStueck(kopf.id, 'puls', 7, (await lager.liesStuecke(kopf.id, 'puls'))[0]);
+    assert.equal(await schliesseOffeneAb(lager), 1);
+    const neu = new Rekorder({ lager, jetzt: () => uhr.t, stueckMs: 0 });
+    uhr.t += 60_000;
+    await neu.setzeFort(sensor, kopf.id);
+    laufe(5); await neu.sichere();
+    const stuecke = await lager.liesStuecke(kopf.id, 'puls');
+    assert.equal(stuecke.length, 5, 'Stücke 0, 1, 2, 7 bleiben, das neue kommt als 8 dazu');
+    assert.equal(await lager.naechsteNummer(kopf.id, 'puls'), 9);
+    await neu.beende();
+});

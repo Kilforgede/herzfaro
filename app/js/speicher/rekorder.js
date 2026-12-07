@@ -67,10 +67,12 @@ export class Rekorder extends Ereignisse {
         const alt = await this.#lager.liesAufzeichnung(id);
         if (!alt || alt.status === 'laeuft') throw new Error('nicht-fortsetzbar');
         this.#puffer = { puls: [], lage: [], ekg: [] };
+        // Höchste vorhandene Nummer + 1 – nicht die Anzahl: Nach einem gescheiterten Sichern können Nummern fehlen, und ein
+        // Stück mit schon vergebener Nummer würde Gesichertes überschreiben. Nur Schlüssel lesen, nicht das ganze EKG.
         this.#nr = {
-            puls: (await this.#lager.liesStuecke(id, 'puls')).length,
-            lage: (await this.#lager.liesStuecke(id, 'lage')).length,
-            ekg: (await this.#lager.liesStuecke(id, 'ekg')).length,
+            puls: await this.#lager.naechsteNummer(id, 'puls'),
+            lage: await this.#lager.naechsteNummer(id, 'lage'),
+            ekg: await this.#lager.naechsteNummer(id, 'ekg'),
         };
         this.#kopf = await this.#lager.aendereAufzeichnung(id, {
             status: 'laeuft', ende: null, unterbrochen: false, zusammenfassung: null,
@@ -93,10 +95,18 @@ export class Rekorder extends Ereignisse {
         const voll = this.#puffer;
         this.#puffer = { puls: [], lage: [], ekg: [] };
         this.#sichert = this.#sichert.then(async () => {
+            // Die Nummer zählt erst nach gelungenem Schreiben weiter, und Geschriebenes wird aus dem Rest genommen: Scheitert eine Art,
+            // kommt nur sie (und was danach kam) zurück in den Puffer – nichts wird doppelt gesichert, keine Nummer geht verloren.
+            const schreibe = async (art, packe) => {
+                if (!voll[art].length) return;
+                await this.#lager.schreibeStueck(kopf.id, art, this.#nr[art], packe(voll[art]));
+                this.#nr[art]++;
+                voll[art] = [];
+            };
             try {
-                if (voll.puls.length) await this.#lager.schreibeStueck(kopf.id, 'puls', this.#nr.puls++, packePuls(voll.puls));
-                if (voll.lage.length) await this.#lager.schreibeStueck(kopf.id, 'lage', this.#nr.lage++, packeLage(voll.lage));
-                if (voll.ekg.length) await this.#lager.schreibeStueck(kopf.id, 'ekg', this.#nr.ekg++, packeEkg(voll.ekg));
+                await schreibe('puls', packePuls);
+                await schreibe('lage', packeLage);
+                await schreibe('ekg', packeEkg);
             } catch (fehler) {
                 // Ablage voll oder gesperrt: das Stück zurücklegen und melden – weiter aufnehmen, damit beim nächsten Versuch nichts fehlt.
                 this.#puffer = { puls: [...voll.puls, ...this.#puffer.puls], lage: [...voll.lage, ...this.#puffer.lage], ekg: [...voll.ekg, ...this.#puffer.ekg] };

@@ -10,12 +10,13 @@ const AKKU = volleUuid('battery_service'), AKKU_STAND = volleUuid('battery_level
 const warteKurz = () => new Promise((ok) => setTimeout(ok, 0));
 
 // Attrappe der nativen Seite: ein Gurt mit Puls-Dienst und Akku, ohne Geräteangaben und ohne Polar-Zusatz.
-function attrappe({ waehleFehler = null } = {}) {
+function attrappe({ waehleFehler = null, wartend = null } = {}) {
     const aufrufe = [];
     const dienste = { [HR]: [HRM], [AKKU]: [AKKU_STAND] };
     let empfang;
     const bruecke = {
         verfuegbar: () => true,
+        ...(wartend ? { hole: () => JSON.stringify(wartend.splice(0)) } : {}),
         aufruf(json) {
             const a = JSON.parse(json);
             aufrufe.push(a);
@@ -126,4 +127,49 @@ test('Android-Brücke: Warteschlange – nach einer Pause kommen Werte und Abris
     // Kaputte Antwort der App: nichts passiert
     assert.equal(holeAb({ hole: () => 'kein json' }, empfang), 0);
     assert.equal(holeAb({}, empfang), 0);
+});
+
+test('Android-Brücke: Warteschlange in Portionen; Neuverbinden verwirft eine späte Abriss-Meldung der alten Verbindung', async () => {
+    const { bluetooth, empfang, aufrufe } = attrappe();
+    // Portionen: drei Aufrufe mit Inhalt, dann leer
+    const portionen = [[{ art: 'x' }, { art: 'x' }], [{ art: 'x' }], []];
+    const gesehen = [];
+    assert.equal(holeAb({ hole: () => JSON.stringify(portionen.shift() ?? []) }, { ereignis: (e) => gesehen.push(e) }), 3);
+    assert.equal(gesehen.length, 3);
+    // Neuverbinden: Die App hält noch ein „getrennt“ der alten Verbindung – es darf die neue nicht stören
+    const gurt = new BluetoothGurt({ bluetooth });
+    const zustaende = [];
+    gurt.bei('zustand', (z) => zustaende.push(z));
+    await gurt.verbinden();
+    assert.equal(gurt.zustand, 'verbunden');
+    assert.ok(!aufrufe.some((a) => a.art === 'trenne'));
+    gurt._pruefeStille();          // nichts passiert (eben verbunden)
+    assert.equal(gurt.zustand, 'verbunden');
+    await gurt.trennen();
+    assert.ok(aufrufe.some((a) => a.art === 'trenne' && !a.dienstBleibt), 'gewolltes Trennen beendet auch den Dienst');
+});
+
+test('Android-Brücke: nach der Stille-Prüfung verbindet die Seite neu – ein verspätetes „getrennt“ löscht die neuen Merkmale nicht', async () => {
+    const wartend = [];
+    const { bluetooth, empfang, aufrufe } = attrappe({ wartend });
+    let uhr = 1_700_000_000_000;
+    const gurt = new BluetoothGurt({ bluetooth, jetzt: () => uhr, warte: async () => {} });
+    const messungen = [];
+    gurt.bei('messung', (m) => messungen.push(m));
+    await gurt.verbinden();
+    // 30 s Stille, die Prüfung trennt – nur die Verbindung, der Mess-Dienst bleibt
+    for (let i = 0; i < 7; i++) { uhr += 5000; gurt._pruefeStille(); }
+    assert.ok(aufrufe.some((a) => a.art === 'trenne' && a.dienstBleibt === true));
+    // Die App meldet den Abriss der alten Verbindung erst jetzt – er wartet noch, wenn die Seite neu verbindet
+    wartend.push({ art: 'getrennt', id: 'AA:BB' });
+    for (let i = 0; i < 20 && gurt.zustand !== 'verbunden'; i++) await warteKurz();
+    assert.equal(gurt.zustand, 'verbunden');
+    assert.equal(wartend.length, 0, 'beim Verbinden abgeholt');
+    // Werte der neuen Verbindung kommen an
+    empfang.ereignis({ art: 'wert', dienst: HR, merkmal: HRM, t: uhr, wert: zuBase64(Uint8Array.of(0x10, 64, 1000 & 0xff, 1000 >> 8)) });
+    await new Promise((ok) => setTimeout(ok, 50));
+    gurt.gibNachgeholtesFrei();
+    assert.equal(messungen.length, 1);
+    assert.equal(gurt.zustand, 'verbunden');
+    await gurt.trennen();
 });

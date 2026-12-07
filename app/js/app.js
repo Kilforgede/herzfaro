@@ -114,9 +114,15 @@ class App extends Ereignisse {
         return Date.now() - (kopf.ende ?? kopf.beginn) < FORTSETZEN_MS ? kopf : null;
     }
 
+    /** Das Angebot zum Fortsetzen, solange es gilt (die Startseite kann lange offen stehen). */
+    get fortsetzbarJetzt() {
+        const k = this.fortsetzbar;
+        return k && Date.now() - (k.ende ?? k.beginn) < FORTSETZEN_MS ? k : null;
+    }
+
     /** Verbindet und setzt die unterbrochene Aufzeichnung fort, statt eine neue zu beginnen. */
     async verbindeUndSetzeFort(quelle) {
-        const kopf = this.fortsetzbar;
+        const kopf = this.fortsetzbarJetzt;
         await this.verbinde(quelle, { fortsetzen: kopf?.id ?? null });
     }
 
@@ -503,6 +509,9 @@ class App extends Ereignisse {
         if (!this.quelle || this.zeichnetAuf) return;
         this.#gibSperreFrei = await nimmSperre();
         if (!this.#gibSperreFrei) { this.hinweis('anderes-fenster'); return; }
+        // Nur mit demselben Gerät: Wer einen anderen Gurt wählt (z. B. den eines anderen), beginnt eine neue Aufzeichnung.
+        const vorher = this.fortsetzbar?.geraet?.name, jetzt = this.quelle.geraet?.name;
+        if (vorher && jetzt && vorher !== jetzt) { this.#gibSperreFrei(); this.#gibSperreFrei = null; this.fortsetzbar = null; await this.starteAufzeichnung(); return; }
         try { await this.rekorder.setzeFort(this.quelle, id); this.fortsetzbar = null; }
         catch { this.#gibSperreFrei(); this.#gibSperreFrei = null; await this.starteAufzeichnung(); return; }   // geht es nicht, beginnt eine neue
         this._neuBeimMessen();

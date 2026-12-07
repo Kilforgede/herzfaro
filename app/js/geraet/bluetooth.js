@@ -19,7 +19,7 @@ const OHNE_RR_NACH_NACHRICHTEN = 12;           // so viele Nachrichten mit Puls,
 const PMD_ANTWORT_FRIST_MS = 5000;
 // Stille: Der genormte Puls-Dienst sendet etwa einmal je Sekunde. Kommt so lange nichts, obwohl die Verbindung als offen gilt, ist sie
 // in Wahrheit weg (Gerätetest 07.12.2026: Android meldete den Abriss erst nach 2 Minuten, die Seite zeigte weiter „verbunden“).
-const STILLE_MS = 20_000;
+const STILLE_MS = 30_000;
 const STILLE_PRUEFEN_MS = 5_000;
 const PMD_ABBRUCH_FENSTER_MS = 3000;           // reißt die Verbindung so kurz nach einem GESCHEITERTEN Zusatz-Zugriff ab, gilt der Zusatz als gesperrt
 
@@ -223,7 +223,9 @@ export class BluetoothGurt extends Quelle {
         this.#geprueftUm = jetzt;
         if (this.zustand !== 'verbunden' || jetzt - this.#letzteNachricht < STILLE_MS) return;
         this.#abrissSelbst = true;
-        try { this.#geraet?.gatt?.disconnect(); } catch {}
+        // In der Android-App nur die Verbindung trennen – der Mess-Dienst muss bleiben, damit das Neuverbinden bei Bildschirm aus klappt.
+        const gatt = this.#geraet?.gatt;
+        try { if (gatt?.trenneNurVerbindung) gatt.trenneNurVerbindung(); else gatt?.disconnect(); } catch {}
         this._beiAbriss();
     }
 

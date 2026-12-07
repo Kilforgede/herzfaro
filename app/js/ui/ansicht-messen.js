@@ -19,7 +19,7 @@ export function ansichtMessen() { return app.verbunden ? live() : start(); }
 // Start: noch kein Gurt verbunden.
 function start() {
     const kann = bluetoothVorhanden();
-    const fort = kann ? app.fortsetzbar : null;
+    const fort = kann ? app.fortsetzbarJetzt : null;
     return { knoten: [
         herzspurBild(),
         // Eben unterbrochen (Seite neu geladen): Weitermachen ist dann die Hauptaktion.

@@ -215,7 +215,8 @@ a.verweis { color: var(--tinte); text-underline-offset: 3px; display: inline-fle
 .liste .rechts { font-weight: 700; text-align: right; white-space: nowrap; }
 .liste .unten { color: var(--tinte-2); font-size: 15px; }
 .liste .unten.rechts { font-weight: 400; }
-.liste .unten-zeile { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }
+.liste .unten-zeile { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; }
+.liste .unten-zeile > * + * { margin-left: 12px; }   /* statt gap: Abstand im Flex-Kasten kennt WebView 83 noch nicht */
 .zusatzwort { display: inline-block; margin-left: 8px; border: 1px dashed var(--tinte-2); border-radius: 6px; padding: 0 7px; font-size: 14px; font-weight: 400; color: var(--tinte-2); vertical-align: 2px; }
 
 .streifen.verlauf { height: clamp(220px, 40vh, 340px); }

@@ -289,7 +289,9 @@ public final class MainActivity extends Activity {
             StringBuilder b = new StringBuilder("[");
             synchronized (wartend) {
                 boolean erstes = true;
-                while (!wartend.isEmpty()) { if (!erstes) b.append(','); b.append(wartend.poll()); erstes = false; }
+                int anzahl = 0;
+                // Höchstens 2000 je Aufruf (die Seite holt weiter, bis nichts mehr wartet): nach langer Pause kein riesiger Text auf einmal.
+                while (!wartend.isEmpty() && anzahl++ < 2000) { if (!erstes) b.append(','); b.append(wartend.poll()); erstes = false; }
                 if (verworfen > 0) { android.util.Log.w("HerzfaroFunk", "Warteschlange voll, verworfen: " + verworfen); verworfen = 0; }
             }
             return b.append(']').toString();
@@ -383,11 +385,12 @@ public final class MainActivity extends Activity {
             }
             case "trenne":
                 funk.trenne();
-                MessDienst.stoppe(this);
+                if (!a.optBoolean("dienstBleibt")) MessDienst.stoppe(this);   // die Stille-Prüfung verbindet gleich neu
                 antworte(id, null, null);
                 break;
             case "hat":
-                antworte(id, funk.hat(a.getString("dienst"), a.isNull("merkmal") ? null : a.getString("merkmal")) ? null : "NotFoundError", null);
+                // Ohne Verbindung ist das ein Netzfehler, kein fehlender Dienst – sonst hielte die Seite das Gerät für „sendet keinen Puls“.
+                antworte(id, !funk.offen() ? "NetworkError" : funk.hat(a.getString("dienst"), a.isNull("merkmal") ? null : a.getString("merkmal")) ? null : "NotFoundError", null);
                 break;
             case "lies":
                 funk.lies(a.getString("dienst"), a.getString("merkmal"), (fehler, w) -> antworte(id, fehler, fehler == null ? JSONObject.quote(b64(w)) : null));

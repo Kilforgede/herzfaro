@@ -187,7 +187,7 @@ test('Abriss: wird gemeldet, es wird ohne neuen Tipp wieder verbunden – auch w
     assert.equal(gurt.faehigkeiten.ekg, 'moeglich', 'ein gewöhnlicher Abriss sperrt den Zusatz nicht');
 });
 
-test('Stille: kommen bei offener Verbindung 20 s keine Werte, gilt sie als abgerissen – eine Pause der Seite zählt nicht', async () => {
+test('Stille: kommen bei offener Verbindung 30 s keine Werte, gilt sie als abgerissen – eine Pause der Seite zählt nicht', async () => {
     const a = attrappe();
     const { gurt, protokoll, uhr } = gurtMit(a);
     await gurt.verbinden();
@@ -199,8 +199,8 @@ test('Stille: kommen bei offener Verbindung 20 s keine Werte, gilt sie als abger
     uhr.t += 60_000; gurt._pruefeStille();
     assert.equal(gurt.zustand, 'verbunden');
     // Jetzt kommt in regelmäßigen Prüfungen nichts mehr
-    for (let i = 0; i < 3; i++) { uhr.t += 5000; gurt._pruefeStille(); }
-    assert.equal(gurt.zustand, 'verbunden', 'nach 15 s noch nicht');
+    for (let i = 0; i < 5; i++) { uhr.t += 5000; gurt._pruefeStille(); }
+    assert.equal(gurt.zustand, 'verbunden', 'nach 25 s noch nicht');
     uhr.t += 5000; gurt._pruefeStille();
     assert.equal(gurt.zustand, 'unterbrochen');
     await ruhe(12);

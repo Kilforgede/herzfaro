@@ -85,12 +85,17 @@ export function baueBluetooth(bruecke) {
         connected = false;
         constructor(device) { this.device = device; }
         async connect() {
+            // Was noch in der App wartet, gehört zur alten Verbindung: Werte weitergeben, eine späte Abriss-Meldung aber verwerfen –
+            // sie würde sonst die Merkmale der neuen Verbindung löschen, und deren Werte gingen ins Leere.
+            holeAb(bruecke, { ereignis: (e) => { if (e?.art !== 'getrennt') empfang.ereignis(e); } });
             merkmale = new Map();               // nach jedem (Wieder-)Verbinden neue Merkmale, wie im Browser
             await rufe('verbinde', { geraet: this.device.id });
             this.connected = true;
             return this;
         }
         disconnect() { rufe('trenne').catch(() => {}); }
+        /** Nur die Verbindung trennen, der Mess-Dienst der App bleibt (Stille-Prüfung in geraet/bluetooth.js verbindet gleich neu). */
+        trenneNurVerbindung() { rufe('trenne', { dienstBleibt: true }).catch(() => {}); }
         async getPrimaryService(angabe) {
             const uuid = volleUuid(angabe);
             await rufe('hat', { dienst: uuid, merkmal: null });
@@ -154,11 +159,16 @@ export function speichereNativ(bytes, name, art = 'application/octet-stream') {
  * @returns {number} wie viele es waren
  */
 export function holeAb(bruecke, empfang) {
-    let liste;
-    try { liste = JSON.parse(bruecke.hole?.() ?? '[]'); } catch { return 0; }
-    if (!Array.isArray(liste)) return 0;
-    for (const e of liste) { try { empfang.ereignis(e); } catch { /* ein kaputtes Ereignis hält die übrigen nicht auf */ } }
-    return liste.length;
+    let zusammen = 0;
+    // Die App gibt höchstens eine Portion je Aufruf heraus (MainActivity.hole) – so lange holen, bis nichts mehr wartet.
+    for (let runde = 0; runde < 1000; runde++) {
+        let liste;
+        try { liste = JSON.parse(bruecke.hole?.() ?? '[]'); } catch { return zusammen; }
+        if (!Array.isArray(liste) || !liste.length) return zusammen;
+        for (const e of liste) { try { empfang.ereignis(e); } catch { /* ein kaputtes Ereignis hält die übrigen nicht auf */ } }
+        zusammen += liste.length;
+    }
+    return zusammen;
 }
 
 if (nativ) {

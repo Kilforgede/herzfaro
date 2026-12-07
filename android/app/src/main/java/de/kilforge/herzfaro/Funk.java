@@ -134,6 +134,9 @@ public final class Funk {
         while (!reihe.isEmpty()) reihe.poll().antwort.fertig("NetworkError", null);
     }
 
+    /** Gibt es gerade eine Verbindung (oder einen Versuch)? */
+    public boolean offen() { return gatt != null; }
+
     /** Gibt es den Dienst (und, wenn merkmal != null, das Merkmal darin)? */
     public boolean hat(String dienst, String merkmal) {
         if (gatt == null) return false;

@@ -41,6 +41,12 @@ export class SpeicherLager {
 
     async schreibeStueck(id, art, nr, daten) { this.#stuecke.set(`${id}|${art}|${String(nr).padStart(9, '0')}`, daten); }
 
+    async naechsteNummer(id, art) {
+        const anfang = `${id}|${art}|`;
+        const nummern = [...this.#stuecke.keys()].filter((k) => k.startsWith(anfang)).map((k) => Number(k.slice(anfang.length)));
+        return nummern.length ? Math.max(...nummern) + 1 : 0;
+    }
+
     async liesStuecke(id, art) {
         const anfang = `${id}|${art}|`;
         return [...this.#stuecke.entries()].filter(([k]) => k.startsWith(anfang)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([, d]) => d);
@@ -109,6 +115,12 @@ export class BrowserLager {
         const v = this._ablage('stuecke', true);
         v.objectStore('stuecke').put({ id, art, nr, daten });
         await abgeschlossen(v);
+    }
+
+    /** Nummer für das nächste Stück einer Art: höchste vorhandene + 1 (nur die Schlüssel lesen, nicht die Daten). */
+    async naechsteNummer(id, art) {
+        const zeiger = await fertig(this._ablage('stuecke').objectStore('stuecke').openKeyCursor(IDBKeyRange.bound([id, art, 0], [id, art, Number.MAX_SAFE_INTEGER]), 'prev'));
+        return zeiger ? zeiger.primaryKey[2] + 1 : 0;
     }
 
     async liesStuecke(id, art) {
