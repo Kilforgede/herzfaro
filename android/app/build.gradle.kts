@@ -37,3 +37,8 @@ val webAppKopieren by tasks.registering(Sync::class) {
     into(layout.buildDirectory.dir("generated/herzfaro-web/www"))
 }
 tasks.named("preBuild") { dependsOn(webAppKopieren) }
+
+// Tests der Verbindungslogik ohne Gerät (src/test): ./gradlew :app:testDebugUnitTest
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+}
