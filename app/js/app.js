@@ -172,6 +172,10 @@ class App extends Ereignisse {
         this._notiere('hinweis', art + (grund ? ': ' + grund : ''));
         this.hinweise = this.hinweise.filter((h) => h.art !== art);
         if (art === 'verbindung-wieder-da') this.hinweise = this.hinweise.filter((h) => h.art !== 'verbindung-verloren');
+        if (art.startsWith('kopplung-')) {
+            this.hinweise = this.hinweise.filter((h) => !h.art.startsWith('kopplung-'));
+            if (art === 'kopplung-gescheitert') { this.melde('hinweise'); return; }   // „gesperrt“ sagt dann, wie es weitergeht
+        }
         this.hinweise.push({ art, grund });
         this.melde('hinweise');
     }

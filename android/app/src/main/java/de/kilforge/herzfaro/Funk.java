@@ -36,6 +36,8 @@ public final class Funk {
         /** ankunft = Uhrzeit (ms seit 1970), als die Nachricht im Gerät ankam – auch wenn die Seite gerade schläft. */
         void wert(String dienst, String merkmal, byte[] wert, long ankunft);
         void getrennt(String geraet);
+        /** Android koppelt mit dem Gerät: laeuft, fertig oder gescheitert. */
+        void kopplung(String zustand);
     }
 
     /** Ergebnis eines Zugriffs: fehler = null bei Erfolg, sonst der Name des Fehlers wie in Web Bluetooth (NetworkError, SecurityError …). */
@@ -78,9 +80,10 @@ public final class Funk {
                 int neu = i.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE);
                 if (d == null || adresse == null || !adresse.equalsIgnoreCase(d.getAddress())) return;
                 Log.i("HerzfaroFunk", "Kopplung " + neu + (laufend != null ? " bei " + laufend.art + " " + laufend.merkmal : " ohne laufenden Zugriff"));
-                if (neu == BluetoothDevice.BOND_BONDING) { koppelt = true; return; }
+                if (neu == BluetoothDevice.BOND_BONDING) { koppelt = true; if (hoerer != null) hoerer.kopplung("laeuft"); return; }
                 boolean war = koppelt;
                 koppelt = false;
+                if (war && hoerer != null) hoerer.kopplung(neu == BluetoothDevice.BOND_BONDED ? "fertig" : "gescheitert");
                 Zugriff z = laufend;
                 if (war && neu == BluetoothDevice.BOND_NONE && z != null) fertig(z, "SecurityError", null);
             }
@@ -233,8 +236,9 @@ public final class Funk {
     private final BluetoothGattCallback rueckruf = new BluetoothGattCallback() {
         @Override
         public void onConnectionStateChange(BluetoothGatt g, int status, int neu) {
+            Log.i("HerzfaroFunk", "Verbindung " + neu + " Status " + status + (g == gatt ? "" : " (alte Verbindung)"));
             haupt.post(() -> {
-                if (g != gatt) return;
+                if (g != gatt) { if (neu == BluetoothProfile.STATE_DISCONNECTED) { try { g.close(); } catch (Exception ignoriert) { } } return; }
                 if (neu == BluetoothProfile.STATE_CONNECTED) {
                     if (!g.requestMtu(MTU)) g.discoverServices();
                 } else if (neu == BluetoothProfile.STATE_DISCONNECTED) {

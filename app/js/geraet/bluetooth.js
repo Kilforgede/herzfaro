@@ -17,6 +17,10 @@ export const bluetoothVorhanden = () => typeof navigator !== 'undefined' && !!na
 const WARTE_STUFEN_S = [1, 2, 4, 8, 15, 30];   // Abstände der Wiederverbindungs-Versuche; die letzte Stufe wiederholt sich
 const OHNE_RR_NACH_NACHRICHTEN = 12;           // so viele Nachrichten mit Puls, aber ohne Schlagabstände → der Gurt liefert keine
 const PMD_ANTWORT_FRIST_MS = 5000;
+// Stille: Der genormte Puls-Dienst sendet etwa einmal je Sekunde. Kommt so lange nichts, obwohl die Verbindung als offen gilt, ist sie
+// in Wahrheit weg (Gerätetest 07.12.2026: Android meldete den Abriss erst nach 2 Minuten, die Seite zeigte weiter „verbunden“).
+const STILLE_MS = 20_000;
+const STILLE_PRUEFEN_MS = 5_000;
 const PMD_ABBRUCH_FENSTER_MS = 3000;           // reißt die Verbindung so kurz nach einem GESCHEITERTEN Zusatz-Zugriff ab, gilt der Zusatz als gesperrt
 
 // Fehler, die „der Gurt lässt mich nicht“ bedeuten (im Unterschied zu „hat gerade nicht geklappt“).
@@ -39,6 +43,7 @@ export class BluetoothGurt extends Quelle {
     #hoererDaten = (e) => this._beiDatenblock(e.target.value);
     #strom = { [MESSART.EKG]: null, [MESSART.LAGE]: null };   // je Messart: { rate, vorigerNs, versatzNs } solange der Strom läuft
     #gewuenscht = { ekg: false, lage: 0 };                     // was nach einem Wiederverbinden wieder gestartet werden soll
+    #letzteNachricht = 0; #geprueftUm = 0; #waechter = null; #abrissSelbst = false;
 
     /** @param {{bluetooth?:object, jetzt?:()=>number, warte?:(ms:number)=>Promise<void>}} [optionen] zum Einhängen von Attrappen in Tests */
     /** alle = true zeigt in der Auswahl jedes Bluetooth-Gerät in der Nähe – für Geräte, die ihren Puls-Dienst nicht ankündigen. */
@@ -64,7 +69,13 @@ export class BluetoothGurt extends Quelle {
             throw fehler;                // „NotFoundError“ = Nutzer hat die Liste geschlossen
         }
         this.geraet = { name: this.#geraet.name ?? '', hersteller: '', modell: '', firmware: '' };
-        this.#geraet.addEventListener('gattserverdisconnected', () => this._beiAbriss());
+        this.#geraet.addEventListener('gattserverdisconnected', () => {
+            // Hat die Stille-Prüfung den Abriss schon behandelt, ist die späte Meldung des Browsers dazu nur ein Nachzügler.
+            if (this.#abrissSelbst) { this.#abrissSelbst = false; return; }
+            this._beiAbriss();
+        });
+        // Nur in der Android-App: Android fragt nach einer Kopplung (der Gurt verlangt sie für EKG und Lage) – sagen, was zu tun ist.
+        this.#geraet.addEventListener('kopplung', (e) => this.melde('hinweis', { art: 'kopplung-' + e.zustand }));
         this.#versuch = 0;
         await this._aufbauen();
     }
@@ -72,6 +83,7 @@ export class BluetoothGurt extends Quelle {
     async trennen() {
         this.#gewolltGetrennt = true;
         this.#gewuenscht = { ekg: false, lage: 0 };
+        this._waechterAus();
         await this._stoppeStroeme();
         try { this.#geraet?.gatt?.disconnect(); } catch {}
         this.#server = null; this.#pmd = null;
@@ -148,7 +160,9 @@ export class BluetoothGurt extends Quelle {
 
             this.#versuch = 0;
             this.#nachrichtenOhneRr = 0;
+            this.#abrissSelbst = false;
             this.setzeZustand('verbunden');
+            this._waechterAn();
 
             // Was vor einem Abriss lief, wird wieder angefordert – nacheinander (die Reihe sorgt dafür).
             if (this.#gewuenscht.ekg && this.faehigkeiten.ekg === 'moeglich') this.starteEkg().catch(() => {});
@@ -190,7 +204,31 @@ export class BluetoothGurt extends Quelle {
         this.setzeFaehigkeiten({ ekg: gesperrt(this.faehigkeiten.ekg), lage: gesperrt(this.faehigkeiten.lage) });
     }
 
+    _waechterAn() {
+        this.#letzteNachricht = this.#geprueftUm = this.#jetzt();
+        if (this.#waechter === null) {
+            this.#waechter = setInterval(() => this._pruefeStille(), STILLE_PRUEFEN_MS);
+            this.#waechter?.unref?.();               // in Node (Tests) hält die Prüfung das Programm nicht am Leben
+        }
+    }
+
+    _waechterAus() { clearInterval(this.#waechter); this.#waechter = null; }
+
+    /** Kommt bei offener Verbindung zu lange nichts, gilt sie als abgerissen: Hinweis und Wiederverbinden wie bei jedem Abriss. */
+    _pruefeStille() {
+        const jetzt = this.#jetzt();
+        // War die Seite selbst angehalten (Bildschirm aus, Browser im Hintergrund), zählt die Pause nicht: Erst neu messen –
+        // gestaute Nachrichten kommen in diesem Fall gleich hinterher.
+        if (jetzt - this.#geprueftUm > 3 * STILLE_PRUEFEN_MS) this.#letzteNachricht = jetzt;
+        this.#geprueftUm = jetzt;
+        if (this.zustand !== 'verbunden' || jetzt - this.#letzteNachricht < STILLE_MS) return;
+        this.#abrissSelbst = true;
+        try { this.#geraet?.gatt?.disconnect(); } catch {}
+        this._beiAbriss();
+    }
+
     _beiAbriss() {
+        this._waechterAus();
         // Legt der Gurt mitten in einem Zusatz-Zugriff oder gleich nach einem gescheiterten auf, lässt er ihn nicht zu („sicherer Modus“).
         // Ein Abriss nach gelungenen Zugriffen ist ein gewöhnlicher Abriss.
         const zusatzSchuld = this.#pmdUnterwegs > 0 || this.#jetzt() - this.#pmdFehlerUm < PMD_ABBRUCH_FENSTER_MS;
@@ -233,6 +271,7 @@ export class BluetoothGurt extends Quelle {
     // ───────────────────────── Puls und Schlagabstände ─────────────────────────
 
     _beiMessung(dv, ankunft) {
+        this.#letzteNachricht = this.#jetzt();
         const m = leseHerzfrequenzMessung(dv);
         if (!m) return;
         if (m.rr.length) {

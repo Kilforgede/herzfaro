@@ -126,6 +126,8 @@ export function baueBluetooth(bruecke) {
                 m.value = new DataView(ausBase64(e.wert).buffer);
                 // ankunft = Uhrzeit am Handy, als die Nachricht ankam (nativ gemessen, auch wenn die Seite gerade eingefroren war)
                 m.dispatchEvent(Object.assign(new Event('characteristicvaluechanged'), { ankunft: e.t }));
+            } else if (e?.art === 'kopplung' && geraet) {
+                geraet.dispatchEvent(Object.assign(new Event('kopplung'), { zustand: e.zustand }));
             } else if (e?.art === 'getrennt' && geraet && (!e.id || e.id === geraet.id)) {
                 geraet.gatt.connected = false;
                 merkmale = new Map();
@@ -153,7 +155,15 @@ if (nativ) {
     if (nativ.verfuegbar?.()) {
         const { bluetooth, empfang } = baueBluetooth(nativ);
         Object.defineProperty(globalThis.navigator, 'bluetooth', { value: bluetooth, configurable: true });
-        globalThis.__herzfaroNativ = empfang;
+        // Ereignisse holt die Seite selbst bei der App ab (MainActivity.sende/hole): angestoßen von der App und zur Sicherheit
+        // jede Sekunde – nach einer Bildschirm-Pause kommt so alles Gesammelte mit seinen Ankunftszeiten auf einmal.
+        const abholen = () => {
+            let liste = [];
+            try { liste = JSON.parse(nativ.hole?.() ?? '[]'); } catch { liste = []; }
+            for (const e of liste) empfang.ereignis(e);
+        };
+        globalThis.__herzfaroNativ = { ...empfang, abholen };
+        if (nativ.hole) setInterval(abholen, 1000);
     }
     globalThis.print = () => nativ.drucke?.(document.title);
     if (!('wakeLock' in globalThis.navigator)) {

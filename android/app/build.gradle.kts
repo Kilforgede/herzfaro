@@ -33,6 +33,7 @@ android {
 // Die Web-App wird bei jedem Bau frisch aus ../app übernommen – es gibt nur eine Quelle.
 val webAppKopieren by tasks.registering(Sync::class) {
     from(rootProject.file("../app"))
+    exclude("package.json", "package-lock.json")   // nur für Node-Tests am Rechner, nicht für die App
     into(layout.buildDirectory.dir("generated/herzfaro-web/www"))
 }
 tasks.named("preBuild") { dependsOn(webAppKopieren) }

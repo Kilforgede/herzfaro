@@ -142,6 +142,9 @@ public final class MainActivity extends Activity {
             @Override public void wert(String dienst, String merkmal, byte[] wert, long ankunft) {
                 sende("{\"art\":\"wert\",\"dienst\":\"" + dienst + "\",\"merkmal\":\"" + merkmal + "\",\"wert\":\"" + b64(wert) + "\",\"t\":" + ankunft + "}");
             }
+            @Override public void kopplung(String zustand) {
+                sende("{\"art\":\"kopplung\",\"zustand\":" + JSONObject.quote(zustand) + "}");
+            }
             @Override public void getrennt(String geraet) {
                 sende("{\"art\":\"getrennt\",\"id\":" + JSONObject.quote(String.valueOf(geraet)) + "}");
             }
@@ -223,8 +226,26 @@ public final class MainActivity extends Activity {
 
     // ───────────────────────── Antworten an die Seite ─────────────────────────
 
+    // Ereignisse für die Seite (Werte, Abriss, Kopplung) sammeln sich hier, bis die Seite sie abholt (Bruecke.hole).
+    // Grund (Gerätetest 07.12.2026, Android 8): Bei ausgeschaltetem Bildschirm friert Android die Seite ein; Aufrufe, die man ihr
+    // dann direkt schickt, kamen nie an – 9 Minuten Messwerte fehlten. Die Warteschlange hält alles, bis die Seite wieder läuft;
+    // jeder Wert trägt seine Ankunftszeit, die Seite ordnet ihn richtig ein. Obergrenze: rund 2 Tage bei einem Wert je Sekunde.
+    private static final int HOECHSTENS_WARTEND = 200_000;
+    private final java.util.ArrayDeque<String> wartend = new java.util.ArrayDeque<>();
+    private int verworfen;
+    private boolean angestossen;
+
     private void sende(String ereignisJson) {
-        js("window.__herzfaroNativ&&window.__herzfaroNativ.ereignis(" + ereignisJson + ")");
+        synchronized (wartend) {
+            if (wartend.size() >= HOECHSTENS_WARTEND) { wartend.poll(); verworfen++; }
+            wartend.add(ereignisJson);
+        }
+        // Die Seite anstoßen, damit sie gleich abholt – geht der Anstoß verloren, holt sie beim nächsten Mal alles auf einmal.
+        runOnUiThread(() -> {
+            if (web == null || angestossen) return;
+            angestossen = true;
+            web.evaluateJavascript("window.__herzfaroNativ&&window.__herzfaroNativ.abholen()", (x) -> angestossen = false);
+        });
     }
 
     private void antworte(int id, String fehler, String ergebnisJson) {
@@ -240,6 +261,18 @@ public final class MainActivity extends Activity {
     // ───────────────────────── Brücke ─────────────────────────
 
     private final class Bruecke {
+        /** Gibt alle wartenden Ereignisse als JSON-Liste zurück und leert die Warteschlange. */
+        @JavascriptInterface
+        public String hole() {
+            StringBuilder b = new StringBuilder("[");
+            synchronized (wartend) {
+                boolean erstes = true;
+                while (!wartend.isEmpty()) { if (!erstes) b.append(','); b.append(wartend.poll()); erstes = false; }
+                if (verworfen > 0) { android.util.Log.w("HerzfaroFunk", "Warteschlange voll, verworfen: " + verworfen); verworfen = 0; }
+            }
+            return b.append(']').toString();
+        }
+
         @JavascriptInterface
         public boolean verfuegbar() {
             return getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE) && funk.adapter() != null;
