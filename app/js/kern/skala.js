@@ -95,7 +95,8 @@ export function glaette(punkte, { von, bis, spalten, lueckeMs, eimerMs = null })
     let eimer = null, vorher = null, bruch = true;
     const leere = () => {
         if (!eimer) return;
-        aus.push({ t: eimer.nr * ms + ms / 2, w: eimer.summe / eimer.n, min: eimer.min, max: eimer.max, n: eimer.n, ...(bruch ? { bruch: true } : {}) });
+        aus.push({ t: Math.min(bis, Math.max(von, eimer.nr * ms + ms / 2)), w:      // Mitte, aber nie außerhalb von…bis (sonst fehlte das Ende)
+                   eimer.summe / eimer.n, min: eimer.min, max: eimer.max, n: eimer.n, ...(bruch ? { bruch: true } : {}) });
         bruch = false; eimer = null;
     };
     for (const p of punkte) {

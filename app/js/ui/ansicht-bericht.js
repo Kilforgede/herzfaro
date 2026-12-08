@@ -65,7 +65,7 @@ function zeichneUmMarken(blatt, punkteFuer, markenFuer, bereich = null) {
     const neu = [];
     for (const { platz, von, bis, teil } of plaetze) {
         if (teil.length < 2 || !bereich) { platz.closest('.marke-kurve-teil').hidden = true; continue; }       // Titel, Kurve und Haltung zusammen
-        const spur = new Spur(platz, { fensterMs: bis - von, zeitFein: 60_000, zeitKraeftig: 5 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich,
+        const spur = new Spur(platz, { fensterMs: bis - von, zeitFein: 60_000, zeitKraeftig: 5 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich, markenOben: 22,
             lueckeMs: Infinity, endpunkt: false, randLinks: 36, name: platz.dataset.name, achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
         // Um die Marke jeder Pulswert, ungeglättet (Nutzer 08.12.2026: „die alte Linie … keinen Durchschnitt“).
         const dicht = verdichte(teil, { von, bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });
@@ -286,6 +286,8 @@ export function ansichtBericht(id) {
             // Nur auf Geräten mit Fingerbedienung (Handy, Tablet): am Rechner ist Speicher kein Problem, und beim Drucken über das Menü des
             // Browsers (Strg+P) wären fern liegende Blätter sonst noch nicht geladen.
             if (typeof IntersectionObserver === 'function' && window.matchMedia?.('(pointer: coarse)').matches) {
+                ganzAlle = false;
+                blaetter.before(el('p', { class: 'leise klein nicht-drucken', text: t('bericht.ganz.druckKnopf') }));      // Menü-Druck des Browsers lädt ferne Blätter evtl. nicht rechtzeitig
                 ganzBeobachter = new IntersectionObserver((eintraege) => {
                     for (const e of eintraege) { const b = e.target.querySelector('img'), nr = bilder.indexOf(b); b.dataset.nah = e.isIntersecting ? '1' : ''; ganzZeige(nr, e.isIntersecting); }
                 }, { rootMargin: '1200px 0px' });
@@ -361,7 +363,7 @@ export function ansichtBericht(id) {
             else for (const platz of blatt.querySelectorAll('.marke-kurve')) platz.closest('.marke-kurve-teil').hidden = true;
             if (stunden.length) {
                 for (const s of stunden) {
-                    const spur = new Spur(s.knoten, { fensterMs: 3600_000, zeitFein: 5 * 60_000, zeitKraeftig: 15 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich,
+                    const spur = new Spur(s.knoten, { fensterMs: 3600_000, zeitFein: 5 * 60_000, zeitKraeftig: 15 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich, markenOben: 22,
                         lueckeMs: Infinity, endpunkt: false, randLinks: 36, name: t('bericht.kurve.stunde', { von: uhrzeit(s.von), bis: uhrzeit(s.bis) }),
                         achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
                     const teil = punkte.filter((p) => p.t >= s.von - STILLE_MS && p.t <= s.bis);

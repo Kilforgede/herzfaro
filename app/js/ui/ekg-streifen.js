@@ -27,11 +27,12 @@ function sekunden(beginn, ende, zeitText, mmJeS) {
 }
 
 // Marken des Nutzers in einer Zeile: senkrechte Linie über das Papier, oben die Nummer.
-function markenIn(marken, beginn, ende, mmJeS, hoehe) {
+function markenIn(marken, beginn, ende, mmJeS, hoehe, rechts = Infinity) {
     return marken.filter((m) => m.t >= beginn && m.t < ende).flatMap((m) => {
-        const x = mm(((m.t - beginn) / 1000) * mmJeS), nr = s('text', { x: mm(x + 0.15 + (1.6 + 1.1 * String(m.nr).length) / 2), y: 2.05, 'text-anchor': 'middle', class: 'ekg-marke-nr' });
+        const x = mm(((m.t - beginn) / 1000) * mmJeS), w = 1.6 + 1.1 * String(m.nr).length, fx = Math.min(x + 0.15, rechts - w);      // Feld bleibt im Bild
+        const nr = s('text', { x: mm(fx + w / 2), y: 2.05, 'text-anchor': 'middle', class: 'ekg-marke-nr' });
         nr.textContent = String(m.nr);
-        return [s('path', { d: `M${x} 0V${mm(hoehe)}`, class: 'ekg-marke' }), s('rect', { x: mm(x + 0.15), y: 0.25, width: mm(1.6 + 1.1 * String(m.nr).length), height: 2.4, rx: 1.2, class: 'ekg-marke-feld' }), nr];
+        return [s('path', { d: `M${x} 0V${mm(hoehe)}`, class: 'ekg-marke' }), s('rect', { x: mm(fx), y: 0.25, width: mm(w), height: 2.4, rx: 1.2, class: 'ekg-marke-feld' }), nr];
     });
 }
 
@@ -81,10 +82,10 @@ export function ekgStreifen(bloecke, von, bis, { name, zeitText, zeileMs = ZEILE
                 s('rect', { width: zeileBreite, height: hoehe, fill: `url(#${grob})`, class: 'ekg-papier' }),
                 s('path', { d: weg || 'M0 0', class: 'ekg-spur' }),
                 ausserhalb ? s('text', { x: 2, y: mm(Math.min(hoehe - 1, 4)), class: 'ekg-zeit' }, t('ekg.ausserhalb')) : '',
-                ...markenIn(marken, von + z * zeileMs, von + (z + 1) * zeileMs, mmJeS, hoehe)));
+                ...markenIn(marken, von + z * zeileMs, von + (z + 1) * zeileMs, mmJeS, hoehe, zeileBreite + 1)));
         if (z > 0 || !eichzacke) bild.append(zeit);
         // Eichzacke vor der ersten Zeile: 1 mV hoch, 0,2 s breit (im üblichen Maßstab 10 mm × 5 mm).
-        if (z === 0 && eichzacke) bild.append(s('path', { d: `M0.5 ${mm(UEBER_ZEILE + hoehe)}h1v-${mmJeMv}h${mm(0.2 * mmJeS)}v${mmJeMv}h1`, class: 'ekg-eich' }));
+        if (z === 0 && eichzacke) bild.append(s('path', { d: `M0.5 ${mm(ZEITLEISTE + hoehe)}h1v-${mmJeMv}h${mm(0.2 * mmJeS)}v${mmJeMv}h1`, class: 'ekg-eich' }));
         bilder.push(bild);
     }
     return bilder;

@@ -15,3 +15,14 @@ test('glaette: je Abschnitt Mittel, niedrigster und höchster Wert; Abschnitt pa
     assert.ok(g.punkte.find((p) => p.t > T + 1_800_000).bruch);
     assert.equal(glaette(punkte, { von: T, bis: T + 3_600_000, spalten: 1000, lueckeMs: 15_000 }).eimerMs, 15_000);
 });
+
+test('glaette: Punkte liegen nie außerhalb von…bis (Ende der Aufzeichnung mitten im Abschnitt)', async () => {
+    const { glaette } = await import('../app/js/kern/skala.js');
+    const T = 1_750_000_000_000 - (1_750_000_000_000 % 3_600_000) + 7 * 60_000;     // Beginn 7 min nach voller Stunde
+    const punkte = Array.from({ length: 3 * 3600 }, (_, s) => ({ t: T + s * 1000, w: 70 }));
+    const bis = T + 3 * 3_600_000 - 4 * 60_000;                                   // endet 3 min nach Abschnittsbeginn (Mitte läge danach)
+    const g = glaette(punkte, { von: T, bis, spalten: 60, lueckeMs: 15_000 });
+    assert.ok(g.punkte.every((p) => p.t >= T && p.t <= bis));
+    assert.equal(g.punkte[0].t, T);
+    assert.equal(g.punkte.at(-1).t, bis);
+});

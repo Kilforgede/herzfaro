@@ -824,6 +824,7 @@ export default {
     'bericht.ganz': 'Ganzes EKG',
     'bericht.ganz.aus': 'Nur Streifen',
     'bericht.ganz.an': 'Ganzes EKG dazu',
+    'bericht.ganz.druckKnopf': 'Zum Drucken mit dem ganzen EKG bitte den Knopf „Drucken“ hier im Bericht benutzen – er lädt vorher alle Blätter.',
     'bericht.ganz.text': 'Hängt das ganze EKG stark verkleinert an: eine Zeile je Minute mit EKG, bis zu 60 Zeilen je Blatt – bei dieser Aufzeichnung {n} Blatt zusätzlich.',
     'bericht.ganz.ausserhalb': '{dauer} EKG haben eine Uhrzeit außerhalb dieser Aufzeichnung – vermutlich ging die Uhr des Geräts falsch. Sie sind hier nicht gedruckt, aber gespeichert.',
     'bericht.ganz.titel': 'Ganzes EKG, verkleinert',

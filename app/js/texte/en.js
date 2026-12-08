@@ -824,6 +824,7 @@ export default {
     'bericht.ganz': 'Whole ECG',
     'bericht.ganz.aus': 'Strips only',
     'bericht.ganz.an': 'Add the whole ECG',
+    'bericht.ganz.druckKnopf': 'To print with the whole ECG please use the “Print” button in this report – it loads all sheets first.',
     'bericht.ganz.text': 'Appends the whole ECG, greatly reduced: one line per minute with ECG, up to 60 lines per sheet – extra sheets for this recording: {n}.',
     'bericht.ganz.ausserhalb': '{dauer} of ECG have a time outside this recording – probably the device clock was wrong. They are not printed here, but they are stored.',
     'bericht.ganz.titel': 'Whole ECG, reduced',

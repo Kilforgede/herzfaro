@@ -28,6 +28,7 @@ export class Spur {
      * @param {string} o.name            Beschreibung für Vorlese-Programme
      * @param {boolean} [o.endpunkt]     letzten Punkt als Marke zeichnen (live)
      * @param {number} [o.randLinks]     freier Rand links in Bildpunkten, damit die Kurve nicht durch die Achsenzahlen läuft (ganze Aufzeichnung)
+     * @param {number} [o.markenOben]  feste Höhe des Streifens für Marken-Nummern oben (gleiche Skala über mehrere Kurven)
      * @param {{von:number,bis:number}} [o.bereich]  fester Wertebereich (mehrere Streifen mit gleicher Skala, z. B. je Stunde im Bericht)
      */
     constructor(behaelter, o) {
@@ -92,15 +93,16 @@ export class Spur {
         const x = (t) => breite - randRechts - ((this.#jetzt - t) / o.fensterMs) * nutzbar;
         // Marken-Nummern stehen in einem eigenen Streifen oben (höchstens 3 Reihen); die Kurve liegt darunter und wird nie verdeckt.
         b.font = '400 14px "Atkinson Hyperlegible", system-ui, sans-serif';
-        const REIHE = 18, enden = [];
+        // o.markenOben: fester Streifen (z. B. Stunden-Zeilen mit gleicher Skala – sonst wäre eine Zeile mit Marken niedriger als eine ohne).
+        const REIHE = 18, enden = [], reihenHoechstens = o.markenOben ? Math.max(1, Math.floor((o.markenOben - 4) / REIHE)) : 3;
         const markenLage = this.#marken.map((m, i) => ({ m, i, px: Math.round(x(m.t)) + 0.5 })).filter((k) => k.px >= o.randLinks && k.px <= breite).sort((a, c) => a.px - c.px).map((k) => {
             const text = String(k.m.nr ?? k.i + 1), tb = Math.max(18, b.measureText(text).width + 8), kx = Math.min(breite - tb / 2 - 2, Math.max(tb / 2 + 2, k.px));
             let reihe = 0;
-            while (reihe < 2 && enden[reihe] !== undefined && enden[reihe] > kx - tb / 2 - 2) reihe++;
+            while (reihe < reihenHoechstens - 1 && enden[reihe] !== undefined && enden[reihe] > kx - tb / 2 - 2) reihe++;
             enden[reihe] = Math.max(enden[reihe] ?? -Infinity, kx + tb / 2);
             return { ...k, text, tb, kx, reihe };
         });
-        const oben = markenLage.length ? Math.min(hoehe / 3, enden.length * REIHE + 4) : 0;
+        const oben = o.markenOben ?? (markenLage.length ? enden.length * REIHE + 4 : 0);
         const y = (w) => hoehe - ((w - wVon) / (wBis - wVon)) * (hoehe - oben);
         const linie = (x1, y1, x2, y2) => { b.beginPath(); b.moveTo(x1, y1); b.lineTo(x2, y2); b.stroke(); };
         const papier = farbe('--papier'), tinte3 = farbe('--tinte-3');
