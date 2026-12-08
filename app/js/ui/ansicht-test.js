@@ -2,7 +2,7 @@
 // liegen → aufstehen → stehen. Große Zahl für die Restzeit, eine Hauptaktion je Bildschirm, Abbrechen immer erreichbar.
 // Ausgewertet wird erst danach (Einzelansicht, Messprotokoll) – hier steht nichts als Zeit, Puls und was zu tun ist.
 import { el, setzeText } from './dom.js';
-import { t, zahl, uhrDauer } from '../texte/index.js';
+import { t, zahl, uhrDauer, dauerLang } from '../texte/index.js';
 import { app, PULS_FRISCH_MS } from '../app.js';
 import { STEHEN_MS, BLUTDRUCK_NACH_MIN } from '../kern/stehtest.js';
 import { RUHE_GESAMT_MS, ATMEN_RUHIG_MS, ATMEN_GESAMT_MS, ZYKLEN, ZYKLUS_MS, EIN_MS } from '../kern/kurztest.js';
@@ -45,7 +45,7 @@ function ablaufVorbereitung() {
             knopf('×', t('ablauf.entfernen', { schritt: t('ablauf.schritt.' + s.art) }), () => { schritte.splice(i, 1); merke(); }, false, 'stufe entf'))));
         dazu.replaceChildren(...SCHRITT_ARTEN.map((art) => el('button', { type: 'button', text: '+ ' + t('ablauf.schritt.' + art), disabled: schritte.length >= HOECHSTENS_SCHRITTE,
             beiClick: () => { schritte.push(art === 'atmen' ? { art, min: 1 } : { art, min: art === 'stehen' ? 10 : 5 }); merke(); } })));
-        setzeText(summe, schritte.length ? t('ablauf.zusammen', { dauer: uhrDauer(gesamtMs(schritte)) }) : t('ablauf.leer'));
+        setzeText(summe, schritte.length ? t('ablauf.zusammen', { dauer: dauerLang(gesamtMs(schritte) / 1000) }) : t('ablauf.leer'));
         start.disabled = !schritte.length;
         probe.replaceChildren(...[el('button', { class: 'knopf still', type: 'button', text: t('ablauf.probieren'), beiClick: () => app.probiereTon() }),
             schritte.some((s) => s.art === 'atmen') && el('button', { class: 'knopf still', type: 'button', text: t('kurz.atmen.takt.probieren'), beiClick: () => app.probiereAtemton() })].filter(Boolean));

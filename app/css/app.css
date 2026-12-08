@@ -355,6 +355,7 @@ textarea.code { font: 400 14px/1.4 ui-monospace, monospace; color: var(--tinte);
 .ekg-zeit { font-size: 2px; fill: var(--tinte-2); font-family: inherit; }
 .ekg-sekunde { fill: none; stroke: var(--tinte-2); stroke-width: 0.2; }
 .ekg-sekunde-text { font-size: 1.7px; fill: var(--tinte-2); font-family: inherit; font-variant-numeric: tabular-nums; }
+@media screen { .ekg-sekunde-text { font-size: 2.2px; } }      /* am Bildschirm wird der Streifen verkleinert – Uhrzeit etwas größer als auf Papier */
 .ekg-marke { fill: none; stroke: var(--tinte-3); stroke-width: 0.25; opacity: 0.75; }
 .ekg-marke-feld { fill: var(--tinte-2); }
 .ekg-marke-nr { font-size: 1.8px; font-weight: 700; fill: var(--papier); font-family: inherit; }
