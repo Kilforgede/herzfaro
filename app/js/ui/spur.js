@@ -10,7 +10,7 @@ import { el } from './dom.js';
 
 export class Spur {
     #o; #behaelter; #leinwand; #bild; #zeiger; #beobachter;
-    #punkte = []; #jetzt = 0; #luecken = []; #marken = []; #hinterlegt = []; #bereich = null; #zeigerX = null;
+    #punkte = []; #jetzt = 0; #luecken = []; #marken = []; #hinterlegt = []; #bereich = null; #zeigerX = null; #gezeigt = null;
 
     /**
      * @param {HTMLElement} behaelter  bekommt Leinwand und Zeiger
@@ -45,7 +45,8 @@ export class Spur {
         behaelter.addEventListener('pointerdown', bewege);
         behaelter.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' || e.buttons) bewege(e); });
         behaelter.addEventListener('pointerleave', verlasse);
-        behaelter.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') verlasse(); });
+        // o.beiTipp(t): nach dem Loslassen die Zeit des zuletzt gezeigten Punkts (z. B. „EKG hier ansehen“ in der Einzelansicht)
+        behaelter.addEventListener('pointerup', (e) => { if (this.#gezeigt !== null) this.#o.beiTipp?.(this.#gezeigt); if (e.pointerType !== 'mouse') verlasse(); });
         behaelter.addEventListener('pointercancel', verlasse);
 
         this.#beobachter = new ResizeObserver(() => this._zeichne());
@@ -220,8 +221,9 @@ export class Spur {
 
         // Zeiger: nächster Punkt zur Fingerposition.
         const i = this.#zeigerX === null ? -1 : naechsterPunkt(sichtbar, this.#jetzt - ((breite - randRechts - this.#zeigerX) / nutzbar) * o.fensterMs);
-        if (i < 0) { this.#zeiger.hidden = true; return; }
+        if (i < 0) { this.#zeiger.hidden = true; this.#gezeigt = null; return; }
         const p = sichtbar[i], px = x(p.t);
+        this.#gezeigt = p.t;
         b.strokeStyle = farbe('--tinte'); b.lineWidth = 1;
         linie(Math.round(px) + 0.5, 0, Math.round(px) + 0.5, hoehe);
         punktMarke(p, 5);

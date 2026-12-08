@@ -164,6 +164,7 @@ export default {
     'einheit.jeMinute': 'per minute',
     'aufz.letzteMarke': 'Last marker: {text} at {zeit}',
     'aufz.gesetzt': 'Marker added: {text}',
+    'detail.ekgHier': 'View ECG at {zeit}',
     'detail.ekgHinterlegt': 'Shaded: the section the ECG viewer below is showing.',
     'kurve.roh': 'Line: every value from the device.',
     'kurve.glatt': 'Line: mean per {eimer}; pale area: lowest to highest value within it.',

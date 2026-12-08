@@ -283,7 +283,14 @@ export function ansichtDetail(id) {
 
         const streifen = el('div', { class: 'streifen verlauf' });
         if (!punkte.length) streifen.append(el('div', { class: 'streifen-leer', text: t('detail.kurveLeer') }));
-        spur = new Spur(streifen, { zeitText: (z, sek) => uhrzeit(z, sek),
+        // Tipp auf die Kurve: Knopf „EKG hier ansehen“ – springt im EKG-Betrachter genau an diese Uhrzeit (nur mit EKG).
+        const ekgHier = el('div', { class: 'block', hidden: true, style: 'margin-top:8px' });
+        const zeigeEkgHier = (zeit) => {
+            if (!betrachter) return;
+            fuelle(ekgHier, el('button', { class: 'knopf still', type: 'button', text: t('detail.ekgHier', { zeit: uhrzeit(zeit, true) }), beiClick: () => betrachter.zeige(zeit) }));
+            ekgHier.hidden = false;
+        };
+        spur = new Spur(streifen, { zeitText: (z, sek) => uhrzeit(z, sek), beiTipp: zeigeEkgHier,
             fensterMs: spanne, zeitFein: raster.fein, zeitKraeftig: raster.kraeftig, wertFein: 5, wertKraeftig: 10, mindestSpanne: 40, lueckeMs: Infinity,
             endpunkt: false, randLinks: 44, name: t('detail.kurveName'), achsenText: (w) => zahl(w),
             zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}`,
@@ -355,7 +362,7 @@ export function ansichtDetail(id) {
                 kopf.schlagworte?.length > 0 && el('p', { class: 'woerter', 'aria-label': t('bericht.schlagworte') }, kopf.schlagworte.map((w) => el('span', { text: w })))),
             kopf.unterbrochen && el('p', { class: 'block leise klein', text: t('detail.unterbrochen') }),
             streifen,
-            bandPlatz,
+            bandPlatz, ekgHier,
             el('div', { class: 'streifen-fuss', style: 'padding-left:44px' }, fussVon, fussBis),
             ausschnittWahl,
             el('p', { class: 'block leise klein kaestchen-text', style: 'margin-top:8px', text: t('detail.kaestchen', { zeit: dauerLang(raster.fein / 1000), wert: zahl(5) }) }),
