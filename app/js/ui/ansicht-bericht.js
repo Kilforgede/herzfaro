@@ -9,7 +9,7 @@ import { STUNDEN_AB_MS, VERTEILUNG_V } from '../kern/stunden.js';
 import { AUFRICHTEN_V } from '../kern/aufrichten.js';
 import { liesNachrichten, liesLage, liesEkg } from '../speicher/rekorder.js';
 import { ekgStreifen } from './ekg-streifen.js';
-import { MASSSTAEBE, ganzSeiten, ganzZeilen, ekgDerAufzeichnung } from '../kern/ekg.js';
+import { MASSSTAEBE, ganzSeiten, ganzZeilen, ekgDerAufzeichnung, ekgAusschnitt } from '../kern/ekg.js';
 import { haltungsVerlauf, lageDerAufzeichnung } from '../kern/lage.js';
 import { haltungBand } from './haltung-band.js';
 import { zeichneGanzSeite, ganzMass, ganzBildGroesse } from './ekg-ganz.js';
@@ -27,6 +27,7 @@ import { pulsJeTagBild } from './tage-bild.js';
 // Auf Wunsch „gemischt“: EKG-Seiten quer (10 s je Zeile), Text hoch – über benannte Seiten (CSS `page`, Chrome ab 85, am Rechner).
 const STUNDEN_ZEILEN_AB_MS = 90 * 60_000;      // ab dieser Dauer steht die Kurve zusätzlich je Uhrstunde im Bericht
 const istGemischt = (mitEkg) => mitEkg && app.einstellungen.berichtPapier === 'gemischt';
+const MARKEN_EKG_JE_AUFZEICHNUNG = 30;      // wie MARKEN_KURVEN im Zeitraum-Bericht
 const istQuer = (mitEkg) => app.einstellungen.berichtPapier === 'quer' || istGemischt(mitEkg);
 function setzePapier(quer, gemischt = false) {
     let regel = document.getElementById('druck-seite');
@@ -126,6 +127,8 @@ export function ansichtZeitraum() {
     const papier = el('div');
     const geladen = new Map();          // Rohdaten je Aufzeichnung – nur für die, die Marken oder eine geführte Messung haben
     const lageGeladen = new Map();      // Lage je Aufzeichnung mit Marken (klein: ein Eintrag je Block)
+    // EKG an den Marken: je Aufzeichnung einzeln geladen, nur die Blöcke um die Marken bleiben – nie mehr Speicher als beim Einzelbericht.
+    const ekgGeladen = new Map();       // id → { massstab, fenster: [{ t, von, bis }], bloecke }
     let gilt = true, bericht = null, koepfe = null, lauf = 0;
 
     const zeichne = async () => {
@@ -168,16 +171,28 @@ export function ansichtZeitraum() {
             if (!gilt || meiner !== lauf) return;
             if ((k.marken?.length || k.test?.art === 'stehen' || k.test?.art === 'ruhe' || k.test?.art === 'atmen' || k.test?.art === 'ablauf') && !geladen.has(k.id)) geladen.set(k.id, await liesNachrichten(app.lager, k.id));
             if (k.marken?.length && k.hat?.lage && !lageGeladen.has(k.id)) lageGeladen.set(k.id, await liesLage(app.lager, k.id));      // Haltungsband an den Marken
+            const massstab = app.einstellungen.berichtMass === 'sparsam' ? 'sparsam' : 'ueblich';
+            if (k.marken?.length && k.hat?.ekg && ekgGeladen.get(k.id)?.massstab !== massstab) {
+                const alle = ekgDerAufzeichnung(await liesEkg(app.lager, k.id), k.beginn, k.ende ?? k.beginn), halb = MASSSTAEBE[massstab].streifenMs / 2;
+                const fenster = [], bloecke = new Set();
+                for (const m of k.marken.slice(0, MARKEN_EKG_JE_AUFZEICHNUNG)) {
+                    const von = m.t - halb, bis = m.t + halb, teil = alle.filter((b) => b.t < bis && b.t + b.werte.length * b.schrittMs > von);
+                    if (ekgAusschnitt(teil, von, bis).anteil > 0) { fenster.push({ t: m.t, von, bis }); teil.forEach((b) => bloecke.add(b)); }
+                }
+                ekgGeladen.set(k.id, { massstab, fenster, bloecke: [...bloecke] });
+            }
         }
         if (!gilt || meiner !== lauf) return;
-        bericht = baueZeitraumBericht(gewaehlt, { von, bis: Math.min(bis, jetzt), name: nameFeld.value.trim(), wort: zeitraumWort, jetzt, nachrichten: geladen, lage: lageGeladen, eigeneGrenze: app.einstellungen.berichtGrenze, grenzKoepfe: hineinreichend(passend, gewaehlt, von) });
+        bericht = baueZeitraumBericht(gewaehlt, { von, bis: Math.min(bis, jetzt), name: nameFeld.value.trim(), wort: zeitraumWort, jetzt, nachrichten: geladen, lage: lageGeladen, ekgFenster: new Map([...ekgGeladen].map(([id, e]) => [id, e.fenster])), eigeneGrenze: app.einstellungen.berichtGrenze, grenzKoepfe: hineinreichend(passend, gewaehlt, von) });
         // Bild „Puls je Tag“ nach dem Abschnitt zum Zeitraum – nur am Bildschirm und im Druck; die Text-Fassung hat die Tabelle „Je Tag“.
         const bild = pulsJeTagBild(tagesSaeulen(tagesUebersicht(gewaehlt), von, Math.min(bis, jetzt)));
+        const ekgAlle = gewaehlt.flatMap((k) => ekgGeladen.get(k.id)?.bloecke ?? []).sort((a, b) => a.t - b.t);
+        const markenAlle = gewaehlt.flatMap((k) => k.marken ?? []).map((m, i) => ({ t: m.t, nr: i + 1 }));
         fuelle(blatt, el('h1', { class: 'titel', text: bericht.titel }), el('p', { class: 'lauf klein', style: 'margin-top:6px', text: bericht.hinweis }),
             bericht.abschnitte.map((a, nr) => [
                 nr === 1 && bild && el('section', { class: 'bild-tage' }, el('h2', { class: 'unter', text: t('zeitraum.bild.titel') }), bild,
                     el('p', { class: 'leise klein', style: 'margin-top:6px', text: t('zeitraum.bild.text') })),
-                abschnittKnoten(a),
+                abschnittKnoten(a, ekgAlle, istQuer(false), MASSSTAEBE[app.einstellungen.berichtMass === 'sparsam' ? 'sparsam' : 'ueblich'], markenAlle),
             ]));
         entferneSpuren();
         const punkteVon = new Map();

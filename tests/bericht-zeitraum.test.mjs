@@ -188,3 +188,17 @@ test('Zeitraum-Bericht: je Marke eine Pulskurve 5 min davor bis 5 min danach, nu
     assert.equal(teil.streifen.length, 2);
     assert.deepEqual(teil.streifen.map((s) => [s.nr, s.quelle, s.ohneEkg, s.kurve.bis - s.kurve.von]), [[1, 'z', true, 600_000], [2, 'z', true, 600_000]]);
 });
+
+test('Zeitraum-Bericht: Marke mit EKG-Fenster bekommt einen EKG-Streifen, Marke ohne bleibt nur Kurve', () => {
+    setzeSprache('de');
+    const b = Date.UTC(2026, 11, 7, 8), n = Array.from({ length: 3600 }, (_, i) => ({ t: b + i * 1000, puls: 70, rr: [] }));
+    const kopf = { id: 'auf-000001', beginn: b, ende: b + 3600_000, art: 'x', marken: [{ id: 'a', t: b + 600_000, text: 'eins' }, { id: 'b', t: b + 1_800_000, text: 'zwei' }],
+        zusammenfassung: { dauerS: 3600, pulsMin: 70, pulsMax: 70, pulsMittel: 70, messzeitS: 3600 }, hat: { ekg: true } };
+    const fenster = new Map([[kopf.id, [{ t: b + 600_000, von: b + 585_000, bis: b + 615_000 }]]]);
+    const r = baueZeitraumBericht([kopf], { von: b - 86_400_000, bis: b + 86_400_000, jetzt: b + 86_400_000, nachrichten: new Map([[kopf.id, n]]), ekgFenster: fenster });
+    const st = r.abschnitte.find((a) => a.streifen)?.streifen;
+    assert.equal(st.length, 2);
+    assert.equal(st[0].ohneEkg, false); assert.equal(st[0].von, b + 585_000); assert.match(st[0].titel, /EKG/);
+    assert.equal(st[1].ohneEkg, true);
+    assert.doesNotThrow(() => berichtAlsText(r));
+});

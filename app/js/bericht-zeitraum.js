@@ -80,7 +80,7 @@ export function pulsBei(nachrichten, zeit) {
  *        nachrichten = Rohdaten je Aufzeichnung, soweit geladen (gebraucht für Marken und geführte Messungen)
  *        wort = die Aufzeichnungen sind nach Bezeichnung oder Schlagwort ausgewählt – das steht dann im Bericht
  */
-export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', jetzt = Date.now(), nachrichten = new Map(), lage = new Map(), eigeneGrenze = null, grenzKoepfe = koepfe }) {
+export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', jetzt = Date.now(), nachrichten = new Map(), lage = new Map(), ekgFenster = new Map(), eigeneGrenze = null, grenzKoepfe = koepfe }) {
     const teile = [], strich = '–';
     const dauerS = koepfe.reduce((s, k) => s + (k.zusammenfassung?.dauerS ?? 0), 0), tage = tagesUebersicht(koepfe).filter((x) => x.aufzeichnungen > 0);
     teile.push({ titel: t('zeitraum.abschnitt'), zeilen: [
@@ -197,9 +197,12 @@ export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', je
             const [u] = pulsUmMarken(nachrichten.get(k.id) ?? [], [], [m]), w = (x) => (x === null ? strich : rund(x));
             return [zahl(i + 1), zeitpunkt(m.t), m.text, w(u.davor), w(u.um), w(u.danach), u.hoechsterDanach === null ? strich : zahl(u.hoechsterDanach)];
         }),
-    }, streifen: marken.slice(0, MARKEN_KURVEN).filter(({ k }) => nachrichten.has(k.id)).map(({ m, k }) => ({ von: m.t, bis: m.t, ohneEkg: true, quelle: k.id, nr: marken.findIndex((x) => x.m === m) + 1,
-        titel: `${zahl(marken.findIndex((x) => x.m === m) + 1)}. ${zeitpunkt(m.t)} „${m.text}“`,
-        kurve: { von: m.t - MARKE_KURVE_MS, bis: m.t + MARKE_KURVE_MS, titel: t('bericht.marken.kurve', { von: uhrzeit(m.t - MARKE_KURVE_MS), bis: uhrzeit(m.t + MARKE_KURVE_MS) }), haltung: haltungUm(k, m.t - MARKE_KURVE_MS, m.t + MARKE_KURVE_MS) } })),
+    }, streifen: marken.slice(0, MARKEN_KURVEN).filter(({ k }) => nachrichten.has(k.id)).map(({ m, k }) => {
+        // EKG um die Marke, wenn dort welches liegt (ekgFenster: id → [{ t, von, bis }], ansicht-bericht.js lädt es Aufzeichnung für Aufzeichnung)
+        const f = (ekgFenster.get(k.id) ?? []).find((x) => x.t === m.t);
+        return { von: f ? f.von : m.t, bis: f ? f.bis : m.t, ohneEkg: !f, quelle: k.id, nr: marken.findIndex((x) => x.m === m) + 1,
+        titel: `${zahl(marken.findIndex((x) => x.m === m) + 1)}. ${zeitpunkt(m.t)} „${m.text}“` + (f ? ` – ${t('bericht.marken.ekgVonBis', { von: uhrzeit(f.von, true), bis: uhrzeit(f.bis, true) })}` : ''),
+        kurve: { von: m.t - MARKE_KURVE_MS, bis: m.t + MARKE_KURVE_MS, titel: t('bericht.marken.kurve', { von: uhrzeit(m.t - MARKE_KURVE_MS), bis: uhrzeit(m.t + MARKE_KURVE_MS) }), haltung: haltungUm(k, m.t - MARKE_KURVE_MS, m.t + MARKE_KURVE_MS) } }; }),
     text: marken.length > MARKEN_KURVEN ? [t('zeitraum.marken.kurven', { n: zahl(MARKEN_KURVEN) })] : undefined });
 
     teile.push({ titel: t('zeitraum.liste'), tabelle: { kopfSpalten: 2,

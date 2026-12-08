@@ -511,3 +511,5 @@ div.schalt-zeile { cursor: default; }
 .atem-takt { height: 28px; border: 2px solid var(--tinte-3); border-radius: var(--rund); overflow: hidden; }
 .atem-balken { display: block; height: 100%; width: 8%; background: var(--spur); transition: width 5s linear; }
 @media (prefers-reduced-motion: reduce) { .atem-balken { transition: none; } }
+/* Kurve an der Marke, ihr Titel und das Haltungsband bleiben im Druck auf einer Seite */
+.marke-kurve-teil { break-inside: avoid; page-break-inside: avoid; }
