@@ -5,7 +5,7 @@ import { t, zahl, dauerLang, zeitpunkt, uhrzeit, datum, sprache, datumKurz, APP_
 import { Spur } from './spur.js';
 import { app } from '../app.js';
 import { liesNachrichten, liesLage } from '../speicher/rekorder.js';
-import { haltungsAbschnitte, meditationsProtokoll, kurztestProtokoll, ablaufProtokoll, text3015 } from '../bericht.js';
+import { haltungsAbschnitte, meditationsProtokoll, kurztestProtokoll, ablaufProtokoll, text3015, schlafProtokoll } from '../bericht.js';
 import { lageDerAufzeichnung, haltungsVerlauf } from '../kern/lage.js';
 import { haltungBand } from './haltung-band.js';
 import { glaette, verdichte, zeitRaster, wertebereich } from '../kern/skala.js';
@@ -423,6 +423,14 @@ export function ansichtDetail(id) {
                 })),
                 aufrichten.length > 12 && el('p', { class: 'leise klein', style: 'margin-top:6px', text: t('haltung.mehr', { n: zahl(aufrichten.length - 12) }) }),
                 erklaert(t('aufrichten.kurz'))),
+            (() => {
+                // Schlaf, geschätzt aus Liegen und Ruhe – automatisch bei Aufzeichnungen über 3 Stunden (wie im Bericht).
+                const p = schlafProtokoll(kopf, nachrichten, lageIn);
+                return p && el('section', { class: 'block' },
+                    el('h2', { class: 'unter', style: 'margin-bottom:8px', text: p.titel }),
+                    el('ul', { class: 'zeilen' }, p.zeilen.map(([was, wert]) => el('li', {}, el('span', { class: 'was', text: was }), el('span', { class: 'wert', text: wert })))),
+                    p.text.length > 0 && erklaert(t('schlaf.kurz')));
+            })(),
             schwankung?.knoten,
             el('section', { class: 'block' },
                 el('h2', { class: 'unter', text: t('detail.marken') }),

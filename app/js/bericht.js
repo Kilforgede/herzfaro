@@ -17,6 +17,7 @@ import { aufrichtenAusLage, MINUTEN_ZEIGEN } from './kern/aufrichten.js';
 import { werteAblaufAus } from './kern/ablauf.js';
 import { pulsUmMarken } from './kern/marken.js';
 import { EINSCHWING_MS, FENSTER_MS } from './kern/anspannung.js';
+import { liegezeiten, nachtwerte, MINDEST_MS as SCHLAF_AB_MS, RUHE_NACHT_MG, UNTERBRECHUNG_MS } from './kern/schlaf.js';
 import { stundenUebersicht, laengsterAbstand, pulsGrenzen, STUNDEN_AB_MS, PULS_UEBER, PULS_UNTER, GRENZ_ARTEN } from './kern/stunden.js';
 
 export const FASSUNG = '0.4 (2026-12-07)';   // Datum in ISO-Schreibweise: in jeder Sprache eindeutig
@@ -128,6 +129,10 @@ export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), 
             text: [t(g.mitLage ? 'bericht.grenzen.verfahren' : 'bericht.grenzen.verfahrenOhneLage', { ueber: zahl(PULS_UEBER), unter: zahl(PULS_UNTER), fenster: zahl(VERWEIL_MS / 1000) }), t('bericht.grenzen.grenzen', { ueber: zahl(PULS_UEBER), unter: zahl(PULS_UNTER) }),
                 eigen && t('bericht.grenzen.eigenText', { n: zahl(eigeneGrenze) })].filter(Boolean) });
     }
+
+    // Schlaf, geschätzt aus Liegen und Ruhe (Aufgabe #16) – automatisch bei Aufzeichnungen über 3 Stunden.
+    const schlaf = schlafProtokoll(kopf, nachrichten, lage, reihe);
+    if (schlaf) teile.push({ titel: schlaf.titel, zeilen: schlaf.zeilen, text: schlaf.text });
 
     if (kopf.test?.art === 'stehen') {
         const test = kopf.test, e = werteStehtestAus(nachrichten, test), nichts = t('hrv.nichtAuswertbar');
@@ -270,6 +275,32 @@ export function meditationsProtokoll(kopf, nachrichten) {
         tabelle: e.minuten.length ? { kopf: [t('meditation.spalte.minute'), t('bericht.spalte.puls'), t('meditation.spalte.rmssd')],
             zeilen: e.minuten.map((x) => [zahl(x.minute), x.puls === null ? nichts : rund(x.puls), x.rmssd === null ? (e.ausSchlagabstaenden ? nichts : '–') : rund(x.rmssd)]) } : null,
         text: [t('meditation.verfahren')] };
+}
+
+/**
+ * Schlaf, geschätzt (kern/schlaf.js): Liegezeiten in Ruhe über mehr als 3 Stunden – je mit Aufstehen, unruhigen Minuten, Puls und
+ * Schwankung darin. Nur bei Aufzeichnungen über 3 Stunden; ohne Lagesensor ein Satz, warum nichts geschätzt wird. Keine Phasen, keine Note.
+ * @returns {{titel:string, zeilen:Array<[string,string]>, text:string[]}|null}
+ */
+export function schlafProtokoll(kopf, nachrichten, lage, reihe = bildeSchlaege(nachrichten)) {
+    const ende = kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn;
+    if (ende - kopf.beginn <= SCHLAF_AB_MS) return null;
+    const titel = t('schlaf.titel');
+    if (!lage.length) return { titel, zeilen: [[t('schlaf.titel.kurz'), t('schlaf.ohneLage')]], text: [] };
+    const zeiten = liegezeiten(lage);
+    const text = [t('schlaf.verfahren', { mg: zahl(RUHE_NACHT_MG), stunden: zahl(SCHLAF_AB_MS / 3600_000), minuten: zahl(UNTERBRECHUNG_MS / 60_000) }), t('schlaf.grenzen', { stunden: zahl(SCHLAF_AB_MS / 3600_000) })];
+    if (!zeiten.length) return { titel, zeilen: [[t('schlaf.titel.kurz'), t('schlaf.keine', { stunden: zahl(SCHLAF_AB_MS / 3600_000) })]], text };
+    const abschn = reihe.t.length ? abschnitte(reihe) : [], nichts = t('hrv.nichtAuswertbar'), mehrere = zeiten.length > 1;
+    const zeilen = [];
+    zeiten.forEach((z) => {
+        const w = nachtwerte(nachrichten, abschn, z.von, z.bis), auf = z.unterbrechungen.filter((u) => u.aufrecht);
+        zeilen.push([mehrere ? t('schlaf.zeit.am', { tag: zeitpunkt(z.von) }) : t('schlaf.zeit'), t('schlaf.zeit.wert', { von: uhrzeit(z.von), bis: uhrzeit(z.bis), dauer: dauerLang((z.bis - z.von) / 1000) })]);
+        zeilen.push([t('schlaf.aufgestanden', { minuten: zahl(UNTERBRECHUNG_MS / 60_000) }), auf.length ? t('schlaf.aufgestanden.wert', { n: zahl(auf.length), um: auf.map((u) => uhrzeit(u.von)).join(', ') }) : t('schlaf.keinmal')]);
+        zeilen.push([t('schlaf.unruhig'), t('schlaf.minuten', { n: zahl(z.unruhigMin) })]);
+        zeilen.push([t('schlaf.puls'), w.pulsMittel === null ? nichts : t('schlaf.puls.wert', { mittel: rund(w.pulsMittel), tiefst: w.pulsTiefstMinute === null ? nichts : rund(w.pulsTiefstMinute), um: w.tiefstUm === null ? '–' : uhrzeit(w.tiefstUm) })]);
+        if (reihe.t.length) zeilen.push([t('schlaf.rmssd'), w.rmssdMittel === null ? nichts : t('schlaf.rmssd.wert', { ms: rund(w.rmssdMittel), n: zahl(w.rmssdAbschnitte) })]);
+    });
+    return { titel, zeilen, text };
 }
 
 /** Messprotokoll der Ruhemessung oder von „Tiefes Atmen“ (kern/kurztest.js) – Zahlen mit Verfahren, ohne Normwert. */

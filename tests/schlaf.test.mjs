@@ -1,0 +1,87 @@
+// Liegezeit nach Hayano & Yuda 2022 (kern/schlaf.js): liegend und ruhig (< 10 Tausendstel g) über mehr als 3 h, Unterbrechungen
+// unter 3 min überbrückt – und die Messwerte darin.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { liegezeiten, nachtwerte, MINDEST_MS } from '../app/js/kern/schlaf.js';
+
+const MIN = 60_000, STD = 3600_000;
+const T0 = Date.UTC(2026, 11, 7, 21, 0);
+// Lage-Blöcke je Sekunde: liegend = Längsachse waagerecht (x klein), aufrecht = x groß
+function lage(abschnitte) {
+    const aus = [];
+    let t = T0;
+    for (const { dauer, haltung = 'liegend', bewegung = 3, ohne = false } of abschnitte) {
+        for (const ende = t + dauer; t < ende; t += 1000) {
+            if (ohne) continue;
+            aus.push(haltung === 'liegend' ? { t, x: 50, y: 0, z: 990, bewegung } : { t, x: 980, y: 0, z: 150, bewegung });
+        }
+    }
+    return aus;
+}
+
+test('Schlaf: eine ruhige Nacht ist eine Liegezeit', () => {
+    const z = liegezeiten(lage([{ dauer: 30 * MIN, haltung: 'aufrecht', bewegung: 30 }, { dauer: 7 * STD }, { dauer: 20 * MIN, haltung: 'aufrecht', bewegung: 30 }]));
+    assert.equal(z.length, 1);
+    assert.equal(z[0].von, T0 + 30 * MIN);
+    assert.equal(z[0].bis, T0 + 30 * MIN + 7 * STD);
+    assert.deepEqual(z[0].unterbrechungen, []);
+});
+
+test('Schlaf: kurz aufstehen (unter 3 min) wird überbrückt, länger trennt; kurze Liegezeiten zählen nicht', () => {
+    const kurz = liegezeiten(lage([{ dauer: 3 * STD }, { dauer: 2 * MIN, haltung: 'aufrecht', bewegung: 30 }, { dauer: 3 * STD }]));
+    assert.equal(kurz.length, 1);
+    assert.equal(kurz[0].unterbrechungen.length, 1);
+    assert.equal(kurz[0].unterbrechungen[0].aufrecht, true);
+    assert.equal(kurz[0].unterbrechungen[0].bis - kurz[0].unterbrechungen[0].von, 2 * MIN);
+    const lang = liegezeiten(lage([{ dauer: 4 * STD }, { dauer: 10 * MIN, haltung: 'aufrecht', bewegung: 30 }, { dauer: 2 * STD }]));
+    assert.equal(lang.length, 1, 'die zweite Liegezeit ist kürzer als 3 h');
+    assert.equal(lang[0].bis - lang[0].von, 4 * STD);
+    assert.equal(liegezeiten(lage([{ dauer: MINDEST_MS }])).length, 0, 'genau 3 h ist nicht mehr als 3 h');
+});
+
+test('Schlaf: unruhiges Liegen unterbricht – kurz überbrückt und gezählt; Lücken ohne Werte unter 3 min überbrückt', () => {
+    const z = liegezeiten(lage([{ dauer: 2 * STD }, { dauer: 2 * MIN, bewegung: 40 }, { dauer: 2 * STD }, { dauer: 2 * MIN, ohne: true }, { dauer: STD }]));
+    assert.equal(z.length, 1);
+    assert.equal(z[0].unruhigMin, 2);
+    assert.equal(z[0].unterbrechungen.length, 2);
+    assert.ok(z[0].unterbrechungen.every((u) => !u.aufrecht));
+    assert.equal(z[0].bis - z[0].von, 5 * STD + 4 * MIN);
+    assert.equal(liegezeiten(lage([{ dauer: 2 * STD }, { dauer: 5 * MIN, ohne: true }, { dauer: 2 * STD }])).length, 0, 'längere Lücke trennt');
+    assert.deepEqual(liegezeiten([]), []);
+});
+
+test('Schlaf: Messwerte in der Liegezeit – Mittel, niedrigstes Ein-Minuten-Mittel, RMSSD aus guten 5-min-Abschnitten', () => {
+    const von = T0, bis = T0 + 4 * STD, nachrichten = [];
+    for (let t = von - 10 * MIN; t < bis + 10 * MIN; t += 1000) {
+        const inNacht = t >= von && t < bis;
+        nachrichten.push({ t, puls: !inNacht ? 90 : t >= von + 2 * STD && t < von + 2 * STD + MIN ? 48 : 60 });
+    }
+    const abschnitte5 = [
+        { von, bis: von + 5 * MIN, rmssd: 40, guete: 'gut' },
+        { von: von + 5 * MIN, bis: von + 10 * MIN, rmssd: 90, guete: 'nicht-auswertbar' },
+        { von: von + 10 * MIN, bis: von + 15 * MIN, rmssd: 50, guete: 'gut' },
+        { von: bis - 2 * MIN, bis: bis + 3 * MIN, rmssd: 10, guete: 'gut' },       // ragt hinaus: zählt nicht
+    ];
+    const w = nachtwerte(nachrichten, abschnitte5, von, bis);
+    assert.equal(w.pulsTiefstMinute, 48);
+    assert.equal(w.tiefstUm, von + 2 * STD);
+    assert.ok(Math.abs(w.pulsMittel - (60 * (4 * 60 - 1) + 48) / (4 * 60)) < 0.01);
+    assert.equal(w.rmssdMittel, 45);
+    assert.equal(w.rmssdAbschnitte, 2);
+    assert.deepEqual(nachtwerte([], [], von, bis), { pulsMittel: null, pulsTiefstMinute: null, tiefstUm: null, rmssdMittel: null, rmssdAbschnitte: 0 });
+});
+
+test('Schlaf: Abschnitt im Bericht – automatisch über 3 h, ohne Lagesensor ein Satz warum, sonst Liegezeit mit Messwerten', async () => {
+    const { schlafProtokoll } = await import('../app/js/bericht.js');
+    const nachrichten = [];
+    for (let t = T0; t < T0 + 8 * STD; t += 1000) nachrichten.push({ t, puls: 60, rr: [1000] });
+    const kopf = { beginn: T0, ende: T0 + 8 * STD, marken: [] };
+    assert.equal(schlafProtokoll({ ...kopf, ende: T0 + 2 * STD }, nachrichten.slice(0, 7200), []), null, 'kurze Aufzeichnung: kein Abschnitt');
+    const ohne = schlafProtokoll(kopf, nachrichten, []);
+    assert.equal(ohne.zeilen.length, 1);
+    assert.match(ohne.zeilen[0][1], /Lagesensor|position sensor/);
+    const mit = schlafProtokoll(kopf, nachrichten, lage([{ dauer: 30 * MIN, haltung: 'aufrecht', bewegung: 30 }, { dauer: 6 * STD }, { dauer: 90 * MIN, haltung: 'aufrecht', bewegung: 30 }]));
+    assert.equal(mit.zeilen.length, 5);
+    assert.ok(mit.text.length === 2 && mit.text[0].includes('Hayano'));
+    assert.ok(mit.zeilen.every(([was, wert]) => was && wert && !/undefined|NaN|\{/.test(wert)), JSON.stringify(mit.zeilen));
+});
