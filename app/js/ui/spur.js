@@ -144,12 +144,20 @@ export class Spur {
         b.textAlign = 'center';
         // Liegen Marken dicht beieinander, stehen die Nummern in bis zu drei Reihen im Streifen oben (sonst überdecken sie sich).
         if (oben) { b.fillStyle = papier; b.fillRect(0, 0, breite, oben - 2); b.strokeStyle = farbe('--raster'); b.lineWidth = 1; linie(0, oben - 1.5, breite, oben - 1.5); }
+        // Marke: dünne, durchgehende Linie in Grau und die Nummer in einer abgerundeten Plakette (Nutzer 08.12.2026: „schöner machen“).
+        const plakette = (x0, y0, w, h, r) => {
+            b.beginPath(); b.moveTo(x0 + r, y0); b.lineTo(x0 + w - r, y0); b.arc(x0 + w - r, y0 + r, r, -Math.PI / 2, 0); b.lineTo(x0 + w, y0 + h - r);
+            b.arc(x0 + w - r, y0 + h - r, r, 0, Math.PI / 2); b.lineTo(x0 + r, y0 + h); b.arc(x0 + r, y0 + h - r, r, Math.PI / 2, Math.PI); b.lineTo(x0, y0 + r);
+            b.arc(x0 + r, y0 + r, r, Math.PI, Math.PI * 1.5); b.closePath(); b.fill();
+        };
+        b.font = '700 12px "Atkinson Hyperlegible", system-ui, sans-serif';
         for (const { px, text, tb, kx, reihe } of markenLage) {
             const kopf = 2 + reihe * REIHE;
-            b.strokeStyle = farbe('--tinte-2'); b.lineWidth = 1.5; b.setLineDash([4, 4]); linie(px, kopf + 16, px, hoehe); b.setLineDash([]);
-            b.fillStyle = farbe('--tinte'); b.fillRect(kx - tb / 2, kopf, tb, 16);
-            b.fillStyle = papier; b.fillText(text, kx, kopf + 13);
+            b.strokeStyle = farbe('--tinte-3'); b.globalAlpha = 0.7; b.lineWidth = 1; linie(px, kopf + 15, px, hoehe); b.globalAlpha = 1;
+            b.fillStyle = farbe('--tinte-2'); plakette(kx - tb / 2, kopf, tb, 15, 7.5);
+            b.fillStyle = papier; b.fillText(text, kx, kopf + 11.5);
         }
+        b.font = '400 14px "Atkinson Hyperlegible", system-ui, sans-serif';
 
         // Geglättete Kurve (kern/skala.js glaette): blasse Fläche vom niedrigsten bis zum höchsten Wert je Abschnitt, darauf das Mittel.
         if (sichtbar.length && sichtbar[0].min !== undefined) {

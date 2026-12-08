@@ -29,9 +29,9 @@ function sekunden(beginn, ende, zeitText, mmJeS) {
 // Marken des Nutzers in einer Zeile: senkrechte Linie über das Papier, oben die Nummer.
 function markenIn(marken, beginn, ende, mmJeS, hoehe) {
     return marken.filter((m) => m.t >= beginn && m.t < ende).flatMap((m) => {
-        const x = mm(((m.t - beginn) / 1000) * mmJeS), nr = s('text', { x: mm(x + 0.4), y: 2.2, class: 'ekg-marke-nr' });
+        const x = mm(((m.t - beginn) / 1000) * mmJeS), nr = s('text', { x: mm(x + 0.15 + (1.6 + 1.1 * String(m.nr).length) / 2), y: 2.05, 'text-anchor': 'middle', class: 'ekg-marke-nr' });
         nr.textContent = String(m.nr);
-        return [s('path', { d: `M${x} 0V${mm(hoehe)}`, class: 'ekg-marke' }), s('rect', { x: mm(x + 0.1), y: 0.2, width: 2.6, height: 2.6, class: 'ekg-marke-feld' }), nr];
+        return [s('path', { d: `M${x} 0V${mm(hoehe)}`, class: 'ekg-marke' }), s('rect', { x: mm(x + 0.15), y: 0.25, width: mm(1.6 + 1.1 * String(m.nr).length), height: 2.4, rx: 1.2, class: 'ekg-marke-feld' }), nr];
     });
 }
 
