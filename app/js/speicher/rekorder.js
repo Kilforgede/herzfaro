@@ -192,7 +192,7 @@ export class Rekorder extends Ereignisse {
  */
 export async function legeAusDateiAn(lager, { nachrichten, beginn, art = '', datei }) {
     const kopf = await lager.neueAufzeichnung({
-        beginn, ende: null, status: 'laeuft', unterbrochen: false,
+        beginn, ende: nachrichten.at(-1)?.t ?? beginn, status: 'laeuft', unterbrochen: false,       // Ende gleich setzen: liesNachrichten prüft daran
         art: String(art).trim().slice(0, 80), schlagworte: [], notiz: '', marken: [],
         geraet: { name: String(datei.name ?? '').slice(0, 80), hersteller: '', modell: '', firmware: '' },
         quelleArt: 'datei', uebung: false,
@@ -212,7 +212,9 @@ export async function liesNachrichten(lager, id) {
     // laufen (am 08.12.2026 so gefunden: der Speicher lief über). Die Rohdaten in der Ablage bleiben, wie sie sind.
     const kopf = await lager.liesAufzeichnung?.(id);
     if (!kopf || !Number.isFinite(kopf.beginn)) return alle;
-    const von = kopf.beginn - NACHRICHT_RAND_MS, bis = (Number.isFinite(kopf.ende) ? kopf.ende : Date.now()) + NACHRICHT_RAND_MS;
+    // Läuft die Aufzeichnung noch (ende null), keine obere Grenze: sonst fiele nach einer zurückgestellten Uhr alles weg – und eine
+    // nach Absturz scheinbar leere Aufzeichnung würde beim Abschließen gelöscht (schliesseOffeneAb).
+    const von = kopf.beginn - NACHRICHT_RAND_MS, bis = Number.isFinite(kopf.ende) ? kopf.ende + NACHRICHT_RAND_MS : Infinity;
     return alle[0]?.t >= von && alle.at(-1)?.t <= bis ? alle : alle.filter((n) => n.t >= von && n.t <= bis);
 }
 const NACHRICHT_RAND_MS = 5 * 60_000;      // großzügig: nachgeholte Nachrichten nach einer Bildschirm-Pause liegen knapp am Rand

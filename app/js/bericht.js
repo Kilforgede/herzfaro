@@ -134,7 +134,7 @@ export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), 
         const blutdruck = blutdruckTexte(test);
         teile.push({ titel: t('protokoll.titel'),
             zeilen: [
-                test.abgebrochen && [t('bericht.hinweis'), t('protokoll.abgebrochen') + (test.abbruchGrund ? ` (${test.abbruchGrund})` : '')],
+                test.abgebrochen && [t('bericht.hinweis'), t('protokoll.abgebrochen') + (test.abbruchGrund ? ` (${test.abbruchGrund === 'ohne-tipp' ? t('test.abbruch.ohneTipp', { n: zahl(10) }) : test.abbruchGrund})` : '')],
                 [t('protokoll.variante'), t('test.variante.' + test.variante)],
                 [t('protokoll.liegen'), dauerLang(e.liegenDauerS)],
                 test.stehenAb && [t('protokoll.gestanden'), dauerLang(e.stehenDauerS)],

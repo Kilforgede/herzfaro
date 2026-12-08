@@ -202,7 +202,7 @@ export class Spur {
             b.font = '400 12px "Atkinson Hyperlegible", system-ui, sans-serif'; b.textAlign = 'center'; b.textBaseline = 'bottom'; b.fillStyle = tinte3;
             let frei = o.randLinks;
             for (const t of rasterlinien(von, this.#jetzt, o.zeitKraeftig)) {
-                const text = o.zeitText(t), tb = b.measureText(text).width, px = x(t);
+                const text = o.zeitText(t, o.zeitKraeftig < 60_000), tb = b.measureText(text).width, px = x(t);      // unter einer Minute mit Sekunden
                 if (px - tb / 2 < frei + 6 || px + tb / 2 > breite - 2) continue;      // kein Gedränge, nichts abgeschnitten
                 linie(Math.round(px) + 0.5, hoehe - unten, Math.round(px) + 0.5, hoehe - unten + 3);
                 b.fillText(text, px, hoehe - 1); frei = px + tb / 2;

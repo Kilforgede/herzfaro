@@ -31,15 +31,15 @@ const saeubereDatei = (roh) => (roh && typeof roh === 'object' ? {
 
 /** Prüft und säubert den Kopf einer Aufzeichnung aus einer Sicherung. Gibt null zurück, wenn er unbrauchbar ist. */
 // Beginn und Ende müssen zusammenpassen: Ein Kopf mit Beginn 1970 (oder Ende 2100) ließ Einzelansicht und Bericht über Jahrzehnte
-// laufen und die Seite hängen (Prüfung 08.12.2026 mit verfälschten Sicherungen). Längste Aufzeichnung wie beim Langzeit-Ziel.
+// laufen und die Seite hängen (Prüfung 08.12.2026 mit verfälschten Sicherungen). Das Ende wird darum auf Beginn … Beginn + 31 Tage
+// begrenzt (wie rekorder.js schliesseAb) – nicht verworfen, damit ältere Sicherungen lesbar bleiben.
 const LAENGSTENS_MS = 31 * 86_400_000;
 export function saeubereKopf(roh) {
     if (!roh || typeof roh !== 'object' || typeof roh.id !== 'string' || !/^[\w-]{6,64}$/.test(roh.id) || zahl(roh.beginn) === null) return null;
-    if (zahl(roh.ende) !== null && (roh.ende < roh.beginn || roh.ende - roh.beginn > LAENGSTENS_MS)) return null;
     const z = roh.zusammenfassung && typeof roh.zusammenfassung === 'object' ? roh.zusammenfassung : null;
     return {
         id: roh.id, format: FORMAT,
-        beginn: roh.beginn, ende: zahl(roh.ende) ?? roh.beginn,
+        beginn: roh.beginn, ende: Math.max(roh.beginn, Math.min(zahl(roh.ende) ?? roh.beginn, roh.beginn + LAENGSTENS_MS)),      // nie vor dem Beginn, nie über 31 Tage
         status: 'fertig', unterbrochen: roh.unterbrochen === true || roh.status === 'laeuft',
         art: text(roh.art, 80), notiz: text(roh.notiz, 4000),
         schlagworte: saeubereSchlagworte(roh.schlagworte),

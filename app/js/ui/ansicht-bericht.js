@@ -15,7 +15,7 @@ import { haltungBand } from './haltung-band.js';
 import { zeichneGanzSeite, ganzMass, ganzBildGroesse } from './ekg-ganz.js';
 import { baueBericht, berichtAlsText } from '../bericht.js';
 import { baueZeitraumBericht, imZeitraum, zeitraumBeginn, eigenerZeitraum, tagText, hineinreichend } from '../bericht-zeitraum.js';
-import { glaette, verdichte, zeitRaster, wertebereich } from '../kern/skala.js';
+import { glaette, verdichte, zeitRaster, wertebereich, eimerFuer } from '../kern/skala.js';
 import { STILLE_MS } from '../kern/schlagreihe.js';
 import { woerterDerAufzeichnungen, passtZuWort } from '../kern/schlagworte.js';
 import { tagesUebersicht, tagesSaeulen } from '../kern/tage.js';
@@ -27,14 +27,14 @@ import { pulsJeTagBild } from './tage-bild.js';
 // Auf Wunsch „gemischt“: EKG-Seiten quer (10 s je Zeile), Text hoch – über benannte Seiten (CSS `page`, Chrome ab 85, am Rechner).
 const STUNDEN_ZEILEN_AB_MS = 90 * 60_000;      // ab dieser Dauer steht die Kurve zusätzlich je Uhrstunde im Bericht
 const istGemischt = (mitEkg) => mitEkg && app.einstellungen.berichtPapier === 'gemischt';
-const MARKEN_EKG_JE_AUFZEICHNUNG = 30;      // wie MARKEN_KURVEN im Zeitraum-Bericht
+const MARKEN_EKG = 30;      // wie MARKEN_KURVEN im Zeitraum-Bericht (bericht-zeitraum.js): so viele Marken bekommen Kurve, Haltung und EKG
 const istQuer = (mitEkg) => app.einstellungen.berichtPapier === 'quer' || istGemischt(mitEkg);
 function setzePapier(quer, gemischt = false) {
     let regel = document.getElementById('druck-seite');
     if (quer === null) { regel?.remove(); return; }
     if (!regel) { regel = el('style', { id: 'druck-seite' }); document.head.append(regel); }
-    // --druckbreite: Breite des bedruckbaren Bereichs der Seiten mit Kurven (A4 hoch 210−2×12 mm, quer 297−2×9 mm) – siehe .bericht.papier
-    regel.textContent = `:root { --druckbreite: ${quer && !gemischt ? '279mm' : '186mm'}; } @media print { @page { size: ${quer ? 'landscape' : 'portrait'}; margin: ${quer ? '9mm' : '12mm'}; } }`
+    // --druckbreite: Breite des bedruckbaren Bereichs der Seiten mit Kurven (hoch: A4 210−2×12 mm; quer: so schmal, dass es auch auf US-Letter 279−2×9 mm passt) – siehe .bericht.papier
+    regel.textContent = `:root { --druckbreite: ${quer && !gemischt ? '259mm' : '186mm'}; } @media print { @page { size: ${quer ? 'landscape' : 'portrait'}; margin: ${quer ? '9mm' : '12mm'}; } }`
         + (gemischt ? ' @media print { @page text { size: portrait; margin: 12mm; } .bericht > :not(.mit-streifen) { page: text; } }' : '');
 }
 // wahl: 'hoch' | 'quer' | 'gemischt' (nur angeboten, wenn der Bericht EKG hat)
@@ -67,7 +67,7 @@ function zeichneUmMarken(blatt, punkteFuer, markenFuer, bereich = null) {
     const neu = [];
     for (const { platz, von, bis, teil } of plaetze) {
         if (teil.length < 2 || !bereich) { platz.closest('.marke-kurve-teil').hidden = true; continue; }       // Titel, Kurve und Haltung zusammen
-        const spur = new Spur(platz, { zeitText: (z) => uhrzeit(z), fensterMs: bis - von, zeitFein: 60_000, zeitKraeftig: 5 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich, markenOben: 22,
+        const spur = new Spur(platz, { zeitText: (z, sek) => uhrzeit(z, sek), fensterMs: bis - von, zeitFein: 60_000, zeitKraeftig: 5 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich, markenOben: 22,
             lueckeMs: Infinity, endpunkt: false, randLinks: 36, name: platz.dataset.name, achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
         // Um die Marke jeder Pulswert, ungeglättet (Nutzer 08.12.2026: „die alte Linie … keinen Durchschnitt“).
         const dicht = verdichte(teil, { von, bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });
@@ -167,15 +167,17 @@ export function ansichtZeitraum() {
                         beiClick: () => { zeitraumWort = wort; zeichne(); } }))),
         ]);
         const passend = zeitraumWort ? koepfe.filter((k) => passtZuWort(k, zeitraumWort)) : koepfe, gewaehlt = imZeitraum(passend, von, bis);
+        let markenBisher = 0;          // Kurven, Haltung und EKG gibt es nur für die ersten MARKEN_EKG Marken – nur dafür laden
         for (const k of gewaehlt) {
             if (!gilt || meiner !== lauf) return;
+            const frei = Math.max(0, MARKEN_EKG - markenBisher); markenBisher += k.marken?.length ?? 0;
             if ((k.marken?.length || k.test?.art === 'stehen' || k.test?.art === 'ruhe' || k.test?.art === 'atmen' || k.test?.art === 'ablauf') && !geladen.has(k.id)) geladen.set(k.id, await liesNachrichten(app.lager, k.id));
-            if (k.marken?.length && k.hat?.lage && !lageGeladen.has(k.id)) lageGeladen.set(k.id, await liesLage(app.lager, k.id));      // Haltungsband an den Marken
+            if (frei && k.marken?.length && k.hat?.lage && !lageGeladen.has(k.id)) lageGeladen.set(k.id, await liesLage(app.lager, k.id));      // Haltungsband an den Marken
             const massstab = app.einstellungen.berichtMass === 'sparsam' ? 'sparsam' : 'ueblich';
-            if (k.marken?.length && k.hat?.ekg && ekgGeladen.get(k.id)?.massstab !== massstab) {
+            if (frei && k.marken?.length && k.hat?.ekg && ekgGeladen.get(k.id)?.massstab !== massstab) {
                 const alle = ekgDerAufzeichnung(await liesEkg(app.lager, k.id), k.beginn, k.ende ?? k.beginn), halb = MASSSTAEBE[massstab].streifenMs / 2;
                 const fenster = [], bloecke = new Set();
-                for (const m of k.marken.slice(0, MARKEN_EKG_JE_AUFZEICHNUNG)) {
+                for (const m of k.marken.slice(0, frei)) {
                     const von = m.t - halb, bis = m.t + halb, teil = alle.filter((b) => b.t < bis && b.t + b.werte.length * b.schrittMs > von);
                     if (ekgAusschnitt(teil, von, bis).anteil > 0) { fenster.push({ t: m.t, von, bis }); teil.forEach((b) => bloecke.add(b)); }
                 }
@@ -365,7 +367,7 @@ export function ansichtBericht(id) {
                         stunden.map((s) => el('div', { class: 'stunde-zeile' }, el('div', { class: 'stunde-name klein', text: `${uhrzeit(s.von)}–${uhrzeit(s.bis)}` }), s.knoten, haltungBand(haltungen, s.von, s.bis)))),
                 ]));
             if (punkte.length > 1) {
-                const spur = new Spur(streifen, { zeitText: (z) => uhrzeit(z), fensterMs: spanne, zeitFein: raster.fein, zeitKraeftig: raster.kraeftig, wertFein: 5, wertKraeftig: 10, mindestSpanne: 40, lueckeMs: Infinity,
+                const spur = new Spur(streifen, { zeitText: (z, sek) => uhrzeit(z, sek), fensterMs: spanne, zeitFein: raster.fein, zeitKraeftig: raster.kraeftig, wertFein: 5, wertKraeftig: 10, mindestSpanne: 40, lueckeMs: Infinity,
                     endpunkt: false, randLinks: 44, name: t('detail.kurveName'), achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
                 const dicht = glaette(punkte, { von: kopf.beginn, bis: kopf.beginn + spanne, spalten: Math.max(200, spur.breite - 44), lueckeMs: STILLE_MS });
                 spur.setze(dicht.punkte, kopf.beginn + spanne, { luecken: dicht.luecken, marken: kopf.marken });
@@ -381,11 +383,12 @@ export function ansichtBericht(id) {
             else for (const platz of blatt.querySelectorAll('.marke-kurve')) platz.closest('.marke-kurve-teil').hidden = true;
             if (stunden.length) {
                 for (const s of stunden) {
-                    const spur = new Spur(s.knoten, { zeitText: (z) => uhrzeit(z), fensterMs: 3600_000, zeitFein: 5 * 60_000, zeitKraeftig: 15 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich, markenOben: 22,
+                    const spur = new Spur(s.knoten, { zeitText: (z, sek) => uhrzeit(z, sek), fensterMs: 3600_000, zeitFein: 5 * 60_000, zeitKraeftig: 15 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich, markenOben: 22,
                         lueckeMs: Infinity, endpunkt: false, randLinks: 36, name: t('bericht.kurve.stunde', { von: uhrzeit(s.von), bis: uhrzeit(s.bis) }),
                         achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
                     const teil = punkte.filter((p) => p.t >= s.von - STILLE_MS && p.t <= s.bis);
-                    const dicht = glaette(teil, { von: s.von, bis: s.bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });
+                    // Alle Stunden-Zeilen mit derselben Abschnittslänge (aus einer vollen Stunde) – sonst wäre eine angebrochene Zeile roh, die anderen gemittelt.
+                    const dicht = glaette(teil, { von: s.von, bis: s.bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS, eimerMs: eimerFuer(3600_000, Math.max(200, spur.breite - 36)) });
                     spur.setze(dicht.punkte, s.bis, { luecken: dicht.luecken, marken: kopf.marken.map((m, i) => ({ ...m, nr: i + 1 })).filter((m) => m.t >= s.von && m.t < s.bis) });
                     const unter = blatt.querySelector('.stunden-glatt');
                     if (unter && !unter.dataset.fertig) { unter.dataset.fertig = '1'; setzeText(unter, `${t('bericht.kurve.stunden.text')} ${(dicht.eimerMs ? t('kurve.glatt', { eimer: dauerLang(dicht.eimerMs / 1000) }) : t('kurve.roh'))}`); }

@@ -16,7 +16,7 @@ import { kontaktStand, KONTAKT_FENSTER_MS } from './kern/ekg.js';
 import { lageImZeitraum } from './kern/lage.js';
 import { saeubereSchlagworte } from './kern/schlagworte.js';
 import { ueblicheBereiche, standJetzt, entpackeRuhe } from './kern/anspannung.js';
-import { t, zahl, zeitpunkt, sprache, uhrzeit } from './texte/index.js';
+import { t, zeitpunkt, sprache, uhrzeit } from './texte/index.js';
 import { Stimme } from './stimme.js';
 import { oeffneLager } from './speicher/lager.js';
 import { Rekorder, schliesseOffeneAb, ergaenzeRuhe, liesNachrichten } from './speicher/rekorder.js';
@@ -647,7 +647,7 @@ class App extends Ereignisse {
         if (test.phase === 'liegen' && jetzt - test.liegenAb >= test.liegenSollMs) { test.phase = 'aufstehen'; test.aufstehenAb = jetzt; this.rekorder.setzeTest(this._testAngaben()).catch(() => {}); this.#signalUm = jetzt; this.#signalRest = SIGNAL_WIEDERHOLUNGEN; this._signal(3, 'aufstehen'); this.melde('neu'); }
         // Wer liegt, überhört ein einzelnes Signal leicht: bis zum Tipp „Ich stehe“ wird es einige Male wiederholt.
         // Kommt lange kein Tipp „Ich stehe“ (eingeschlafen, es geht einem schlecht), endet die Messung als abgebrochen statt endlos zu laufen.
-        else if (test.phase === 'aufstehen' && test.aufstehenAb && jetzt - test.aufstehenAb >= OHNE_TIPP_MS) { test.abbruchGrund = t('test.abbruch.ohneTipp', { n: zahl(OHNE_TIPP_MS / 60_000) }); this.beendeTest({ abgebrochen: true }); }
+        else if (test.phase === 'aufstehen' && test.aufstehenAb && jetzt - test.aufstehenAb >= OHNE_TIPP_MS) { test.abbruchGrund = 'ohne-tipp'; this.beendeTest({ abgebrochen: true }); }
         else if (test.phase === 'aufstehen' && this.#signalRest > 0 && jetzt - this.#signalUm >= SIGNAL_ABSTAND_MS) { this.#signalUm = jetzt; this.#signalRest--; this._signal(3, 'aufstehen-nochmal'); }
         else if (test.phase === 'stehen') {
             const minute = (jetzt - test.stehenAb) / 60_000;

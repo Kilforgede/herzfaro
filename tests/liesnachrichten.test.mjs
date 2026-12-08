@@ -31,3 +31,16 @@ test('Aufzeichnung endet nie Jahre nach ihrem Beginn (Uhr des Geräts gesprungen
     const fertig = await r.beende();
     assert.equal((fertig ?? await lager.liesAufzeichnung(kopf.id)).ende, letzte);
 });
+
+test('Laufende Aufzeichnung (ohne Ende): auch nach zurückgestellter Uhr bleiben alle Nachrichten', async () => {
+    const { SpeicherLager } = await import('../app/js/speicher/lager.js');
+    const { Rekorder, liesNachrichten } = await import('../app/js/speicher/rekorder.js');
+    const { Quelle } = await import('../app/js/geraet/ereignisse.js');
+    const lager = await new SpeicherLager().oeffne();
+    let t = Date.now() + 3600_000;               // Aufzeichnung lief mit vorgehender Uhr
+    const q = new Quelle(), r = new Rekorder({ lager, stueckMs: 0, jetzt: () => t });
+    const kopf = await r.beginne(q);
+    for (let i = 0; i < 10; i++) { t += 1000; q.melde('messung', { t, puls: 70, rr: [] }); }
+    await r.sichere();
+    assert.equal((await liesNachrichten(lager, kopf.id)).length, 10);
+});

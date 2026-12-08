@@ -81,6 +81,8 @@ export function verdichte(punkte, { von, bis, spalten, lueckeMs }) {
 // Abschnittslängen für glaette(): die kürzeste, bei der ein Abschnitt mindestens PX_JE_EIMER Bildpunkte breit ist.
 export const EIMER_MS = [5_000, 10_000, 15_000, 30_000, 60_000, 120_000, 300_000, 600_000, 900_000, 1_800_000, 3_600_000];
 const PX_JE_EIMER = 3;
+/** Abschnittslänge, die glaette() für diese Spanne und Breite wählt – für mehrere Kurven mit gleichem Verfahren (Stunden-Zeilen). */
+export const eimerFuer = (spanneMs, spalten) => EIMER_MS.find((e) => (spanneMs / e) * PX_JE_EIMER <= Math.max(1, spalten)) ?? EIMER_MS.at(-1);
 
 /**
  * Ruhige Kurve für ganze Aufzeichnungen (Nutzer 08.12.2026: die Kurve aus allen Sekundenwerten ist „nur ein Brei“): Die Zeit wird in
@@ -103,7 +105,7 @@ export function glaette(punkte, { von, bis, spalten, lueckeMs, eimerMs = null })
             return { punkte: roh, luecken, eimerMs: 0 };
         }
     }
-    const ms = eimerMs ?? EIMER_MS.find((e) => ((bis - von) / e) * PX_JE_EIMER <= Math.max(1, spalten)) ?? EIMER_MS.at(-1);
+    const ms = eimerMs ?? eimerFuer(bis - von, spalten);
     const luecken = [], aus = [];
     let eimer = null, vorher = null, bruch = true;
     const leere = () => {
