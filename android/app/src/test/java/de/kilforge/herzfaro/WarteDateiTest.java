@@ -60,6 +60,35 @@ public class WarteDateiTest {
     }
 
     @Test
+    public void geretteteKommenPortionsweiseAusDerDateiUndSieWirdDanachGeloescht() {
+        WarteDatei d = new WarteDatei(ordner);
+        d.rette(10, 0);
+        for (int i = 0; i < 25; i++) d.schreibe(i % 5 == 0 ? zusatz(i) : puls(i), i);
+        d.schreibe("{\"art\":\"getrennt\"}", 30);                  // kein Messwert – fällt weg
+        WarteDatei.Gerettet g = new WarteDatei(ordner).retteInDatei(20, 0);
+        assertTrue(new File(ordner, WarteDatei.GERETTET).exists());
+        String erste = g.portion(8), zweite = g.portion(8), dritte = g.portion(8), vierte = g.portion(8);
+        assertTrue(erste.startsWith("[" + zusatz(5) + ","));           // nur die letzten 20
+        String alle = erste + zweite + dritte;
+        assertEquals(20, alle.split("\"t\":", -1).length - 1);
+        assertTrue(dritte.endsWith(puls(24) + "]"));
+        assertEquals("[]", vierte);
+        assertFalse(new File(ordner, WarteDatei.GERETTET).exists());
+    }
+
+    @Test
+    public void einAbgebrochenesNachtragenBleibtVorDemNeuenStehen() {
+        WarteDatei d = new WarteDatei(ordner);
+        d.rette(10, 0);
+        d.schreibe(puls(1), 1);
+        d.retteInDatei(100, 0);                                         // App endet, bevor die Seite abholt
+        d.schreibe(puls(2), 2);
+        WarteDatei.Gerettet neu = new WarteDatei(ordner).retteInDatei(100, 0);
+        assertEquals("[" + puls(1) + "," + puls(2) + "]", neu.portion(10));
+        assertEquals("[]", neu.portion(10));
+    }
+
+    @Test
     public void weiterlesenAusDerDateiInDerRichtigenReihenfolge() {
         WarteDatei d = new WarteDatei(ordner);
         d.rette(100, 0);

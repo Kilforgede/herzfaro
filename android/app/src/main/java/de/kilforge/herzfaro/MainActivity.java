@@ -152,7 +152,7 @@ public final class MainActivity extends Activity {
 
         // Was ein früherer Lauf nicht mehr an die Seite geben konnte (App beendet, Akku leer): die Seite trägt es beim Start nach.
         warteDatei = new WarteDatei(getFilesDir());
-        gerettet = warteDatei.rette(HOECHSTENS_WARTEND);
+        gerettet = warteDatei.retteInDatei(HOECHSTENS_WARTEND, WarteDatei.RUECKBLICK);
         wartend = new Warteschlange(warteDatei, IM_SPEICHER, HOECHSTENS_WARTEND);
 
         // Immer frisch laden: Die App ist eine Seite, alles Wichtige liegt in ihrer Ablage (IndexedDB).
@@ -269,7 +269,7 @@ public final class MainActivity extends Activity {
     private static volatile int wartendJetzt, abgeholtSeither;
     // Dieselben wartenden Ereignisse in einer Datei (WarteDatei) – und was ein früherer Lauf darin zurückließ, für die Seite.
     private WarteDatei warteDatei;
-    private java.util.ArrayDeque<String> gerettet = new java.util.ArrayDeque<>();
+    private volatile WarteDatei.Gerettet gerettet;
 
     /** Für das Protokoll: „wartend N, abgeholt M“ – und setzt den Zähler der abgeholten zurück. */
     static String uebergabe() { String text = "wartend " + wartendJetzt + ", abgeholt " + abgeholtSeither; abgeholtSeither = 0; return text; }
@@ -300,7 +300,7 @@ public final class MainActivity extends Activity {
     private final class Bruecke {
         /** Nach dem Start: was ein früherer Lauf nicht mehr abgeben konnte, portionsweise als JSON-Liste – „[]“, wenn nichts mehr da ist. */
         @JavascriptInterface
-        public String gerettete() { return WarteDatei.portion(gerettet, 2000); }
+        public String gerettete() { WarteDatei.Gerettet g = gerettet; return g == null ? "[]" : g.portion(2000); }
 
         /** Gibt alle wartenden Ereignisse als JSON-Liste zurück und leert die Warteschlange. */
         @JavascriptInterface
