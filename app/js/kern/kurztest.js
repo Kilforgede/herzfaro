@@ -24,7 +24,7 @@ export const HALTUNGEN = Object.freeze(['liegend', 'sitzend']);
 export function pulsAusWerten(nachrichten, a, b) {
     let summe = 0, anzahl = 0;
     for (const n of nachrichten) if (n.t > a && n.t <= b && n.puls > 0) { summe += n.puls; anzahl++; }
-    return anzahl >= ((b - a) / 1000) * 0.8 ? summe / anzahl : null;
+    return anzahl > 0 && anzahl >= ((b - a) / 1000) * 0.8 ? summe / anzahl : null;
 }
 
 /**
@@ -35,7 +35,8 @@ export function pulsAusWerten(nachrichten, a, b) {
  */
 export function werteRuheAus(nachrichten, test) {
     const von = test.beginn + EINSCHWING_MS, bis = von + FENSTER_MS;
-    const vollstaendig = (test.ende ?? 0) >= bis - 500;
+    // ohne Ende (Absturz, Neuladen): bis zur letzten Nachricht – wie bei werteAblaufAus und werteStehtestAus
+    const vollstaendig = (test.ende ?? nachrichten.at(-1)?.t ?? 0) >= bis - 500;
     const schlaege = bildeSchlaege(nachrichten), mitAbstaenden = schlaege.t.length > 0;
     if (!mitAbstaenden) return { vollstaendig, von, bis, puls: vollstaendig ? pulsAusWerten(nachrichten, von, bis) : null, rmssd: null, guete: null, ausgenommen: 0, abstaende: 0, ausSchlagabstaenden: false };
     const k = zeitfenster(schlaege, klassifiziere(schlaege.rrMs, schlaege.nachLuecke), von, bis), gut = vollstaendig && k.guete !== 'nicht-auswertbar';
@@ -50,7 +51,7 @@ export function werteRuheAus(nachrichten, test) {
  *            gewertet:number, unterschied:number|null, ei:number|null, ausSchlagabstaenden:boolean, vollstaendig:boolean}}
  */
 export function werteAtmenAus(nachrichten, test) {
-    const atmenAb = test.beginn + ATMEN_RUHIG_MS, ende = test.ende ?? 0;
+    const atmenAb = test.beginn + ATMEN_RUHIG_MS, ende = test.ende ?? nachrichten.at(-1)?.t ?? 0;
     const schlaege = bildeSchlaege(nachrichten), mitAbstaenden = schlaege.t.length > 0;
     const klasse = mitAbstaenden ? klassifiziere(schlaege.rrMs, schlaege.nachLuecke) : null;
     let ruhePuls = null;

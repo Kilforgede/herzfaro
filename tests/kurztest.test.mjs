@@ -115,3 +115,11 @@ test('Ruhe-Fenster der geführten Ruhemessung auch mit Lagesensor: Haltung laut 
     assert.equal(still[0].haltung, 'liegend');
     assert.deepEqual(ruheFenster(n, lage((i) => (i > 100 && i < 160 ? 500 : 0)), test), []);
 });
+
+test('Ruhemessung und Tiefes Atmen ohne Ende (Absturz): bis zur letzten Nachricht ausgewertet', async () => {
+    const { werteRuheAus, werteAtmenAus, RUHE_GESAMT_MS, ATMEN_GESAMT_MS } = await import('../app/js/kern/kurztest.js');
+    const b = 1_000_000, n = (dauer) => Array.from({ length: Math.ceil(dauer / 1000) + 2 }, (_, i) => ({ t: b + i * 1000, puls: 70, rr: [] }));
+    assert.equal(werteRuheAus(n(RUHE_GESAMT_MS), { beginn: b, ende: null }).vollstaendig, true);
+    assert.equal(werteRuheAus(n(30_000), { beginn: b, ende: null }).vollstaendig, false);
+    assert.equal(werteAtmenAus(n(ATMEN_GESAMT_MS), { beginn: b, ende: null }).ruhePuls, 70);
+});

@@ -187,7 +187,7 @@ function abschnittProtokoll(kopf, nachrichten) {
     return [
         el('section', { class: 'block' },
             el('h2', { class: 'unter', text: t('protokoll.titel') }),
-            test.abgebrochen && el('p', { class: 'lauf', style: 'margin-top:6px', text: t('protokoll.abgebrochen') })),
+            test.abgebrochen && el('p', { class: 'lauf', style: 'margin-top:6px', text: t('protokoll.abgebrochen') + (test.abbruchGrund ? ` (${test.abbruchGrund})` : '') })),
         el('section', { class: 'block', style: 'margin-top:10px' },
             el('ul', { class: 'zeilen' },
                 zeile(t('protokoll.variante'), t('test.variante.' + test.variante)),

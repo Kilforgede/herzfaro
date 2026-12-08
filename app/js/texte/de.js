@@ -280,6 +280,7 @@ export default {
     'hrv.kurveName': 'RMSSD je 5 Minuten über die Aufzeichnung',
     'hrv.kurveFuss': 'RMSSD in Millisekunden, ein Punkt je 5 Minuten',
     'hrv.verfahren': 'Schlagabstände, die stark von ihren Nachbarn abweichen, gehen nicht in die Werte ein; Zeiten ohne Signal auch nicht. Ein 5-Minuten-Abschnitt zählt, wenn weniger als 10 von 100 Abständen ausgenommen sind und höchstens ein Fünftel der Zeit fehlt.',
+    'test.abbruch.ohneTipp': 'kein Tipp „Ich stehe“ innerhalb von {n} Minuten nach dem Signal zum Aufstehen',
     'test.name': 'Liegen und Stehen',
     'test.knopf': 'Geführte Messung: Liegen und Stehen',
     'test.titel': 'Geführte Messung: Liegen und Stehen',

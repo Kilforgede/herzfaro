@@ -39,8 +39,9 @@ export function zeigeRuhebild() {
     knoten.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
     // Verbindung weg, Aufzeichnung zu Ende oder die geführte Messung verlangt etwas: zurück zur App.
     // Beim eigenen Ablauf auch bei jedem Wechsel: Wer den nächsten Schritt nicht kennt, soll ihn sehen.
-    const mitMeditation = !!app.meditation, ablaufSchritt = app.test?.art === 'ablauf' ? app.test.phase : null;
-    const pruefe = () => { if ((mitMeditation ? !app.meditation : !app.verbunden) || app.hinweise.length || (app.test && app.test.phase === 'aufstehen')
+    // Nur neue Hinweise holen zurück – einer, der schon beim Öffnen stand (z. B. „Speicher nicht dauerhaft“), sonst bei jedem Wechsel.
+    const mitMeditation = !!app.meditation, ablaufSchritt = app.test?.art === 'ablauf' ? app.test.phase : null, schonDa = new Set(app.hinweise);
+    const pruefe = () => { if ((mitMeditation ? !app.meditation : !app.verbunden) || app.hinweise.some((h) => !schonDa.has(h)) || (app.test && app.test.phase === 'aufstehen')
         || (ablaufSchritt !== null && app.test?.phase !== ablaufSchritt)) schliesseRuhebild(); };
     const ab = [app.bei('neu', pruefe), app.bei('hinweise', pruefe)];
     offen = { knoten, takt: setInterval(zeichne, 20_000), abmelden: () => ab.forEach((a) => a()) };

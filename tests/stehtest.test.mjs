@@ -130,3 +130,14 @@ test('Verhältnis 30:15 im Messprotokoll: mit Schlagabständen eine Zahl über 1
     assert.equal(werteStehtestAus(nachrichtenFuer({ mitAbstaenden: false }), zeiten()).v3015, null);
     assert.equal(werteStehtestAus(nachrichtenFuer({}), { liegenAb: BEGINN, stehenAb: null, ende: null }).v3015, null);
 });
+
+test('Liegepuls endet mit dem Signal zum Aufstehen, nicht erst mit dem Tipp „Ich stehe“', async () => {
+    const { werteStehtestAus } = await import('../app/js/kern/stehtest.js');
+    const a = 1_000_000, signal = a + 600_000, tipp = signal + 20_000;
+    // liegend 60, beim Aufstehen (zwischen Signal und Tipp) 110, danach 90
+    const n = Array.from({ length: 1300 }, (_, i) => { const t = a + i * 1000; return { t, puls: t <= signal ? 60 : t <= tipp ? 110 : 90, rr: [] }; });
+    const mit = werteStehtestAus(n, { liegenAb: a, stehenAb: tipp, ende: tipp + 600_000, aufstehenAb: signal });
+    const ohne = werteStehtestAus(n, { liegenAb: a, stehenAb: tipp, ende: tipp + 600_000 });
+    assert.equal(Math.round(mit.liegen.puls), 60);
+    assert.ok(ohne.liegen.puls > 60);
+});

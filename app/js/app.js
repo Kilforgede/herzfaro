@@ -16,7 +16,7 @@ import { kontaktStand, KONTAKT_FENSTER_MS } from './kern/ekg.js';
 import { lageImZeitraum } from './kern/lage.js';
 import { saeubereSchlagworte } from './kern/schlagworte.js';
 import { ueblicheBereiche, standJetzt, entpackeRuhe } from './kern/anspannung.js';
-import { t, zeitpunkt, sprache, uhrzeit } from './texte/index.js';
+import { t, zahl, zeitpunkt, sprache, uhrzeit } from './texte/index.js';
 import { Stimme } from './stimme.js';
 import { oeffneLager } from './speicher/lager.js';
 import { Rekorder, schliesseOffeneAb, ergaenzeRuhe, liesNachrichten } from './speicher/rekorder.js';
@@ -38,9 +38,21 @@ export const PULS_FRISCH_MS = 5_000;          // älter als das gilt der letzte 
 
 // Zwei Fenster derselben Seite teilen sich die Ablage. Wer aufzeichnet, hält diese Sperre des Browsers; ein zweites Fenster hält
 // eine laufende Aufzeichnung dann nicht für abgebrochen und beginnt keine eigene. Fehlt die Sperre im Browser, gilt „frei“.
+const OHNE_TIPP_MS = 10 * 60_000;        // „Liegen und Stehen“: so lange nach dem Signal zum Aufstehen ohne Tipp „Ich stehe“ → abgebrochen (eigene Festlegung)
 const SPERRE = 'herzspur-aufzeichnung';
+// Frei geben und sofort neu nehmen gelingt nicht (Chromium gibt die Sperre erst einen Takt später frei – am Browser geprüft
+// 08.12.2026): z. B. beim Start einer geführten Messung während einer Aufzeichnung. Darum ein paar kurze Versuche, bevor
+// „anderes Fenster“ gilt; hält wirklich ein anderes Fenster die Sperre, bleibt es bei null.
 async function nimmSperre() {
-    if (!globalThis.navigator?.locks) return () => {};
+    for (const warte of [0, 20, 100]) {
+        const frei = await nimmSperreEinmal();
+        if (frei) return frei;
+        await new Promise((ok) => setTimeout(ok, warte));
+    }
+    return nimmSperreEinmal();
+}
+function nimmSperreEinmal() {
+    if (!globalThis.navigator?.locks) return Promise.resolve(() => {});
     return new Promise((fertig) => {
         navigator.locks.request(SPERRE, { ifAvailable: true }, (sperre) => {
             if (!sperre) { fertig(null); return undefined; }
@@ -506,7 +518,7 @@ class App extends Ereignisse {
     async _starteTest({ variante, liegenSollMs, umstaende }) {
         this._oeffneTon();
         if (this.zeichnetAuf) await this.beendeAufzeichnung();              // die laufende Aufzeichnung wird gesichert, die Messung bekommt eine eigene
-        const test = { art: 'stehen', variante, liegenSollMs, umstaende, liegenAb: Date.now(), stehenAb: null, ende: null, abgebrochen: false, abbruchGrund: '', blutdruck: [] };
+        const test = { art: 'stehen', variante, liegenSollMs, umstaende, liegenAb: Date.now(), stehenAb: null, aufstehenAb: null, ende: null, abgebrochen: false, abbruchGrund: '', blutdruck: [] };
         this.#gibSperreFrei = await nimmSperre();
         if (!this.#gibSperreFrei) { this.hinweis('anderes-fenster'); return; }
         try { await this.rekorder.beginne(this.quelle, { art: t('test.name'), test }); }
@@ -539,8 +551,11 @@ class App extends Ereignisse {
             if (!this.#gibSperreFrei) { this.hinweis('anderes-fenster'); return; }
             try { await this.rekorder.beginne(this.quelle, { art: t('ablauf.name'), test }); }
             catch { this.#gibSperreFrei(); this.#gibSperreFrei = null; this.hinweis('speicher-voll'); return; }
-            this.test = { ...test, phase: 0 };
-            this.rekorder.setzeMarke(t('ablauf.schritt.' + liste[0].art), beginn).catch(() => {});
+            // Schritt 1 beginnt erst jetzt – Sperre und Schreiben dauern (bis zu einer Sekunde), sonst liefen Atemtöne und Auswertung versetzt.
+            const start = Date.now();
+            this.test = { ...test, beginn: start, wechsel: [start], phase: 0 };
+            this.rekorder.setzeTest(this._testAngaben()).catch(() => {});
+            this.rekorder.setzeMarke(t('ablauf.schritt.' + liste[0].art), start).catch(() => {});
             if (liste[0].art === 'atmen') { this.test.taktFuer = 0; this._atemTakt(ZYKLEN, EIN_MS, 0); }
             this.melde('neu');
         } finally { this.#startet = false; }
@@ -625,17 +640,21 @@ class App extends Ereignisse {
         }
         if (test.art === 'atmen') {
             if (test.phase === 'ruhig' && jetzt - test.beginn >= ATMEN_RUHIG_MS - 10_000 && !test.taktGeplant) { test.taktGeplant = true; this._atemTakt(ZYKLEN, EIN_MS, test.beginn + ATMEN_RUHIG_MS - jetzt); }
-            if (test.phase === 'ruhig' && jetzt - test.beginn >= ATMEN_RUHIG_MS) { test.phase = 'atmen'; this.melde('neu'); }
+            if (test.phase === 'ruhig' && jetzt - test.beginn >= ATMEN_RUHIG_MS) { test.phase = 'atmen'; if (!this.#ton) this._signal(3); this.melde('neu'); }      // ohne Ton: wenigstens Vibration/Signal
             else if (jetzt - test.beginn >= ATMEN_GESAMT_MS) this.beendeTest();
             return;
         }
-        if (test.phase === 'liegen' && jetzt - test.liegenAb >= test.liegenSollMs) { test.phase = 'aufstehen'; this.#signalUm = jetzt; this.#signalRest = SIGNAL_WIEDERHOLUNGEN; this._signal(3, 'aufstehen'); this.melde('neu'); }
+        if (test.phase === 'liegen' && jetzt - test.liegenAb >= test.liegenSollMs) { test.phase = 'aufstehen'; test.aufstehenAb = jetzt; this.rekorder.setzeTest(this._testAngaben()).catch(() => {}); this.#signalUm = jetzt; this.#signalRest = SIGNAL_WIEDERHOLUNGEN; this._signal(3, 'aufstehen'); this.melde('neu'); }
         // Wer liegt, überhört ein einzelnes Signal leicht: bis zum Tipp „Ich stehe“ wird es einige Male wiederholt.
+        // Kommt lange kein Tipp „Ich stehe“ (eingeschlafen, es geht einem schlecht), endet die Messung als abgebrochen statt endlos zu laufen.
+        else if (test.phase === 'aufstehen' && test.aufstehenAb && jetzt - test.aufstehenAb >= OHNE_TIPP_MS) { test.abbruchGrund = t('test.abbruch.ohneTipp', { n: zahl(OHNE_TIPP_MS / 60_000) }); this.beendeTest({ abgebrochen: true }); }
         else if (test.phase === 'aufstehen' && this.#signalRest > 0 && jetzt - this.#signalUm >= SIGNAL_ABSTAND_MS) { this.#signalUm = jetzt; this.#signalRest--; this._signal(3, 'aufstehen-nochmal'); }
         else if (test.phase === 'stehen') {
             const minute = (jetzt - test.stehenAb) / 60_000;
-            for (const m of BLUTDRUCK_NACH_MIN) if (minute >= m && !test.blutdruckGemeldet.includes(m)) { test.blutdruckGemeldet.push(m); this._signal(1, 'blutdruck'); }
-            if (minute >= 5 && !this.#halbzeitGesagt) { this.#halbzeitGesagt = true; if (this.einstellungen.stimme) this.#stimme.sprich('halbzeit', sprache()); }
+            // Höchstens eine Ansage je Takt – nach einer Bildschirm-Pause würde sonst eine die andere abschneiden.
+            let gesagt = false;
+            for (const m of BLUTDRUCK_NACH_MIN) if (minute >= m && !test.blutdruckGemeldet.includes(m)) { test.blutdruckGemeldet.push(m); if (!gesagt) this._signal(1, 'blutdruck'); gesagt = true; }
+            if (!gesagt && minute >= 5 && !this.#halbzeitGesagt) { this.#halbzeitGesagt = true; if (this.einstellungen.stimme) this.#stimme.sprich('halbzeit', sprache()); }
             if (jetzt - test.stehenAb >= STEHEN_MS) this.beendeTest();
         }
     }

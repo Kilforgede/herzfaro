@@ -51,7 +51,8 @@ const MINDEST_ABDECKUNG = 0.8;
 
 /**
  * @param {Array<{t:number, puls:number, rr:number[]}>} nachrichten  Rohdaten der Aufzeichnung
- * @param {{liegenAb:number, stehenAb:number|null, ende:number|null}} zeiten  ms seit 1970; stehenAb = Tipp „Ich stehe“
+ * @param {{liegenAb:number, stehenAb:number|null, ende:number|null, aufstehenAb?:number|null}} zeiten  ms seit 1970; stehenAb = Tipp „Ich stehe“;
+ *        aufstehenAb = Signal zum Aufstehen (ab da bewegt man sich – gehört nicht mehr zum Liegen)
  * @returns {{
  *   liegenDauerS:number, stehenDauerS:number, vollstaendig:boolean,
  *   liegen:{puls:number|null, abdeckung:number},
@@ -61,7 +62,7 @@ const MINDEST_ABDECKUNG = 0.8;
  *   ausgenommen:number, abstaende:number, ausSchlagabstaenden:boolean,
  *   v3015: Rückgabe von verhaeltnis3015 oder null (nicht aufgestanden oder keine Schlagabstände) }}
  */
-export function werteStehtestAus(nachrichten, { liegenAb, stehenAb, ende }) {
+export function werteStehtestAus(nachrichten, { liegenAb, stehenAb, ende, aufstehenAb = null }) {
     const schluss = ende ?? nachrichten.at(-1)?.t ?? liegenAb;
     const reihe = bildeSchlaege(nachrichten);
     const klasse = klassifiziere(reihe.rrMs, reihe.nachLuecke);
@@ -89,7 +90,8 @@ export function werteStehtestAus(nachrichten, { liegenAb, stehenAb, ende }) {
         return { puls: anzahl && abdeckung >= MINDEST_ABDECKUNG ? 60_000 / (summe / anzahl) : null, abdeckung };
     };
 
-    const liegenEnde = stehenAb ?? schluss;
+    // Die Liegezeit endet mit dem Signal zum Aufstehen, nicht erst mit dem Tipp „Ich stehe“ (dazwischen steht man auf).
+    const liegenEnde = Math.min(stehenAb ?? schluss, aufstehenAb ?? Infinity);
     const liegen = fenster(Math.max(liegenAb, liegenEnde - LIEGE_FENSTER_MS), liegenEnde);
     const minuten = [];
     let groessteAenderung = null;
@@ -132,7 +134,7 @@ export function saeubereTest(roh) {
         art: 'stehen',
         variante: roh.variante === 'angelehnt' ? 'angelehnt' : 'frei',
         liegenSollMs: zahl(roh.liegenSollMs) ?? LIEGEN_MINDESTENS_MS,
-        liegenAb: roh.liegenAb, stehenAb: zahl(roh.stehenAb), ende: zahl(roh.ende),
+        liegenAb: roh.liegenAb, stehenAb: zahl(roh.stehenAb), ende: zahl(roh.ende), aufstehenAb: zahl(roh.aufstehenAb),
         abgebrochen: roh.abgebrochen === true, abbruchGrund: text(roh.abbruchGrund, 200),
         umstaende: Array.isArray(roh.umstaende) ? roh.umstaende.filter((u) => typeof u === 'string').slice(0, 20).map((u) => u.slice(0, 60)) : [],
         blutdruck: Array.isArray(roh.blutdruck) ? roh.blutdruck.filter((b) => b && zahl(b.t) !== null && zahl(b.sys) !== null && zahl(b.dia) !== null).slice(0, 30)

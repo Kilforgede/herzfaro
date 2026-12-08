@@ -280,6 +280,7 @@ export default {
     'hrv.kurveName': 'RMSSD per 5 minutes over the recording',
     'hrv.kurveFuss': 'RMSSD in milliseconds, one point per 5 minutes',
     'hrv.verfahren': 'Beat intervals that differ strongly from their neighbours are not included in the values, nor are times without signal. A 5-minute section counts if fewer than 10 in 100 intervals are left out and no more than a fifth of the time is missing.',
+    'test.abbruch.ohneTipp': 'no tap on “I am standing” within {n} minutes of the signal to stand up',
     'test.name': 'Lying and standing',
     'test.knopf': 'Guided measurement: lying and standing',
     'test.titel': 'Guided measurement: lying and standing',
