@@ -154,3 +154,13 @@ test('Sicherung: Schlagworte aus fremder Hand werden gesäubert (Doppelte, Leere
     assert.deepEqual(kopf.schlagworte, ['Hitze', 'x'.repeat(40)]);
     assert.deepEqual(saeubereKopf({ id: 'abcdef12', beginn: 1 }).schlagworte, []);
 });
+
+test('saeubereKopf: Beginn und Ende müssen zusammenpassen (sonst liefen Ansicht und Bericht über Jahrzehnte)', async () => {
+    const { saeubereKopf } = await import('../app/js/speicher/sicherung.js');
+    const b = Date.UTC(2026, 11, 7, 18);
+    assert.ok(saeubereKopf({ id: 'abcdef', beginn: b, ende: b + 3600_000 }));
+    assert.ok(saeubereKopf({ id: 'abcdef', beginn: b }));
+    assert.equal(saeubereKopf({ id: 'abcdef', beginn: 1, ende: b }), null);
+    assert.equal(saeubereKopf({ id: 'abcdef', beginn: b, ende: Date.UTC(2100, 0, 1) }), null);
+    assert.equal(saeubereKopf({ id: 'abcdef', beginn: b, ende: b - 1000 }), null);
+});
