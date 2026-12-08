@@ -110,11 +110,19 @@ class App extends Ereignisse {
         // Aufzeichnung, die dabei lief – vor dem Abschließen, damit deren Ende stimmt (speicher/gerettet.js).
         // Dauert nach einer langen Nacht einige Sekunden – die Zeile „nachholen“ sagt, was die App gerade tut.
         // Android-App: die Seite war eingefroren und läuft wieder – sofort die Ladeansicht, bis klar ist, ob ein Stoß einläuft.
+        // Weg ist sie, wenn die App nichts mehr bereithält (herzfaro-nachgeholt) – frühestens nach 0,8 s (kein Aufblitzen), spätestens nach
+        // 3 min (Sicherung: sie deckt alles ab und darf nie stehen bleiben).
+        const weg = () => { if (this.nachholen?.frueh) { this.nachholen = null; this.melde('nachholen'); } };
         addEventListener('herzfaro-aufgewacht', () => {
             if (!this.quelle || this.nachholen) return;
-            this.nachholen = { fertig: false, anzahl: 0, frueh: true }; this.melde('nachholen');
+            this.nachholen = { fertig: false, anzahl: 0, frueh: true, seit: Date.now() }; this.melde('nachholen');
             clearTimeout(this.#nachholenUhr);
-            this.#nachholenUhr = setTimeout(() => { if (this.nachholen?.frueh) { this.nachholen = null; this.melde('nachholen'); } }, 4000);
+            this.#nachholenUhr = setTimeout(weg, 180_000);
+        });
+        addEventListener('herzfaro-nachgeholt', () => {
+            if (!this.nachholen?.frueh) return;
+            clearTimeout(this.#nachholenUhr);
+            this.#nachholenUhr = setTimeout(weg, Math.max(0, 800 - (Date.now() - this.nachholen.seit)));
         });
         const zeigeNachtragen = (e) => { if (e.von === null) return; this.nachholen = { fertig: false, anzahl: Math.round((e.bis - e.von) / 1000), gerettet: true }; this.melde('nachholen'); };
         const nachtragenAb = Date.now();
@@ -324,6 +332,8 @@ class App extends Ereignisse {
         this.quelle = quelle;
         this.pulsPunkte = []; this.letzterPuls = null; this.letzterAbstandMs = null; this.juengste = []; this.ekgPunkte = []; this.lage = null; this.lageJuengste = [];
         if (!hinweiseBehalten) this.hinweise = this.hinweise.filter((h) => h.art.startsWith('speicher'));
+        // Nachholen gehört zur alten Quelle: ihr Ende käme nicht mehr an (meine), die Ladeansicht bliebe sonst über allem stehen.
+        if (this.nachholen && !this.nachholen.gerettet) { clearTimeout(this.#nachholenUhr); this.nachholen = null; this.melde('nachholen'); }
         // Ereignisse einer Quelle, die nicht mehr die aktuelle ist (gescheitertes Verbinden, getrennt), zählen nicht – sonst kämen
         // Werte doppelt in Anzeige und Aufzeichnung, wenn eine alte Quelle von sich aus wieder verbindet.
         const meine = (fn) => (x) => { if (quelle === this.quelle) fn(x); };

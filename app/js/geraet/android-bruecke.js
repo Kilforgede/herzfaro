@@ -243,18 +243,18 @@ export function hoererLaufen() {
  * Durchlauf der Seite. Nach einer Nacht mit EKG warten gut 100 000 Ereignisse; am Stück hätte das ältere Handys sekundenlang blockiert.
  * @returns {number} wie viele es waren (in diesem Aufruf)
  */
-export function holeAb(bruecke, empfang, { laufen = hoererLaufen, runden = 1000, danach = null } = {}) {
+export function holeAb(bruecke, empfang, { laufen = hoererLaufen, runden = 1000, danach = null, leer = null } = {}) {
     if (!laufen()) return 0;
     let zusammen = 0;
     // Die App gibt höchstens eine Portion je Aufruf heraus (MainActivity.hole) – so lange holen, bis nichts mehr wartet.
     for (let runde = 0; runde < runden; runde++) {
         let liste;
         try { liste = JSON.parse(bruecke.hole?.() ?? '[]'); } catch { return zusammen; }
-        if (!Array.isArray(liste) || !liste.length) return zusammen;
+        if (!Array.isArray(liste) || !liste.length) { leer?.(); return zusammen; }   // nichts wartet mehr
         for (const e of liste) { try { empfang.ereignis(e); } catch { /* ein kaputtes Ereignis hält die übrigen nicht auf */ } }
         zusammen += liste.length;
     }
-    if (danach) danach(() => holeAb(bruecke, empfang, { laufen, runden, danach }));
+    if (danach) danach(() => holeAb(bruecke, empfang, { laufen, runden, danach, leer }));
     return zusammen;
 }
 
@@ -264,18 +264,25 @@ export function holeAb(bruecke, empfang, { laufen = hoererLaufen, runden = 1000,
  * wirkt eine Weile wie hängengeblieben (Gerätetest 08.12.2026, Nutzer: „so hängt die app einfach und man weiß nicht was los ist“).
  * Pause = seit dem letzten Aufruf, bei dem die Hörer der Seite liefen: Eingefroren ruft die App die Seite weiter jede Sekunde auf,
  * nur Ereignisse kommen nicht an (hoererLaufen) – am Gerät gemessen 08.12.2026.
+ * Nur wenn die Seite beim letzten Lauf versteckt war und jetzt zu sehen ist (sonst war sie nur beschäftigt). Ist sie versteckt, wird
+ * gleich abgeholt; das nächste Bild wartet höchstens bildMs (requestAnimationFrame kommt bei versteckter Seite nie). abholen bekommt
+ * fertig() mit: ist nichts mehr da, meldet es „herzfaro-nachgeholt“ – die Ladeansicht steht so lange wie das Nachholen (Prüfung 08.12.).
  */
-export function aufwachen(abholen, { pauseMs = 15_000, jetzt = () => Date.now(), laufen = hoererLaufen, melde = () => globalThis.dispatchEvent?.(new Event('herzfaro-aufgewacht')),
-    naechstesBild = (fn) => (globalThis.requestAnimationFrame ? requestAnimationFrame(() => setTimeout(fn, 0)) : setTimeout(fn, 0)) } = {}) {
-    let letzter = jetzt(), wartet = false;
+export function aufwachen(abholen, { pauseMs = 15_000, bildMs = 400, jetzt = () => Date.now(), laufen = hoererLaufen,
+    sichtbar = () => globalThis.document?.visibilityState !== 'hidden',
+    melde = (art) => globalThis.dispatchEvent?.(new Event(art)),
+    naechstesBild = (fn) => { let lief = false; const einmal = () => { if (!lief) { lief = true; fn(); } };
+        globalThis.requestAnimationFrame?.(() => setTimeout(einmal, 0)); setTimeout(einmal, bildMs); } } = {}) {
+    let letzter = jetzt(), warVersteckt = !sichtbar(), wartet = false, holtNach = false;
+    const fertig = () => { if (holtNach) { holtNach = false; melde('herzfaro-nachgeholt'); } };
     return () => {
         if (wartet || !laufen()) return 0;
-        const t = jetzt(), pause = t - letzter;
-        letzter = t;
-        if (pause < pauseMs) return abholen();
-        wartet = true;
-        melde();
-        naechstesBild(() => { wartet = false; letzter = jetzt(); abholen(); });
+        const t = jetzt(), pause = t - letzter, jetztSichtbar = sichtbar(), vorher = warVersteckt;
+        letzter = t; warVersteckt = !jetztSichtbar;
+        if (pause < pauseMs || !vorher || !jetztSichtbar) return abholen(fertig);
+        wartet = true; holtNach = true;
+        melde('herzfaro-aufgewacht');
+        naechstesBild(() => { wartet = false; letzter = jetzt(); abholen(fertig); });
         return 0;
     };
 }
@@ -289,7 +296,7 @@ if (nativ) {
         // Ereignisse holt die Seite selbst bei der App ab (MainActivity.sende/hole): angestoßen von der App und zur Sicherheit
         // jede Sekunde – nach einer Bildschirm-Pause kommt so alles Gesammelte mit seinen Ankunftszeiten auf einmal.
         // Je Durchlauf höchstens 2 Portionen (4000 Ereignisse, am Zweithandy mit EKG etwa 0,4 s), dann kommt die Anzeige dazwischen.
-        const abholen = aufwachen(() => holeAb(nativ, empfang, { runden: 2, danach: (weiter) => setTimeout(weiter, 0) }));
+        const abholen = aufwachen((fertig) => holeAb(nativ, empfang, { runden: 2, danach: (weiter) => setTimeout(weiter, 0), leer: fertig }));
         globalThis.__herzfaroNativ = { ...empfang, abholen };
         if (nativ.hole) setInterval(abholen, 1000);
     }

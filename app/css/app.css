@@ -395,6 +395,8 @@ button.kalender-tag.heute { border-color: var(--tinte); }
 /* Solange nachgeholt wird: Ladeansicht über allem (auch dem Ruhe-Bildschirm) – die Seite ist beschäftigt, Tippen ginge ins Leere. */
 .nachholen:not(.fertig) { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 1001; margin: 0; border: 0; border-radius: 0; background: var(--papier); display: grid; align-content: center; gap: 22px; padding: 0 var(--rand); font-size: 21px; line-height: 1.4; text-align: center; }
 .nachholen:not(.fertig) .nachholen-balken { height: 6px; border-radius: 3px; }
+.nachholen.nacht:not(.fertig) { background: #000; color: #6a726c; }
+.nachholen.nacht:not(.fertig) .nachholen-balken { background: #1c1f1d; animation: none; }
 .nachholen-balken { display: block; height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--raster) 0 40%, var(--tinte) 40% 60%, var(--raster) 60% 100%); background-size: 250% 100%; animation: nachholen 1.4s linear infinite; }
 @keyframes nachholen { from { background-position: 100% 0; } to { background-position: -66% 0; } }
 @media (prefers-reduced-motion: reduce) { .nachholen-balken { animation: none; } }

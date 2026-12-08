@@ -256,20 +256,54 @@ test('Android-Brücke: Verbinden von selbst beim Öffnen fragt nicht nach Blueto
 
 test('Android-Brücke: nach einer Pause der Seite erst die Ladeansicht melden, dann abholen – ohne Pause sofort', () => {
     const uhr = { t: 0 }, ablauf = [];
-    let bild = null, laeuft = true;
-    const ab = aufwachen(() => { ablauf.push('hole'); return 1; }, { jetzt: () => uhr.t, laufen: () => laeuft, melde: () => ablauf.push('melde'), naechstesBild: (fn) => { bild = fn; } });
+    let bild = null, laeuft = true, sicht = true, leer = false;
+    const ab = aufwachen((fertig) => { ablauf.push('hole'); if (leer) fertig(); return 1; },
+        { jetzt: () => uhr.t, laufen: () => laeuft, sichtbar: () => sicht, melde: (art) => ablauf.push(art), naechstesBild: (fn) => { bild = fn; } });
     uhr.t = 1000; ab();
     assert.deepEqual(ablauf, ['hole']);
-    laeuft = false;                              // eingefroren: die App ruft weiter jede Sekunde, die Hörer laufen nicht
-    for (let s = 2; s < 400; s++) { uhr.t = s * 1000; ab(); }
-    assert.deepEqual(ablauf, ['hole']);
-    laeuft = true;
-    uhr.t = 400_000; ab();                       // Seite läuft wieder
-    assert.deepEqual(ablauf, ['hole', 'melde']);
-    uhr.t = 400_100; ab();                       // noch vor dem nächsten Bild: nichts doppelt
-    assert.deepEqual(ablauf, ['hole', 'melde']);
+    sicht = false; uhr.t = 2000; ab();              // Bildschirm aus: versteckt, die Hörer laufen noch
+    laeuft = false;                                 // dann eingefroren: die App ruft weiter jede Sekunde, die Hörer laufen nicht
+    for (let s = 3; s < 400; s++) { uhr.t = s * 1000; ab(); }
+    assert.deepEqual(ablauf, ['hole', 'hole']);
+    laeuft = true; sicht = true;
+    uhr.t = 400_000; ab();                          // Seite läuft wieder und ist zu sehen
+    assert.deepEqual(ablauf.slice(2), ['herzfaro-aufgewacht']);
+    uhr.t = 400_100; ab();                          // noch vor dem nächsten Bild: nichts doppelt
+    assert.equal(ablauf.length, 3);
     bild();
-    assert.deepEqual(ablauf, ['hole', 'melde', 'hole']);
-    uhr.t = 401_000; ab();
-    assert.deepEqual(ablauf, ['hole', 'melde', 'hole', 'hole']);
+    assert.deepEqual(ablauf.slice(3), ['hole']);
+    leer = true; uhr.t = 401_000; ab();             // nichts wartet mehr: einmal „nachgeholt“
+    uhr.t = 402_000; ab();
+    assert.deepEqual(ablauf.slice(4), ['hole', 'herzfaro-nachgeholt', 'hole']);
+});
+
+test('Android-Brücke: lange Pause ohne Verstecken (Seite nur beschäftigt) oder versteckt – keine Ladeansicht, gleich abholen', () => {
+    const uhr = { t: 0 }, ablauf = [];
+    let sicht = true;
+    const ab = aufwachen(() => { ablauf.push('hole'); return 1; }, { jetzt: () => uhr.t, laufen: () => true, sichtbar: () => sicht, melde: (art) => ablauf.push(art), naechstesBild: () => { throw new Error('nicht warten'); } });
+    uhr.t = 1000; ab();
+    uhr.t = 60_000; ab();                           // sichtbar, aber 59 s nichts (z. B. langer Bericht) – kein „Bildschirm war aus“
+    sicht = false; uhr.t = 61_000; ab();
+    uhr.t = 200_000; ab();                          // versteckt mit langer Pause: abholen, nicht auf ein Bild warten
+    assert.deepEqual(ablauf, ['hole', 'hole', 'hole', 'hole']);
+});
+
+test('Android-Brücke: das nächste Bild wartet höchstens kurz – auch wenn requestAnimationFrame nie kommt', async () => {
+    const ablauf = [];
+    let versteckt = true;
+    const ab = aufwachen(() => { ablauf.push('hole'); return 1; }, { pauseMs: 10, bildMs: 30, laufen: () => true, sichtbar: () => !versteckt, melde: (art) => ablauf.push(art) });
+    ab();                                           // versteckt
+    await new Promise((r) => setTimeout(r, 20));
+    versteckt = false; ab();                        // aufgewacht, kein requestAnimationFrame in node
+    assert.deepEqual(ablauf, ['hole', 'herzfaro-aufgewacht']);
+    await new Promise((r) => setTimeout(r, 60));
+    assert.deepEqual(ablauf, ['hole', 'herzfaro-aufgewacht', 'hole']);
+});
+
+test('Android-Brücke: holeAb meldet „leer“, sobald nichts mehr wartet – nicht, solange noch Portionen kommen', () => {
+    const wartend = [[{ art: 'x' }], [{ art: 'y' }], []];
+    let leer = 0;
+    const bruecke = { hole: () => JSON.stringify(wartend.shift() ?? []) };
+    holeAb(bruecke, { ereignis() {} }, { laufen: () => true, runden: 1, danach: (weiter) => weiter(), leer: () => leer++ });
+    assert.equal(leer, 1);
 });
