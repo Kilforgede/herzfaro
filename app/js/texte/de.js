@@ -395,7 +395,7 @@ export default {
     'bericht.marken.danach': 'Puls 5 min danach',
     'bericht.marken.hoechster': 'höchster in 5 min danach',
     'bericht.marken.kurve': 'Puls von {von} bis {bis} (5 Minuten vor bis 5 Minuten nach der Marke)',
-    'bericht.marken.kurve.verfahren': 'Kurve und EKG-Streifen stehen für höchstens 30 Marken (die übrigen in der Tabelle). Die Kurve um jede Marke zeigt die Pulswerte des Geräts von 5 Minuten davor bis 5 Minuten danach, mit derselben Skala wie die Kurven je Stunde; die Marke ist als senkrechte Linie mit ihrer Nummer eingezeichnet; Linie: Mittel je Abschnitt (wenige Sekunden), blasse Fläche: niedrigster bis höchster Wert darin. Darunter, wenn das Gerät einen Lagesensor hat, die Haltung im selben Zeitraum (dicke Linie liegend, dünne aufrecht; Verfahren wie bei „Haltung laut Lagesensor“).',
+    'bericht.marken.kurve.verfahren': 'Kurve und EKG-Streifen stehen für höchstens 30 Marken (die übrigen in der Tabelle). Die Kurve um jede Marke zeigt die Pulswerte des Geräts von 5 Minuten davor bis 5 Minuten danach, mit derselben Skala wie die Kurven je Stunde; die Marke ist als senkrechte Linie mit ihrer Nummer eingezeichnet. Die Linie zeigt jeden Pulswert des Geräts, ungeglättet. Darunter, wenn das Gerät einen Lagesensor hat, die Haltung im selben Zeitraum (dicke Linie liegend, dünne aufrecht; Verfahren wie bei „Haltung laut Lagesensor“).',
     'bericht.marken.ohneEkg': 'kein EKG',
     'bericht.marken.ekgVonBis': 'EKG {von} bis {bis}',
     'bericht.marken.haltung': 'Haltung',

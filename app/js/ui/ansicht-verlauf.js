@@ -8,7 +8,7 @@ import { liesNachrichten, liesLage } from '../speicher/rekorder.js';
 import { haltungsAbschnitte, meditationsProtokoll, kurztestProtokoll, ablaufProtokoll, text3015 } from '../bericht.js';
 import { lageDerAufzeichnung, haltungsVerlauf } from '../kern/lage.js';
 import { haltungBand } from './haltung-band.js';
-import { glaette, zeitRaster, wertebereich } from '../kern/skala.js';
+import { glaette, verdichte, zeitRaster, wertebereich } from '../kern/skala.js';
 import { STILLE_MS, bildeSchlaege } from '../kern/schlagreihe.js';
 import { klassifiziere, abschnitte, zeitKennzahlen, guete, KLASSE, ABSCHNITT_MS } from '../kern/kennzahlen.js';
 import { blattAendern, blattLoeschen, markenZeit } from './blatt.js';
@@ -339,7 +339,7 @@ export function ansichtDetail(id) {
             if (!(teil.length > 1 && markenBereich)) return;
             const spur = new Spur(platz, { fensterMs: bis - von, zeitFein: 60_000, zeitKraeftig: 5 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich: markenBereich,
                 lueckeMs: Infinity, endpunkt: false, randLinks: 36, name: t('bericht.marken.kurve', { von: uhrzeit(von), bis: uhrzeit(bis) }), achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
-            const dicht = glaette(teil, { von, bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });
+            const dicht = verdichte(teil, { von, bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });       // ungeglättet (Nutzer 08.12.2026)
             spur.setze(dicht.punkte, bis, { luecken: dicht.luecken, marken: kopf.marken.map((x, j) => ({ ...x, nr: j + 1 })).filter((x) => x.t >= von && x.t <= bis) });
             markenSpuren.set(feld, spur);
         };

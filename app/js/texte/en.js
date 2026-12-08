@@ -395,7 +395,7 @@ export default {
     'bericht.marken.danach': 'Rate 5 min after',
     'bericht.marken.hoechster': 'highest in 5 min after',
     'bericht.marken.kurve': 'Heart rate from {von} to {bis} (5 minutes before to 5 minutes after the marker)',
-    'bericht.marken.kurve.verfahren': 'Curves and ECG strips are shown for at most 30 markers (the rest in the table). The curve around each marker shows the device’s heart rate values from 5 minutes before to 5 minutes after, on the same scale as the hourly curves; the marker is drawn as a vertical line with its number; line: mean per section (a few seconds), pale area: lowest to highest value within it. Below it, if the device has a position sensor, the posture in the same period (thick line lying, thin upright; method as for “Posture from the position sensor”).',
+    'bericht.marken.kurve.verfahren': 'Curves and ECG strips are shown for at most 30 markers (the rest in the table). The curve around each marker shows the device’s heart rate values from 5 minutes before to 5 minutes after, on the same scale as the hourly curves; the marker is drawn as a vertical line with its number. The line shows every heart rate value of the device, unsmoothed. Below it, if the device has a position sensor, the posture in the same period (thick line lying, thin upright; method as for “Posture from the position sensor”).',
     'bericht.marken.ohneEkg': 'no ECG',
     'bericht.marken.ekgVonBis': 'ECG {von} to {bis}',
     'bericht.marken.haltung': 'Posture',

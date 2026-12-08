@@ -90,7 +90,18 @@ export class Spur {
         const randRechts = o.endpunkt ? 14 : 0;                    // Platz, damit die Marke des letzten Punkts nicht am Rand klebt
         const nutzbar = breite - randRechts - o.randLinks;
         const x = (t) => breite - randRechts - ((this.#jetzt - t) / o.fensterMs) * nutzbar;
-        const y = (w) => hoehe - ((w - wVon) / (wBis - wVon)) * hoehe;
+        // Marken-Nummern stehen in einem eigenen Streifen oben (höchstens 3 Reihen); die Kurve liegt darunter und wird nie verdeckt.
+        b.font = '400 14px "Atkinson Hyperlegible", system-ui, sans-serif';
+        const REIHE = 18, enden = [];
+        const markenLage = this.#marken.map((m, i) => ({ m, i, px: Math.round(x(m.t)) + 0.5 })).filter((k) => k.px >= o.randLinks && k.px <= breite).sort((a, c) => a.px - c.px).map((k) => {
+            const text = String(k.m.nr ?? k.i + 1), tb = Math.max(18, b.measureText(text).width + 8), kx = Math.min(breite - tb / 2 - 2, Math.max(tb / 2 + 2, k.px));
+            let reihe = 0;
+            while (reihe < 2 && enden[reihe] !== undefined && enden[reihe] > kx - tb / 2 - 2) reihe++;
+            enden[reihe] = Math.max(enden[reihe] ?? -Infinity, kx + tb / 2);
+            return { ...k, text, tb, kx, reihe };
+        });
+        const oben = markenLage.length ? Math.min(hoehe / 3, enden.length * REIHE + 4) : 0;
+        const y = (w) => hoehe - ((w - wVon) / (wBis - wVon)) * (hoehe - oben);
         const linie = (x1, y1, x2, y2) => { b.beginPath(); b.moveTo(x1, y1); b.lineTo(x2, y2); b.stroke(); };
         const papier = farbe('--papier'), tinte3 = farbe('--tinte-3');
 
@@ -125,18 +136,14 @@ export class Spur {
 
         // Marken des Nutzers: senkrechte Linie mit laufender Nummer (die Texte stehen in der Liste darunter).
         b.textAlign = 'center';
-        // Liegen Marken dicht beieinander, weichen die Nummern stufenweise nach oben aus, statt sich zu überdecken.
-        const enden = [], stufen = Math.max(1, Math.floor((hoehe - 4) / 20));
-        this.#marken.map((m, i) => ({ m, i, px: Math.round(x(m.t)) + 0.5 })).filter((k) => k.px >= 0 && k.px <= breite).sort((a, c) => a.px - c.px).forEach(({ m, i, px }) => {
-            b.strokeStyle = farbe('--tinte-2'); b.lineWidth = 1.5; b.setLineDash([4, 4]); linie(px, 0, px, hoehe); b.setLineDash([]);
-            const text = String(m.nr ?? i + 1), tb = Math.max(18, b.measureText(text).width + 8), kx = Math.min(breite - tb / 2 - 2, Math.max(tb / 2 + 2, px));
-            let stufe = 0;
-            while (stufe < stufen - 1 && enden[stufe] !== undefined && enden[stufe] > kx - tb / 2 - 2) stufe++;
-            enden[stufe] = kx + tb / 2;
-            const unten = hoehe - 20 * stufe;
-            b.fillStyle = farbe('--tinte'); b.fillRect(kx - tb / 2, unten - 20, tb, 18);
-            b.fillStyle = papier; b.fillText(text, kx, unten - 3);
-        });
+        // Liegen Marken dicht beieinander, stehen die Nummern in bis zu drei Reihen im Streifen oben (sonst überdecken sie sich).
+        if (oben) { b.fillStyle = papier; b.fillRect(0, 0, breite, oben - 2); b.strokeStyle = farbe('--raster'); b.lineWidth = 1; linie(0, oben - 1.5, breite, oben - 1.5); }
+        for (const { px, text, tb, kx, reihe } of markenLage) {
+            const kopf = 2 + reihe * REIHE;
+            b.strokeStyle = farbe('--tinte-2'); b.lineWidth = 1.5; b.setLineDash([4, 4]); linie(px, kopf + 16, px, hoehe); b.setLineDash([]);
+            b.fillStyle = farbe('--tinte'); b.fillRect(kx - tb / 2, kopf, tb, 16);
+            b.fillStyle = papier; b.fillText(text, kx, kopf + 13);
+        }
 
         // Geglättete Kurve (kern/skala.js glaette): blasse Fläche vom niedrigsten bis zum höchsten Wert je Abschnitt, darauf das Mittel.
         if (sichtbar.length && sichtbar[0].min !== undefined) {

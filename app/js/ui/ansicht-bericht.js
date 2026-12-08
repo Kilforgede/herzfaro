@@ -15,7 +15,7 @@ import { haltungBand } from './haltung-band.js';
 import { zeichneGanzSeite, ganzMass, ganzBildGroesse } from './ekg-ganz.js';
 import { baueBericht, berichtAlsText } from '../bericht.js';
 import { baueZeitraumBericht, imZeitraum, zeitraumBeginn, eigenerZeitraum, tagText, hineinreichend } from '../bericht-zeitraum.js';
-import { glaette, zeitRaster, wertebereich } from '../kern/skala.js';
+import { glaette, verdichte, zeitRaster, wertebereich } from '../kern/skala.js';
 import { STILLE_MS } from '../kern/schlagreihe.js';
 import { woerterDerAufzeichnungen, passtZuWort } from '../kern/schlagworte.js';
 import { tagesUebersicht, tagesSaeulen } from '../kern/tage.js';
@@ -67,7 +67,8 @@ function zeichneUmMarken(blatt, punkteFuer, markenFuer, bereich = null) {
         if (teil.length < 2 || !bereich) { platz.closest('.marke-kurve-teil').hidden = true; continue; }       // Titel, Kurve und Haltung zusammen
         const spur = new Spur(platz, { fensterMs: bis - von, zeitFein: 60_000, zeitKraeftig: 5 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich,
             lueckeMs: Infinity, endpunkt: false, randLinks: 36, name: platz.dataset.name, achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
-        const dicht = glaette(teil, { von, bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });
+        // Um die Marke jeder Pulswert, ungeglättet (Nutzer 08.12.2026: „die alte Linie … keinen Durchschnitt“).
+        const dicht = verdichte(teil, { von, bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });
         spur.setze(dicht.punkte, bis, { luecken: dicht.luecken, marken: markenFuer(von, bis, platz) });
         neu.push(spur);
     }
