@@ -11,6 +11,7 @@ import { liesNachrichten, liesLage, liesEkg } from '../speicher/rekorder.js';
 import { ekgStreifen } from './ekg-streifen.js';
 import { MASSSTAEBE, ganzSeiten, ganzZeilen, ekgDerAufzeichnung } from '../kern/ekg.js';
 import { haltungsVerlauf, lageDerAufzeichnung } from '../kern/lage.js';
+import { haltungBand } from './haltung-band.js';
 import { zeichneGanzSeite, ganzMass, ganzBildGroesse } from './ekg-ganz.js';
 import { baueBericht, berichtAlsText } from '../bericht.js';
 import { baueZeitraumBericht, imZeitraum, zeitraumBeginn, eigenerZeitraum, tagText, hineinreichend } from '../bericht-zeitraum.js';
@@ -47,16 +48,6 @@ const papierStand = (mitEkg) => (istGemischt(mitEkg) ? 'gemischt' : istQuer(mitE
 // am Handy sah man sonst nur die ersten Spalten und musste seitlich wischen.
 const breit = (tabelle) => tabelle.kopf.length > 4;
 
-// Band „Haltung laut Lagesensor“ auf derselben Zeitachse wie eine Kurve darüber (Rand links wie die Kurve: 36 px) – unter der
-// Kurve an einer Marke und unter jeder Stunden-Zeile. Abschnitte werden auf von…bis zugeschnitten; ohne Abschnitt: null.
-function haltungBand(abschnitte, von, bis) {
-    const drin = abschnitte.filter((h) => h.bis > von && h.von < bis).map((h) => ({ von: Math.max(h.von, von), bis: Math.min(h.bis, bis), haltung: h.haltung }));
-    if (!drin.length) return null;
-    return el('div', { class: 'haltung-band', role: 'img', 'aria-label': drin.map((h) => `${uhrzeit(h.von, true)}–${uhrzeit(h.bis, true)} ${t('lage.' + h.haltung)}`).join(', ') },
-        el('span', { class: 'haltung-name klein', text: t('bericht.marken.haltung') }),
-        el('div', { class: 'haltung-innen' }, drin.map((h) => el('span', { class: `haltung-stueck ${h.haltung}`,
-            style: `left:${(100 * (h.von - von) / (bis - von)).toFixed(2)}%;width:${(100 * (h.bis - h.von) / (bis - von)).toFixed(2)}%`, text: t('lage.' + h.haltung) }))));
-}
 
 // Pulskurven um die Marken in die Platzhalter (.marke-kurve) zeichnen – Einzelbericht und Bericht über einen Zeitraum.
 // punkteFuer(platz) liefert die Pulswerte der Aufzeichnung, markenFuer(von, bis, platz) die einzuzeichnenden Marken mit Nummer.

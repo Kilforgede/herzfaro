@@ -316,6 +316,7 @@ textarea.code { font: 400 14px/1.4 ui-monospace, monospace; color: var(--tinte);
 .haltung-stueck.liegend { border-bottom: 5px solid var(--tinte-3); }
 .haltung-stueck.aufrecht { border-bottom: 2px solid var(--tinte-3); }
 @media print { .haltung-band { margin-left: 0; margin-right: 0; } }
+.band-platz .haltung-band { margin: 2px 0 0; }      /* Einzelansicht: die Kurve reicht dort ohne Versatz über die ganze Breite */
 
 @media print {
     :root, :root[data-thema] { --papier: #fff; --papier-tief: #eee; --raster: #bbb; --raster-fein: #ddd; --tinte: #000; --tinte-2: #333; --tinte-3: #444; --spur: #3a2a9c; color-scheme: light; }

@@ -7,6 +7,7 @@ import { app } from '../app.js';
 import { liesNachrichten, liesLage } from '../speicher/rekorder.js';
 import { haltungsAbschnitte, meditationsProtokoll, kurztestProtokoll, ablaufProtokoll, text3015 } from '../bericht.js';
 import { lageDerAufzeichnung, haltungsVerlauf } from '../kern/lage.js';
+import { haltungBand } from './haltung-band.js';
 import { glaette, zeitRaster, wertebereich } from '../kern/skala.js';
 import { STILLE_MS, bildeSchlaege } from '../kern/schlagreihe.js';
 import { klassifiziere, abschnitte, zeitKennzahlen, guete, KLASSE, ABSCHNITT_MS } from '../kern/kennzahlen.js';
@@ -290,12 +291,14 @@ export function ansichtDetail(id) {
 
         // Ausschnitt der Kurve: ganze Aufzeichnung oder eine Uhrstunde groß (Nutzer 08.12.2026: lange Kurven sind sonst ein „Brei“).
         const fussVon = el('span', { text: uhrzeit(kopf.beginn) }), fussBis = el('span', { text: uhrzeit(kopf.beginn + spanne) });
+        const bandPlatz = el('div', { class: 'band-platz' }), haltungKurve = lageIn.length ? haltungsVerlauf(lageIn) : [];
         const zeigeAusschnitt = (von, bis) => {
             const r = zeitRaster(bis - von);
             spur.setzeFenster(bis - von, r.fein, r.kraeftig);
             const dicht = glaette(punkte, { von, bis, spalten: Math.max(200, spur.breite - 44), lueckeMs: STILLE_MS });
             spur.setze(dicht.punkte, bis, { luecken: dicht.luecken, marken: kopf.marken.map((m, i) => ({ ...m, nr: i + 1 })).filter((m) => m.t >= von && m.t <= bis) });
             setzeText(fussVon, uhrzeit(von)); setzeText(fussBis, uhrzeit(bis));
+            fuelle(bandPlatz, haltungBand(haltungKurve, von, bis, 44));
             const unterschrift = rumpf.querySelector('.kaestchen-text');
             if (unterschrift) setzeText(unterschrift, `${t('detail.kaestchen', { zeit: dauerLang(r.fein / 1000), wert: zahl(5) })} ${t('kurve.glatt', { eimer: dauerLang(dicht.eimerMs / 1000) })}`);
         };
@@ -349,6 +352,7 @@ export function ansichtDetail(id) {
                 kopf.schlagworte?.length > 0 && el('p', { class: 'woerter', 'aria-label': t('bericht.schlagworte') }, kopf.schlagworte.map((w) => el('span', { text: w })))),
             kopf.unterbrochen && el('p', { class: 'block leise klein', text: t('detail.unterbrochen') }),
             streifen,
+            bandPlatz,
             el('div', { class: 'streifen-fuss', style: 'padding-left:44px' }, fussVon, fussBis),
             ausschnittWahl,
             el('p', { class: 'block leise klein kaestchen-text', style: 'margin-top:8px', text: t('detail.kaestchen', { zeit: dauerLang(raster.fein / 1000), wert: zahl(5) }) }),
