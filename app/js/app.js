@@ -396,6 +396,10 @@ class App extends Ereignisse {
             // Ist sie nicht mehr die aktuelle (abgebrochen, inzwischen eine andere), nichts an der neuen ändern.
             const aktuell = this.quelle === quelle;
             if (aktuell) {
+                // Während des Aufbaus gestartet (die Messansicht zeigt schon die Knöpfe): Test wie bei Trennen abbrechen – sonst
+                // blieb er hängen und sperrte den nächsten bis zum Neuladen (Prüfung 08.12.2026); eine Meditation läuft ohne Aufnahme weiter.
+                if (this.test) await this.beendeTest({ abgebrochen: true });
+                if (this.meditation) this.meditation.aufgezeichnet = false;
                 if (this.zeichnetAuf) await this.beendeAufzeichnung();
                 this.quelle = null;
             }

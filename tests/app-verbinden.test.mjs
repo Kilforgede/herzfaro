@@ -64,3 +64,19 @@ test('Stilles Verbinden: Tipp auf Verbinden bricht es ab – sein Scheitern läs
     assert.equal(app.verbunden, true);
     await app.trenne();
 });
+
+test('Verbinden scheitert, nachdem schon eine geführte Messung lief: Test abgebrochen, der nächste lässt sich starten', async () => {
+    globalThis.addEventListener = globalThis.addEventListener || (() => {});
+    globalThis.document = globalThis.document || { addEventListener() {}, visibilityState: 'visible' };
+    if (!app.rekorder) await app.starte();
+    const q = new Steuerbar();
+    const laeuft = app.verbinde(q);
+    q.zustand = 'verbinde';
+    await app.starteTest({ variante: 'frei' });
+    assert.ok(app.test, 'Test läuft während des Aufbaus');
+    q.nein(Object.assign(new Error('weg'), { name: 'NetworkError' }));
+    await laeuft;
+    assert.equal(app.test, null);
+    assert.equal(app.quelle, null);
+    assert.equal(app.zeichnetAuf, false);
+});
