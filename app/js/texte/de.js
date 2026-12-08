@@ -165,6 +165,8 @@ export default {
     'aufz.letzteMarke': 'Letzte Marke: {text} um {zeit}',
     'aufz.gesetzt': 'Marke gesetzt: {text}',
     'kurve.glatt': 'Linie: Mittel je {eimer}; blasse Fläche: niedrigster bis höchster Wert darin.',
+    'detail.ausschnitt': 'Ausschnitt der Kurve',
+    'detail.ausschnitt.alles': 'Alles',
     'detail.kaestchen': 'Ein Kästchen ist {zeit} breit und {wert} Schläge je Minute hoch. Getönte Streifen: Zeit ohne Signal.',
     'detail.laedt': 'Lade die Aufzeichnung …',
     'detail.fehlt': 'Diese Aufzeichnung gibt es nicht mehr.',

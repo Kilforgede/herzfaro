@@ -288,6 +288,29 @@ export function ansichtDetail(id) {
 
         schwankung = kopf.hat?.abstaende || nachrichten.some((n) => n.rr.length) ? abschnittSchwankung(nachrichten, kopf.beginn, spanne, raster) : null;
 
+        // Ausschnitt der Kurve: ganze Aufzeichnung oder eine Uhrstunde groß (Nutzer 08.12.2026: lange Kurven sind sonst ein „Brei“).
+        const fussVon = el('span', { text: uhrzeit(kopf.beginn) }), fussBis = el('span', { text: uhrzeit(kopf.beginn + spanne) });
+        const zeigeAusschnitt = (von, bis) => {
+            const r = zeitRaster(bis - von);
+            spur.setzeFenster(bis - von, r.fein, r.kraeftig);
+            const dicht = glaette(punkte, { von, bis, spalten: Math.max(200, spur.breite - 44), lueckeMs: STILLE_MS });
+            spur.setze(dicht.punkte, bis, { luecken: dicht.luecken, marken: kopf.marken.map((m, i) => ({ ...m, nr: i + 1 })).filter((m) => m.t >= von && m.t <= bis) });
+            setzeText(fussVon, uhrzeit(von)); setzeText(fussBis, uhrzeit(bis));
+            const unterschrift = rumpf.querySelector('.kaestchen-text');
+            if (unterschrift) setzeText(unterschrift, `${t('detail.kaestchen', { zeit: dauerLang(r.fein / 1000), wert: zahl(5) })} ${t('kurve.glatt', { eimer: dauerLang(dicht.eimerMs / 1000) })}`);
+        };
+        const stundenWahl = [];
+        if (spanne > 90 * 60_000 && punkte.length > 1) {
+            const erste = new Date(kopf.beginn); erste.setMinutes(0, 0, 0);
+            for (let v = erste.getTime(); v < kopf.beginn + spanne && stundenWahl.length < 49; v += 3600_000) stundenWahl.push(v);
+        }
+        const ausschnittWahl = stundenWahl.length > 0 && el('div', { class: 'block chips', role: 'group', 'aria-label': t('detail.ausschnitt'), style: 'margin-top:10px' },
+            [['alles', t('detail.ausschnitt.alles')], ...stundenWahl.map((v) => [String(v), `${uhrzeit(v)}–${uhrzeit(v + 3600_000)}`])].map(([wert, text]) =>
+                el('button', { class: 'chip', type: 'button', text, 'aria-pressed': String(wert === 'alles'), beiClick: (e) => {
+                    for (const k of e.currentTarget.parentNode.children) k.setAttribute('aria-pressed', String(k === e.currentTarget));
+                    if (wert === 'alles') zeigeAusschnitt(kopf.beginn, kopf.beginn + spanne); else zeigeAusschnitt(Number(wert), Number(wert) + 3600_000);
+                } })));
+
         const zeile = (was, wert, einheit) => wert !== null && wert !== undefined && wert !== '' &&
             el('li', {}, el('span', { class: 'was', text: was }), el('span', { class: 'wert' }, String(wert), einheit && el('small', { text: einheit })));
         const gurt = kopf.uebung ? t('uebung.geraet') : kopf.quelleArt === 'datei' ? t('fremd.geraet', { name: kopf.datei?.name || kopf.geraet?.name || '' })
@@ -326,7 +349,8 @@ export function ansichtDetail(id) {
                 kopf.schlagworte?.length > 0 && el('p', { class: 'woerter', 'aria-label': t('bericht.schlagworte') }, kopf.schlagworte.map((w) => el('span', { text: w })))),
             kopf.unterbrochen && el('p', { class: 'block leise klein', text: t('detail.unterbrochen') }),
             streifen,
-            el('div', { class: 'streifen-fuss', style: 'padding-left:44px' }, el('span', { text: uhrzeit(kopf.beginn) }), el('span', { text: uhrzeit(kopf.beginn + spanne) })),
+            el('div', { class: 'streifen-fuss', style: 'padding-left:44px' }, fussVon, fussBis),
+            ausschnittWahl,
             el('p', { class: 'block leise klein kaestchen-text', style: 'margin-top:8px', text: t('detail.kaestchen', { zeit: dauerLang(raster.fein / 1000), wert: zahl(5) }) }),
             el('section', { class: 'block' },
                 el('ul', { class: 'zeilen' },
@@ -420,10 +444,7 @@ export function ansichtDetail(id) {
                 el('button', { class: 'textknopf', type: 'button', text: t('detail.loeschen'), beiClick: () => blattLoeschen(kopf) })));
 
         // Erst jetzt steht die Breite fest: je Bildpunkt-Spalte bleiben kleinster und größter Wert.
-        const dicht = glaette(punkte, { von: kopf.beginn, bis: kopf.beginn + spanne, spalten: Math.max(200, spur.breite - 44), lueckeMs: STILLE_MS });
-        spur.setze(dicht.punkte, kopf.beginn + spanne, { luecken: dicht.luecken, marken: kopf.marken });
-        const unterschrift = rumpf.querySelector('.kaestchen-text');
-        if (unterschrift) setzeText(unterschrift, `${t('detail.kaestchen', { zeit: dauerLang(raster.fein / 1000), wert: zahl(5) })} ${t('kurve.glatt', { eimer: dauerLang(dicht.eimerMs / 1000) })}`);
+        zeigeAusschnitt(kopf.beginn, kopf.beginn + spanne);
         schwankung?.zeichne();
     })();
 

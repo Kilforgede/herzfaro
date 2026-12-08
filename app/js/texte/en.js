@@ -165,6 +165,8 @@ export default {
     'aufz.letzteMarke': 'Last marker: {text} at {zeit}',
     'aufz.gesetzt': 'Marker added: {text}',
     'kurve.glatt': 'Line: mean per {eimer}; pale area: lowest to highest value within it.',
+    'detail.ausschnitt': 'Section of the curve',
+    'detail.ausschnitt.alles': 'All',
     'detail.kaestchen': 'One square is {zeit} wide and {wert} beats per minute high. Shaded bands: time without signal.',
     'detail.laedt': 'Loading the recording …',
     'detail.fehlt': 'This recording no longer exists.',
