@@ -111,3 +111,34 @@ test('Gerettet: EKG-Blöcke werden mit der Regel des Empfangs auf die Handy-Uhr 
     assert.deepEqual([nochmal.anzahl, nochmal.ekg], [0, 0]);
     assert.equal((await lager.liesStuecke(kopf.id, 'ekg')).flatMap(entpackeEkg).length, 20);
 });
+
+test('Gerettet: in Etappen geschrieben ergibt dasselbe wie auf einmal – nichts doppelt, nichts fehlt', async () => {
+    const beginn = 1_000_000;
+    const ereignisse = [];
+    const schritt = 73n * 1_000_000_000n / 130n;
+    for (let i = 0; i < 400; i++) {
+        const t = beginn + 20_000 + i * 562;
+        ereignisse.push({ art: 'wert', merkmal: PMD, wert: ekgBlock(5_000_000_000_000n + schritt * BigInt(i)), t: t + 40 });
+        if (i % 2 === 0) ereignisse.push(wert(t));
+    }
+    const { entpackeEkg } = await import('../app/js/kern/stuecke.js');
+    const ergebnisse = [];
+    for (const etappe of [1_000_000, 37]) {
+        const { lager, kopf } = await laufendeAufzeichnung(beginn, beginn + 10_000);
+        // die ersten 50 sind schon gesichert (wie nach dem Rückblick der App) – sie dürfen nicht noch einmal hinein
+        await trageGeretteteNach(lager, ereignisse.slice(0, 50));
+        const alle = ereignisse;
+        let i = 0;
+        const r = await trageGeretteteNach(lager, () => { const p = alle.slice(i, i + 30); i += 30; return p; }, { etappe });
+        const bloecke = (await lager.liesStuecke(kopf.id, 'ekg')).flatMap(entpackeEkg);
+        const puls = await liesNachrichten(lager, kopf.id);
+        ergebnisse.push({ r, ekg: bloecke.map((b) => b.t), puls: puls.map((n) => n.t) });
+    }
+    assert.deepEqual(ergebnisse[1].r, ergebnisse[0].r);
+    assert.equal(ergebnisse[0].r.ekg, 400 - 33);
+    assert.equal(ergebnisse[0].r.anzahl, 200 - 17);
+    assert.equal(ergebnisse[0].ekg.length, 400);
+    assert.ok(ergebnisse[1].ekg.every((t, i) => i === 0 || t > ergebnisse[1].ekg[i - 1]), 'EKG aufsteigend, nichts doppelt');
+    assert.deepEqual(ergebnisse[1].ekg, ergebnisse[0].ekg);
+    assert.deepEqual(ergebnisse[1].puls, ergebnisse[0].puls);
+});

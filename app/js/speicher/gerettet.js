@@ -65,14 +65,30 @@ export function pulsAusEreignissen(ereignisse) {
  * @param {Array|function():Array} quelle  Liste der Ereignisse – oder eine Funktion, die Portionen liefert ([] = fertig)
  * @returns {Promise<{anzahl:number, ekg:number, lage:number, von:number|null, bis:number|null}>}  anzahl = Puls-Nachrichten
  */
-export async function trageGeretteteNach(lager, quelle) {
+export async function trageGeretteteNach(lager, quelle, { etappe = ETAPPE } = {}) {
     const stand = neuerStand();
-    if (typeof quelle === 'function') { for (let i = 0; i < 100_000; i++) { const portion = quelle(); if (!portion?.length) break; ordneEin(stand, portion); } }
-    else ordneEin(stand, quelle);
     const ergebnis = { anzahl: 0, ekg: 0, lage: 0, von: null, bis: null };
-    if (!stand.puls.length && !stand.ekg.length && !stand.lage.length) return ergebnis;
+    const menge = () => stand.puls.length + stand.ekg.length + stand.lage.length;
+    let laufend = null;
+    // In Etappen schreiben: nach 48 Stunden mit EKG wären es über 300 000 Blöcke – nicht alle auf einmal im Speicher der Seite.
+    // Die Ereignisse kommen in Ankunftsreihenfolge; jede Etappe nimmt je Art nur, was nach dem zuletzt Geschriebenen liegt.
+    const schreibe = async () => {
+        if (!menge()) return;
+        laufend ??= (await lager.listeAufzeichnungen()).filter((k) => k.status === 'laeuft').sort((a, b) => b.beginn - a.beginn);
+        await schreibeEtappe(lager, stand, laufend, ergebnis);
+        stand.puls = []; stand.ekg = []; stand.lage = [];          // der Zustand der Ströme (stand.strom) läuft weiter
+    };
+    if (typeof quelle === 'function') {
+        for (let i = 0; i < 100_000; i++) { const portion = quelle(); if (!portion?.length) break; ordneEin(stand, portion); if (menge() >= etappe) await schreibe(); }
+    } else ordneEin(stand, quelle);
+    await schreibe();
+    return ergebnis;
+}
+
+const ETAPPE = 20_000;
+
+async function schreibeEtappe(lager, stand, laufend, ergebnis) {
     for (const art of ['puls', 'ekg', 'lage']) stand[art].sort((a, b) => a.t - b.t);
-    const laufend = (await lager.listeAufzeichnungen()).filter((k) => k.status === 'laeuft').sort((a, b) => b.beginn - a.beginn);
     for (const kopf of laufend) {
         const hat = { ...kopf.hat };
         for (const [art, packe, entpacke] of [['puls', packePuls, entpackePuls], ['ekg', packeEkg, entpackeEkg], ['lage', packeLage, entpackeLage]]) {
@@ -99,7 +115,6 @@ export async function trageGeretteteNach(lager, quelle) {
                 ergebnis[art] += rein.length;
             }
         }
-        if (JSON.stringify(hat) !== JSON.stringify(kopf.hat ?? {})) await lager.aendereAufzeichnung(kopf.id, { hat });
+        if (JSON.stringify(hat) !== JSON.stringify(kopf.hat ?? {})) { await lager.aendereAufzeichnung(kopf.id, { hat }); kopf.hat = hat; }
     }
-    return ergebnis;
 }
