@@ -155,6 +155,14 @@ export function baueBluetooth(bruecke) {
     return { bluetooth, empfang };
 }
 
+/**
+ * Nur in der App, einmal beim Start: Ereignisse, die ein früherer Lauf der App nicht mehr an die Seite geben konnte (App beendet oder
+ * Akku leer, während die Seite eingefroren war – MainActivity/WarteDatei). Danach gibt die App nichts mehr heraus. Im Browser: [].
+ */
+export function holeGerettete() {
+    try { const liste = JSON.parse(nativ?.gerettete?.() ?? '[]'); return Array.isArray(liste) ? liste : []; } catch { return []; }
+}
+
 /** Nur in der App: ist sie von der Akku-Optimierung ausgenommen (null = unbekannt/Browser), und die Systemliste dazu öffnen. */
 export const akkuFrei = () => (nativ?.akkuFrei ? nativ.akkuFrei() : null);
 export const oeffneAkku = () => nativ?.oeffneAkku?.();

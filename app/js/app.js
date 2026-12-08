@@ -16,10 +16,12 @@ import { kontaktStand, KONTAKT_FENSTER_MS } from './kern/ekg.js';
 import { lageImZeitraum } from './kern/lage.js';
 import { saeubereSchlagworte } from './kern/schlagworte.js';
 import { ueblicheBereiche, standJetzt, entpackeRuhe } from './kern/anspannung.js';
-import { t, zeitpunkt, sprache, uhrzeit } from './texte/index.js';
+import { t, zeitpunkt, sprache, uhrzeit, zahl } from './texte/index.js';
 import { Stimme } from './stimme.js';
 import { oeffneLager } from './speicher/lager.js';
 import { Rekorder, schliesseOffeneAb, ergaenzeRuhe, liesNachrichten } from './speicher/rekorder.js';
+import { trageGeretteteNach } from './speicher/gerettet.js';
+import { holeGerettete } from './geraet/android-bruecke.js';
 import { ladeEinstellungen, speichereEinstellungen } from './ui/einstellungen.js';
 
 export const PULS_FENSTER_MS = 120_000;
@@ -99,6 +101,9 @@ class App extends Ereignisse {
         this.lager = await oeffneLager();
         // Nur aufräumen, wenn kein anderes Fenster gerade aufzeichnet – sonst gälte dessen laufende Aufzeichnung als abgebrochen.
         const frei = await nimmSperre();
+        // Android-App: Werte, die die App bei eingefrorener Seite gesammelt und vor ihrem Ende in eine Datei gerettet hat, kommen in die
+        // Aufzeichnung, die dabei lief – vor dem Abschließen, damit deren Ende stimmt (speicher/gerettet.js).
+        const gerettet = frei ? await trageGeretteteNach(this.lager, holeGerettete()).catch(() => null) : null;
         const unterbrochene = frei ? await schliesseOffeneAb(this.lager).catch(() => 0) : 0;
         frei?.();
         this.rekorder = new Rekorder({ lager: this.lager });
@@ -115,6 +120,10 @@ class App extends Ereignisse {
             if (verlust?.anzahl > 0) this.hinweis('ablage-verloren', t('hinweis.ablage-verloren.grund', { n: String(verlust.anzahl), zeit: zeitpunkt(verlust.zuletzt) }));
         } catch {}
         await this.merkeBestand();
+        if (gerettet?.anzahl > 0) {
+            this._notiere('nachgetragen', `${gerettet.anzahl} Nachrichten ${uhrzeit(gerettet.von)}–${uhrzeit(gerettet.bis)}`);
+            this.hinweis('werte-nachgetragen', t('hinweis.werte-nachgetragen.zahl', { n: zahl(gerettet.anzahl), von: uhrzeit(gerettet.von), bis: uhrzeit(gerettet.bis) }));
+        }
         if (unterbrochene) {
             this.fortsetzbar = await this._suchFortsetzbar().catch(() => null);
             if (!this.fortsetzbar) this.hinweis('unterbrochen-abgeschlossen');   // sonst sagt es die Startseite mit dem Knopf zum Weitermachen

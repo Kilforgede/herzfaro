@@ -150,6 +150,10 @@ public final class MainActivity extends Activity {
             }
         });
 
+        // Was ein früherer Lauf nicht mehr an die Seite geben konnte (App beendet, Akku leer): die Seite trägt es beim Start nach.
+        warteDatei = new WarteDatei(getFilesDir());
+        gerettet = warteDatei.rette(HOECHSTENS_WARTEND);
+
         // Immer frisch laden: Die App ist eine Seite, alles Wichtige liegt in ihrer Ablage (IndexedDB).
         web.loadUrl(START);
     }
@@ -209,6 +213,7 @@ public final class MainActivity extends Activity {
         funk.setzeHoerer(null);
         funk.trenne();
         MessDienst.stoppe(this);
+        if (warteDatei != null) warteDatei.schliesse();      // nicht löschen: Unabgeholtes trägt die Seite beim nächsten Start nach
         if (web != null) web.destroy();
         super.onDestroy();
     }
@@ -259,14 +264,18 @@ public final class MainActivity extends Activity {
     // Für das Minutenprotokoll des MessDienstes (nur Anzahlen): wie viele Ereignisse gerade auf die Seite warten und wie viele sie seit
     // dem letzten Protokoll abgeholt hat. Zeigt bei Lücken, ob die Seite nicht mehr abholt oder die Werte schon vorher fehlten.
     private static volatile int wartendJetzt, abgeholtSeither;
+    // Dieselben wartenden Ereignisse in einer Datei (WarteDatei) – und was ein früherer Lauf darin zurückließ, für die Seite.
+    private WarteDatei warteDatei;
+    private volatile String gerettet = "[]";
 
     /** Für das Protokoll: „wartend N, abgeholt M“ – und setzt den Zähler der abgeholten zurück. */
     static String uebergabe() { String text = "wartend " + wartendJetzt + ", abgeholt " + abgeholtSeither; abgeholtSeither = 0; return text; }
 
     private void sende(String ereignisJson) {
         synchronized (wartend) {
-            if (wartend.size() >= HOECHSTENS_WARTEND) { wartend.poll(); verworfen++; }
+            if (wartend.size() >= HOECHSTENS_WARTEND) { wartend.poll(); verworfen++; if (warteDatei != null) warteDatei.abgeholt(1, false); }
             wartend.add(ereignisJson);
+            if (warteDatei != null) warteDatei.schreibe(ereignisJson, System.currentTimeMillis());
             wartendJetzt = wartend.size();
         }
         // Die Seite anstoßen, damit sie gleich abholt – geht der Anstoß verloren, holt sie beim nächsten Mal alles auf einmal.
@@ -290,6 +299,10 @@ public final class MainActivity extends Activity {
     // ───────────────────────── Brücke ─────────────────────────
 
     private final class Bruecke {
+        /** Einmal nach dem Start: was ein früherer Lauf nicht mehr abgeben konnte (JSON-Liste der Puls-Nachrichten), danach „[]“. */
+        @JavascriptInterface
+        public String gerettete() { String g = gerettet; gerettet = "[]"; return g; }
+
         /** Gibt alle wartenden Ereignisse als JSON-Liste zurück und leert die Warteschlange. */
         @JavascriptInterface
         public String hole() {
@@ -301,6 +314,7 @@ public final class MainActivity extends Activity {
                 while (!wartend.isEmpty() && anzahl < 2000) { if (!erstes) b.append(','); b.append(wartend.poll()); erstes = false; anzahl++; }
                 abgeholtSeither += anzahl;
                 wartendJetzt = wartend.size();
+                if (anzahl > 0 && warteDatei != null) warteDatei.abgeholt(anzahl, wartend.isEmpty());
                 if (verworfen > 0) { android.util.Log.w("HerzfaroFunk", "Warteschlange voll, verworfen: " + verworfen); verworfen = 0; }
             }
             return b.append(']').toString();
