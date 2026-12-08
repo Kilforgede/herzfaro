@@ -237,8 +237,16 @@ export async function liesEkg(lager, id) {
     return nachZeit((await lager.liesStuecke(id, 'ekg')).flatMap(entpackeEkg));
 }
 
+// Längste Aufzeichnung (wie beim Einlesen einer Sicherung, sicherung.js): Springt die Uhr des Geräts während einer Aufzeichnung um
+// Monate oder Jahre, endet sie sonst Jahre nach ihrem Beginn – und Ansicht und Bericht liefen über diese ganze Spanne.
+const LAENGSTENS_MS = 31 * 86_400_000;
 async function schliesseAb(lager, id, { ende, unterbrochen }) {
     const nachrichten = await liesNachrichten(lager, id);
+    const beginn = (await lager.liesAufzeichnung?.(id))?.beginn;
+    if (Number.isFinite(beginn) && Number.isFinite(ende) && (ende - beginn > LAENGSTENS_MS || ende < beginn)) {
+        const letzte = nachrichten.filter((n) => n.t >= beginn && n.t - beginn <= LAENGSTENS_MS).at(-1)?.t;
+        ende = letzte ?? beginn;
+    }
     const zusammenfassung = fasseZusammen(nachrichten);
     // Scheitert das Lesen der Lage, bleiben Ruhe-Fenster und Verteilung leer und werden beim nächsten Start nachgetragen (ergaenzeRuhe) –
     // nicht mit leerer Lage berechnen und als aktuell speichern.
