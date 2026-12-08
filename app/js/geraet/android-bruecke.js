@@ -192,19 +192,22 @@ export function hoererLaufen() {
 /**
  * Holt die Ereignisse ab, die in der App warten (MainActivity.hole: JSON-Liste, danach leer), und gibt sie der Reihe nach weiter.
  * Ist die Seite eingefroren (hoererLaufen), bleibt alles in der App, bis sie wieder läuft – dann kommt es mit Ankunftszeiten nach.
- * @returns {number} wie viele es waren
+ * runden/danach: höchstens so viele Portionen am Stück; wartet dann noch etwas, kommt der Rest über danach(weiter) – z. B. im nächsten
+ * Durchlauf der Seite. Nach einer Nacht mit EKG warten gut 100 000 Ereignisse; am Stück hätte das ältere Handys sekundenlang blockiert.
+ * @returns {number} wie viele es waren (in diesem Aufruf)
  */
-export function holeAb(bruecke, empfang, { laufen = hoererLaufen } = {}) {
+export function holeAb(bruecke, empfang, { laufen = hoererLaufen, runden = 1000, danach = null } = {}) {
     if (!laufen()) return 0;
     let zusammen = 0;
     // Die App gibt höchstens eine Portion je Aufruf heraus (MainActivity.hole) – so lange holen, bis nichts mehr wartet.
-    for (let runde = 0; runde < 1000; runde++) {
+    for (let runde = 0; runde < runden; runde++) {
         let liste;
         try { liste = JSON.parse(bruecke.hole?.() ?? '[]'); } catch { return zusammen; }
         if (!Array.isArray(liste) || !liste.length) return zusammen;
         for (const e of liste) { try { empfang.ereignis(e); } catch { /* ein kaputtes Ereignis hält die übrigen nicht auf */ } }
         zusammen += liste.length;
     }
+    if (danach) danach(() => holeAb(bruecke, empfang, { laufen, runden, danach }));
     return zusammen;
 }
 
@@ -216,7 +219,8 @@ if (nativ) {
         Object.defineProperty(globalThis.navigator, 'bluetooth', { value: bluetooth, configurable: true });
         // Ereignisse holt die Seite selbst bei der App ab (MainActivity.sende/hole): angestoßen von der App und zur Sicherheit
         // jede Sekunde – nach einer Bildschirm-Pause kommt so alles Gesammelte mit seinen Ankunftszeiten auf einmal.
-        const abholen = () => holeAb(nativ, empfang);
+        // Je Durchlauf höchstens 5 Portionen (10 000 Ereignisse), dann kommt die Anzeige dazwischen.
+        const abholen = () => holeAb(nativ, empfang, { runden: 5, danach: (weiter) => setTimeout(weiter, 0) });
         globalThis.__herzfaroNativ = { ...empfang, abholen };
         if (nativ.hole) setInterval(abholen, 1000);
     }

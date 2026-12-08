@@ -226,3 +226,16 @@ test('Android-Brücke: eingefrorene Seite holt nicht ab – die Werte bleiben in
     assert.equal(holeAb(bruecke, empfang, { laufen: () => true }), 2);
     assert.equal(gesehen.length, 2);
 });
+
+test('Android-Brücke: großer Rückstau kommt in Etappen, vollständig und in der Reihenfolge', async () => {
+    const warteschlange = Array.from({ length: 23 }, (_, i) => ({ art: 'kopplung', zustand: 'x' + i }));
+    const gesehen = [];
+    const empf = { ereignis: (e) => gesehen.push(e.zustand) };
+    const bruecke = { hole: () => JSON.stringify(warteschlange.splice(0, 4)) };
+    const spaeter = [];
+    const n = holeAb(bruecke, empf, { laufen: () => true, runden: 2, danach: (f) => spaeter.push(f) });
+    assert.equal(n, 8, 'erste Etappe: 2 Portionen');
+    while (spaeter.length) spaeter.shift()();
+    assert.deepEqual(gesehen, Array.from({ length: 23 }, (_, i) => 'x' + i));
+    assert.equal(spaeter.length, 0, 'leer – keine weitere Etappe');
+});
