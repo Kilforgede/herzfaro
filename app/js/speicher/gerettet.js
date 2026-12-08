@@ -65,17 +65,23 @@ export function pulsAusEreignissen(ereignisse) {
  * @param {Array|function():Array} quelle  Liste der Ereignisse – oder eine Funktion, die Portionen liefert ([] = fertig)
  * @returns {Promise<{anzahl:number, ekg:number, lage:number, von:number|null, bis:number|null}>}  anzahl = Puls-Nachrichten
  */
-export async function trageGeretteteNach(lager, quelle, { etappe = ETAPPE } = {}) {
+export async function trageGeretteteNach(lager, quelle, { etappe = ETAPPE, fortschritt = null } = {}) {
     const stand = neuerStand();
     const ergebnis = { anzahl: 0, ekg: 0, lage: 0, von: null, bis: null };
     const menge = () => stand.puls.length + stand.ekg.length + stand.lage.length;
-    let laufend = null;
+    // Lief keine Aufzeichnung, gehört nichts irgendwohin: nur leeren (die App löscht ihre Datei, wenn alles abgeholt ist), nicht auswerten –
+    // am Handy kostet das Auswerten rund eine Sekunde je Stunde mit EKG (gemessen am Zweithandy, WebView 83).
+    let laufend = (await lager.listeAufzeichnungen()).filter((k) => k.status === 'laeuft').sort((a, b) => b.beginn - a.beginn);
+    if (!laufend.length) {
+        if (typeof quelle === 'function') for (let i = 0; i < 100_000; i++) { const portion = quelle(); if (!portion?.length) break; }
+        return ergebnis;
+    }
     // In Etappen schreiben: nach 48 Stunden mit EKG wären es über 300 000 Blöcke – nicht alle auf einmal im Speicher der Seite.
     // Die Ereignisse kommen in Ankunftsreihenfolge; jede Etappe nimmt je Art nur, was nach dem zuletzt Geschriebenen liegt.
     const schreibe = async () => {
         if (!menge()) return;
-        if (!laufend) laufend = (await lager.listeAufzeichnungen()).filter((k) => k.status === 'laeuft').sort((a, b) => b.beginn - a.beginn);
         await schreibeEtappe(lager, stand, laufend, ergebnis);
+        fortschritt?.(ergebnis);
         stand.puls = []; stand.ekg = []; stand.lage = [];          // der Zustand der Ströme (stand.strom) läuft weiter
     };
     if (typeof quelle === 'function') {

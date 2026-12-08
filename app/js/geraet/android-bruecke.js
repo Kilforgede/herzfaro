@@ -219,8 +219,8 @@ if (nativ) {
         Object.defineProperty(globalThis.navigator, 'bluetooth', { value: bluetooth, configurable: true });
         // Ereignisse holt die Seite selbst bei der App ab (MainActivity.sende/hole): angestoßen von der App und zur Sicherheit
         // jede Sekunde – nach einer Bildschirm-Pause kommt so alles Gesammelte mit seinen Ankunftszeiten auf einmal.
-        // Je Durchlauf höchstens 5 Portionen (10 000 Ereignisse), dann kommt die Anzeige dazwischen.
-        const abholen = () => holeAb(nativ, empfang, { runden: 5, danach: (weiter) => setTimeout(weiter, 0) });
+        // Je Durchlauf höchstens 2 Portionen (4000 Ereignisse, am Zweithandy mit EKG etwa 0,4 s), dann kommt die Anzeige dazwischen.
+        const abholen = () => holeAb(nativ, empfang, { runden: 2, danach: (weiter) => setTimeout(weiter, 0) });
         globalThis.__herzfaroNativ = { ...empfang, abholen };
         if (nativ.hole) setInterval(abholen, 1000);
     }

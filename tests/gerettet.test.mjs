@@ -142,3 +142,19 @@ test('Gerettet: in Etappen geschrieben ergibt dasselbe wie auf einmal – nichts
     assert.deepEqual(ergebnisse[1].ekg, ergebnisse[0].ekg);
     assert.deepEqual(ergebnisse[1].puls, ergebnisse[0].puls);
 });
+
+test('Gerettet: ohne laufende Aufzeichnung wird nur geleert; mit ihr meldet jede Etappe den Fortschritt', async () => {
+    const leer = await new SpeicherLager().oeffne();
+    const portionen = [[wert(1000)], [wert(2000)], []];
+    let geholt = 0;
+    const r = await trageGeretteteNach(leer, () => { geholt++; return portionen.shift() ?? []; });
+    assert.equal(r.anzahl, 0);
+    assert.equal(geholt, 3, 'bis zum Ende abgeholt (die App löscht dann ihre Datei)');
+    const { lager } = await laufendeAufzeichnung(10_000, 10_000);
+    const ereignisse = [];
+    for (let t = 11_000; t < 61_000; t += 1000) ereignisse.push(wert(t));
+    const meldungen = [];
+    let i = 0;
+    await trageGeretteteNach(lager, () => { const p = ereignisse.slice(i, i + 10); i += 10; return p; }, { etappe: 20, fortschritt: (e) => meldungen.push(e.anzahl) });
+    assert.deepEqual(meldungen, [20, 40, 50]);
+});
