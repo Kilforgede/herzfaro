@@ -133,3 +133,20 @@ test('Schlaf: Kurzfassung im Kopf – packen, säubern (Sicherung), entpacken; R
     assert.equal(teil.tabelle.zeilen.length, 1);
     assert.ok(teil.tabelle.zeilen[0].every((z) => !/undefined|NaN/.test(z)), JSON.stringify(teil.tabelle.zeilen[0]));
 });
+
+test('Schlaf aufzeichnen: Kennzeichen „nacht“ übersteht die Sicherung, der Bericht nennt die Art', async () => {
+    const { SpeicherLager } = await import('../app/js/speicher/lager.js');
+    const { sichere, liesEin } = await import('../app/js/speicher/sicherung.js');
+    const { baueBericht } = await import('../app/js/bericht.js');
+    const a = await new SpeicherLager().oeffne();
+    const kopf = await a.neueAufzeichnung({ beginn: T0, ende: T0 + 8 * STD, status: 'fertig', unterbrochen: false, marken: [], art: 'Schlaf', hat: {}, langzeit: { zielMs: 12 * STD, nacht: true } });
+    const { bytes } = await sichere(a);
+    const b = await new SpeicherLager().oeffne();
+    await liesEin(b, bytes);
+    const zurueck = (await b.listeAufzeichnungen())[0];
+    assert.deepEqual(zurueck.langzeit, { zielMs: 12 * STD, nacht: true });
+    const bericht = baueBericht(zurueck, [{ t: T0 + 1000, puls: 60, rr: [] }]);
+    const text = JSON.stringify(bericht.abschnitte ?? bericht);
+    assert.ok(/Schlaf-Aufzeichnung|Sleep recording/.test(text), 'Art im Bericht');
+    assert.ok(kopf.id);
+});

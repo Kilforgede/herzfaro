@@ -71,19 +71,21 @@ function live() {
     // Langzeit-Aufzeichnung: wie viel vom Ziel geschafft ist – und woran zu denken ist.
     const langzeitStand = el('p', { class: 'lauf klein', style: 'margin-top:10px', hidden: !app.rekorder.kopf?.langzeit });
     const zeigeLangzeit = () => { const l = app.rekorder.kopf?.langzeit; if (!l) return; const rest = l.zielMs - app.rekorder.dauerMs;
+        if (l.nacht) { setzeText(langzeitStand, t('schlaf.stand', { beginn: uhrzeit(app.rekorder.kopf.beginn) })); return; }
         setzeText(langzeitStand, rest > 0 ? t('langzeit.stand', { rest: dauerLang(Math.ceil(rest / 60_000) * 60), ziel: zahl(Math.round(l.zielMs / 3600_000)) }) : t('langzeit.stand.fertig', { ziel: zahl(Math.round(l.zielMs / 3600_000)) })); };
     zeigeLangzeit();
     const aufzeichnung = el('section', { class: 'block' }, app.zeichnetAuf
         ? [el('div', { class: 'aufz-stand' }, el('span', { class: 'laeuft', text: t('aufz.laeuft') }), uhr),
             el('div', { class: 'aufz-knoepfe' },
                 el('button', { class: 'knopf', type: 'button', text: t('aufz.marke'), beiClick: blattMarke }),
-                el('button', { class: 'knopf still', type: 'button', text: t('aufz.beenden'), beiClick: blattBeenden })),
+                el('button', { class: 'knopf still', type: 'button', text: t(app.rekorder.kopf?.langzeit?.nacht ? 'schlaf.aufgewacht' : 'aufz.beenden'), beiClick: blattBeenden })),
             letzteMarke, langzeitStand]
         : el('button', { class: 'knopf', type: 'button', text: t('aufz.starten'), beiClick: () => app.starteAufzeichnung() }));
     // Wohin es von hier noch geht: je Zeile ein Weg mit einem Satz dazu.
     const weg = (name, beiClick) => el('li', {}, el('button', { type: 'button', beiClick },
         el('span', { class: 'name', text: t('weg.' + name) }), el('span', { class: 'rechts' }, pfeil()), el('span', { class: 'unten', text: t('weg.' + name + '.dazu') })));
     const wege = el('ul', { class: 'liste wege' },
+        !app.rekorder.kopf?.langzeit && weg('schlaf', () => app.zeige('schlaf')),
         !app.rekorder.kopf?.langzeit && weg('langzeit', () => app.zeige('langzeit')),
         !app.rekorder.kopf?.langzeit && weg('test', () => app.waehleTest('stehen')),      // würde die Langzeit-Aufzeichnung beenden
         !app.rekorder.kopf?.langzeit && weg('ruhe', () => app.waehleTest('ruhe')),

@@ -55,7 +55,7 @@ export function saeubereKopf(roh) {
         ...(Array.isArray(roh.fortgesetzt) && roh.fortgesetzt.length ? { fortgesetzt: roh.fortgesetzt.filter((f) => f && zahl(f.um) !== null).slice(0, 200).map((f) => ({ um: f.um, vorher: zahl(f.vorher) })) } : {}),
         test: saeubereTest(roh.test) ?? saeubereKurztest(roh.test) ?? saeubereAblauf(roh.test),
         meditation: saeubereMeditation(roh.meditation),
-        langzeit: zahl(roh.langzeit?.zielMs) !== null && roh.langzeit.zielMs > 0 ? { zielMs: Math.min(roh.langzeit.zielMs, 30 * 86_400_000) } : null,
+        langzeit: zahl(roh.langzeit?.zielMs) !== null && roh.langzeit.zielMs > 0 ? { zielMs: Math.min(roh.langzeit.zielMs, 30 * 86_400_000), ...(roh.langzeit.nacht === true ? { nacht: true } : {}) } : null,
         ...(roh.datei ? { datei: saeubereDatei(roh.datei) } : {}),   // nur bei Aufzeichnungen aus der Datei einer anderen App
         ruhe: saeubereRuhe(roh.ruhe),          // abgeleitet; fehlt es oder passt es nicht, wird es aus den Rohdaten neu berechnet
         // ebenso abgeleitet; nur vorhanden, wenn schon berechnet – fehlt sonst, damit hin und zurück gleich bleibt

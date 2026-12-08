@@ -15,6 +15,7 @@ import { abschnittSichern } from './ui/sichern.js';
 import { ansichtTest } from './ui/ansicht-test.js';
 import { ansichtBericht, ansichtZeitraum } from './ui/ansicht-bericht.js';
 import { ansichtLangzeit } from './ui/ansicht-langzeit.js';
+import { ansichtSchlaf } from './ui/ansicht-schlaf.js';
 import { ansichtMeditation } from './ui/ansicht-meditation.js';
 import { anspannungBild } from './ui/anspannung-bild.js';
 import { tagesVerlauf, haeufigsteZelle, TAGE_MINDESTENS } from './kern/anspannung.js';
@@ -39,7 +40,7 @@ fuelle(wurzel,
     fuss);
 
 function zeichneFuss() {
-    const aktiv = app.ansicht === 'detail' || app.ansicht === 'bericht' || app.ansicht === 'zeitraum' ? 'verlauf' : app.ansicht === 'test' || app.ansicht === 'langzeit' || app.ansicht === 'meditation' ? 'messen' : app.ansicht;
+    const aktiv = app.ansicht === 'detail' || app.ansicht === 'bericht' || app.ansicht === 'zeitraum' ? 'verlauf' : app.ansicht === 'test' || app.ansicht === 'langzeit' || app.ansicht === 'schlaf' || app.ansicht === 'meditation' ? 'messen' : app.ansicht;
     fuss.hidden = !!app.test || !!app.meditation;      // während der geführten Messung oder Meditation gibt es nur sie
     wurzel.classList.toggle('ohne-fuss', fuss.hidden);  // quer: dann auch keine leere Spalte links (app.css, „Handy quer“)
     fuelle(fuss, ['messen', 'verlauf', 'mehr'].map((name) => el('button', {
@@ -74,6 +75,7 @@ function zeichne() {
         : app.ansicht === 'bericht' ? ansichtBericht(app.detailId)
         : app.ansicht === 'zeitraum' ? ansichtZeitraum()
         : app.ansicht === 'langzeit' && app.verbunden && !app.rekorder.kopf?.langzeit ? ansichtLangzeit()
+        : app.ansicht === 'schlaf' && app.verbunden && !app.rekorder.kopf?.langzeit ? ansichtSchlaf()
         : ansichtMessen();
     fuelle(buehne, ansicht.knoten);
     scrollTo(0, 0);

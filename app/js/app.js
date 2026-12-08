@@ -63,6 +63,8 @@ function nimmSperreEinmal() {
     });
 }
 
+const SCHLAF_ZIEL_MS = 12 * 3600_000;      // Schlaf aufzeichnen: Ziel einer Nacht (beendet wird mit „Aufgewacht“)
+
 class App extends Ereignisse {
     einstellungen = ladeEinstellungen();
     ansicht = 'messen';        // 'messen' | 'test' | 'verlauf' | 'detail' | 'mehr'
@@ -715,6 +717,21 @@ class App extends Ereignisse {
         await this.rekorder.setzeLangzeit({ zielMs });
         if (!this.rekorder.kopf.art) await this.rekorder.benenne({ art: t('langzeit.name') });
         this._notiere('langzeit', `Ziel ${Math.round(zielMs / 3600_000)} h`);
+    }
+
+    /**
+     * Schlaf aufzeichnen (Nutzer 08.12.2026: „eine Möglichkeit zum Starten von Schlaf aufzeichnen, bevor man schlafen geht“): eine
+     * Langzeit-Aufzeichnung mit Kennzeichen `nacht` (Ziel 12 h, schützt wie die Langzeit-Aufzeichnung vor Tests), Bezeichnung „Schlaf“,
+     * Lagesensor an – ohne ihn gibt es keine Liegezeit und keine Schlafphasen. EKG bleibt, wie es ist (kostet Akku und Speicher).
+     */
+    async starteSchlaf() {
+        if (!this.quelle || this.test || this.meditation) return;
+        if (this.quelle.faehigkeiten?.lage === 'moeglich') await this.schalteZusatz('lage').catch(() => {});
+        const langzeit = { zielMs: SCHLAF_ZIEL_MS, nacht: true };
+        if (!this.zeichnetAuf) { await this.starteAufzeichnung({ art: t('schlaf.name'), langzeit }); return; }
+        await this.rekorder.setzeLangzeit(langzeit);
+        if (!this.rekorder.kopf.art) await this.rekorder.benenne({ art: t('schlaf.name') });
+        this._notiere('langzeit', 'Schlaf');
     }
 
     async _setzeFort(id) {
