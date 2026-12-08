@@ -130,4 +130,7 @@ export function ausText(text) {
 }
 
 /** Ist das der Anfang eines Text-Codes? (Dateien dürfen auch den Text-Code enthalten.) */
-export const istTextCode = (bytes) => bytes.length > 12 && new TextDecoder().decode(bytes.subarray(0, 64)).replace(/^﻿?\s*/, '').startsWith('HERZSPUR');
+// Eine Datei mit dem Text-Code – auch mit Text davor (z. B. eine gespeicherte Nachricht „Hier meine Sicherung: HERZSPUR1:…“). Die
+// Datei-Sicherung beginnt mit den gzip-Bytes 1f 8b und ist nie Text.
+export const istTextCode = (bytes) => bytes.length > 12 && !(bytes[0] === 0x1f && bytes[1] === 0x8b)
+    && new TextDecoder().decode(bytes.subarray(0, 64 * 1024)).includes('HERZSPUR');

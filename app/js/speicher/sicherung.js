@@ -99,7 +99,7 @@ function saeubereStueck(art, roh) {
  * @param {{ids?:string[]|null, ohneEkg?:boolean, woerter?:object, jetzt?:number}} [o]
  * @returns {Promise<{bytes:Uint8Array, anzahl:number}>}
  */
-export async function sichere(lager, { ids = null, ohneEkg = false, woerter = {}, jetzt = Date.now() } = {}) {
+export async function sichere(lager, { ids = null, ohneEkg = false, woerter = {}, einstellungen = null, jetzt = Date.now() } = {}) {
     const aufzeichnungen = [];
     for (const kopf of await lager.listeAufzeichnungen()) {
         if (kopf.status !== 'fertig' || (ids && !ids.includes(kopf.id))) continue;
@@ -107,13 +107,39 @@ export async function sichere(lager, { ids = null, ohneEkg = false, woerter = {}
         for (const art of ARTEN) stuecke[art] = art === 'ekg' && ohneEkg ? [] : await lager.liesStuecke(kopf.id, art);
         aufzeichnungen.push({ kopf: ohneEkg ? { ...kopf, hat: { ...kopf.hat, ekg: false } } : kopf, stuecke });
     }
-    const bytes = await packe({ app: 'herzspur', format: FORMAT_SICHERUNG, erstellt: jetzt, woerter, aufzeichnungen });
+    const bytes = await packe({ app: 'herzspur', format: FORMAT_SICHERUNG, erstellt: jetzt, woerter, ...(einstellungen ? { einstellungen } : {}), aufzeichnungen });
     return { bytes, anzahl: aufzeichnungen.length };
 }
 
 /**
+ * Große Sicherungen in Teilen (Prüfung 08.12.2026): Über 600 MB ausgepackt lehnt das Einlesen eine Sicherung ab (kern/tausch.js – Schutz
+ * vor Zip-Bomben und vor zu viel Arbeitsspeicher), mit durchgehendem EKG wären das gut drei Wochen. Darum wird ab TEIL_BYTES (geschätzt)
+ * nach Zeit in mehrere Dateien geteilt; jede ist eine vollständige Sicherung ihrer Aufzeichnungen und lässt sich für sich einlesen.
+ * Geschätzt aus Dauer und Inhalt (Bytes je Sekunde, wie kern/stuecke.js packt): Puls ~13, Lage ~16, EKG 130 Werte × 2 Bytes + Blockkopf.
+ */
+export const TEIL_BYTES = 200_000_000;
+export const geschaetzteBytes = (kopf) => {
+    const s = Math.max(0, kopf.zusammenfassung?.dauerS ?? ((kopf.ende ?? kopf.beginn) - kopf.beginn) / 1000);
+    return Math.round(s * (15 + (kopf.hat?.lage ? 20 : 0) + (kopf.hat?.ekg ? 280 : 0))) + 2000;
+};
+
+/** Teile einer Sicherung: [{ids, von, bis, bytes}] nach Beginn geordnet – ein Teil, wenn alles unter die Grenze passt. */
+export async function planeTeile(lager, { grenze = TEIL_BYTES } = {}) {
+    const koepfe = (await lager.listeAufzeichnungen()).filter((k) => k.status === 'fertig').sort((a, b) => a.beginn - b.beginn);
+    const teile = [];
+    let teil = null;
+    for (const k of koepfe) {
+        const bytes = geschaetzteBytes(k), bis = k.ende ?? k.beginn;
+        if (!teil || teil.bytes + bytes > grenze) teile.push((teil = { ids: [], von: k.beginn, bis, bytes: 0 }));
+        teil.ids.push(k.id); teil.bytes += bytes; teil.bis = Math.max(teil.bis, bis);
+    }
+    return teile;
+}
+
+/**
  * Liest eine Sicherung ein (Bytes einer Datei oder Text-Code).
- * @returns {Promise<{neu:number, vorhanden:number, ergaenzt:number, unlesbar:number, woerter:object}>}  ergaenzt: vorhandene, zu denen EKG
+ * @returns {Promise<{neu:number, vorhanden:number, ergaenzt:number, unlesbar:number, woerter:object, einstellungen?:object}>}  einstellungen:
+ *   roh aus der Sicherung (die Oberfläche säubert sie mit ui/einstellungen.js ausSicherung)  ergaenzt: vorhandene, zu denen EKG
  *   oder Lage dazukam. Scheitert das Schreiben (Speicher voll), trägt der Fehler .teil = was bis dahin eingelesen war.
  */
 export async function liesEin(lager, eingabe) {
@@ -131,7 +157,7 @@ export async function liesEin(lager, eingabe) {
         if (hier) {
             vorhanden++;
             try { if (await ergaenze(lager, hier, kopf, eintrag)) ergaenzt++; }
-            catch (fehler) { fehler.teil = { neu, vorhanden, ergaenzt, unlesbar, woerter }; throw fehler; }
+            catch (fehler) { throw mitTeil(fehler, { neu, vorhanden, ergaenzt, unlesbar, woerter }); }
             continue;
         }
         const stuecke = {};
@@ -148,15 +174,17 @@ export async function liesEin(lager, eingabe) {
             for (const art of ARTEN) for (let nr = 0; nr < stuecke[art].length; nr++) await lager.schreibeStueck(kopf.id, art, nr, stuecke[art][nr]);
             await lager.neueAufzeichnung(kopf);
         } catch (fehler) {
-            await lager.loescheAufzeichnung(kopf.id).catch(() => {});
-            fehler.teil = { neu, vorhanden, ergaenzt, unlesbar, woerter };
-            throw fehler;
+            // Nur aufräumen, wenn es den Kopf nicht gibt – hat ein anderes Fenster dieselbe Sicherung eben eingelesen, bleibt sie.
+            if (!(await lager.liesAufzeichnung(kopf.id).catch(() => null))) await lager.loescheAufzeichnung(kopf.id).catch(() => {});
+            throw mitTeil(fehler, { neu, vorhanden, ergaenzt, unlesbar, woerter });
         }
         neu++;
     }
-    return { neu, vorhanden, ergaenzt, unlesbar, woerter };
+    return { neu, vorhanden, ergaenzt, unlesbar, woerter, ...(inhalt.einstellungen && typeof inhalt.einstellungen === 'object' ? { einstellungen: inhalt.einstellungen } : {}) };
 }
 
+// IndexedDB meldet manche Fehler als null (transaction.error) – dann ein eigener, damit .teil daran hängen kann.
+const mitTeil = (fehler, teil) => { const f = fehler instanceof Error ? fehler : new Error(String(fehler?.name || fehler || 'ablage')); f.teil = teil; return f; };
 const liste = (w) => (Array.isArray(w) ? w.filter((x) => typeof x === 'string').slice(0, 12).map((x) => x.slice(0, 200)) : []);
 
 /**
@@ -165,18 +193,24 @@ const liste = (w) => (Array.isArray(w) ? w.filter((x) => typeof x === 'string').
  * noch einmal (gleiche Nummern, nichts doppelt).
  */
 async function ergaenze(lager, hier, kopf, eintrag) {
+    if (hier.status !== 'fertig') return false;              // eine laufende (fortgesetzte) Aufzeichnung schreibt selbst
     const dazu = {};
     for (const art of ['lage', 'ekg']) {
         if (hier.hat?.[art]) continue;
         const roh = Array.isArray(eintrag.stuecke?.[art]) ? eintrag.stuecke[art] : [];
         const stuecke = roh.map((s) => saeubereStueck(art, s));
         if (!stuecke.length || stuecke.includes(null)) continue;
-        for (let nr = 0; nr < stuecke.length; nr++) await lager.schreibeStueck(kopf.id, art, nr, stuecke[nr]);
+        // Was hier ohne Merkmal liegt (Reste), ist unsichtbar – erst weg, dann vollständig aus der Sicherung; scheitert es, wieder weg.
+        try {
+            await lager.loescheStuecke(kopf.id, art);
+            for (let nr = 0; nr < stuecke.length; nr++) await lager.schreibeStueck(kopf.id, art, nr, stuecke[nr]);
+        } catch (fehler) { await lager.loescheStuecke(kopf.id, art).catch(() => {}); throw fehler; }
+        // Merkmal gleich nach jeder Art (frisch gelesen – nichts zurücksetzen, was inzwischen dazukam): scheitert die nächste, ist diese sichtbar.
+        const jetzt = await lager.liesAufzeichnung(kopf.id);
+        await lager.aendereAufzeichnung(kopf.id, { hat: { ...(jetzt?.hat ?? hier.hat), [art]: true } });
         dazu[art] = true;
     }
-    if (!Object.keys(dazu).length) return false;
-    await lager.aendereAufzeichnung(kopf.id, { hat: { ...hier.hat, ...dazu } });
-    return true;
+    return Object.keys(dazu).length > 0;
 }
 
 export { alsText, SicherungsFehler };

@@ -11,6 +11,7 @@
     <string name="wahl_abbrechen">Cancel</string>
     <string name="ohne_name">(no name)</string>
     <string name="keine_app">No app found to open this.</string>
+    <string name="gespeichert">File saved.</string>
     <string name="standort_aus">Android needs location switched on to search for Bluetooth devices (Herzfaro does not use your location). Switch it on, then try again.</string>
     <string name="suche_fehler">Search for devices failed (code %1$d). Please wait a moment and try again.</string>
 </resources>

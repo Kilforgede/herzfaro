@@ -191,20 +191,34 @@ export const akkuFrei = () => (nativ?.akkuFrei ? nativ.akkuFrei() : null);
 export const oeffneAkku = () => nativ?.oeffneAkku?.();
 
 /** Speichert eine Datei über die App (die WebView kann keine Downloads). @returns {boolean} true, wenn die App es übernommen hat */
+/**
+ * Datei über den Speichern-Dialog der Android-App. false = nicht in der App (der Browser lädt herunter); sonst ein Promise: true =
+ * geschrieben, false = abgebrochen; scheitert das Schreiben, wird es abgelehnt. Ältere App-Fassungen ohne Rückmeldung: true.
+ */
 export function speichereNativ(bytes, name, art = 'application/octet-stream') {
     if (nativ?.speichereTeil && nativ.speichereFertig) {
-        // In Stücken von 1 MB (MainActivity.speichereTeil): eine große Sicherung als ein Text sprengte den Arbeitsspeicher der App.
+        // In Stücken von 1 MB in eine eigene Zwischendatei (MainActivity.speichereTeil): eine große Sicherung als ein Text sprengte den
+        // Arbeitsspeicher der App. Je Speichern eine Nummer – die Rückmeldung kommt über __herzfaroGespeichert.
+        const nr = ++speicherNr;
         for (let i = 0; i < bytes.length || i === 0; i += STUECK_BYTES) {
-            if (!nativ.speichereTeil(zuBase64(bytes.subarray(i, i + STUECK_BYTES)), i === 0)) throw new Error('speichern');
+            if (!nativ.speichereTeil(nr, zuBase64(bytes.subarray(i, i + STUECK_BYTES)), i === 0)) return Promise.reject(new Error('speichern'));
         }
-        nativ.speichereFertig(name, art);
-        return true;
+        return new Promise((ok, nein) => { wartetGespeichert.set(nr, { ok, nein }); nativ.speichereFertig(nr, name, art); });
     }
     if (!nativ?.speichere) return false;
     nativ.speichere(name, art, zuBase64(bytes));
-    return true;
+    return Promise.resolve(true);
 }
-const STUECK_BYTES = 1 << 20;
+const STUECK_BYTES = 1 << 20, wartetGespeichert = new Map();
+// Nicht bei 0 beginnen: Nach einem Neuaufbau der Seite liefe sonst eine neue Nummer in die Zwischendatei eines noch kopierenden Speicherns.
+let speicherNr = Date.now() % 1_000_000_000;
+globalThis.__herzfaroGespeichert = (nr, fehler, gespeichert) => {
+    const w = wartetGespeichert.get(nr);
+    if (!w) return false;                     // niemand wartet (Seite neu aufgebaut) – dann meldet die App selbst
+    wartetGespeichert.delete(nr);
+    if (fehler) w.nein(new Error(fehler)); else w.ok(gespeichert === true);
+    return true;
+};
 
 /**
  * Laufen Ereignis-Hörer (addEventListener) gerade? Gerätetest 08.12.2026 (Android 8, WebView 83): Etwa 4–5 Minuten nach dem Ausschalten

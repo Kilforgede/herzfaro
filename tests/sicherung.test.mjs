@@ -207,3 +207,88 @@ test('Einlesen: Speicher voll mitten im Einlesen – keine halben Reste, der Feh
     // nichts ohne Kopf zurückgeblieben
     for (const e of await allesAus(quelle)) if (!ids.includes(e.kopf.id)) for (const art of ['puls', 'lage', 'ekg']) assert.equal((await ziel.liesStuecke(e.kopf.id, art)).length, 0);
 });
+
+test('Große Sicherung: in Teile nach Zeit geteilt, jeder Teil lässt sich für sich einlesen, zusammen ist alles da', async () => {
+    const { planeTeile, geschaetzteBytes } = await import('../app/js/speicher/sicherung.js');
+    const quelle = await lagerMitAufzeichnungen(3);
+    const koepfe = (await quelle.listeAufzeichnungen()).sort((a, b) => a.beginn - b.beginn);
+    assert.equal((await planeTeile(quelle)).length, 1, 'klein: ein Teil');
+    const teile = await planeTeile(quelle, { grenze: geschaetzteBytes(koepfe[0]) + geschaetzteBytes(koepfe[1]) - 1 });
+    assert.deepEqual(teile.map((x) => x.ids), koepfe.map((k) => [k.id]));
+    const ziel = await new SpeicherLager().oeffne();
+    for (const teil of teile) assert.equal((await liesEin(ziel, (await sichere(quelle, { ids: teil.ids })).bytes)).neu, 1);
+    assert.deepEqual(await allesAus(ziel), await allesAus(quelle));
+    // eine Nacht mit EKG: grob 8 h × 315 Bytes/s ≈ 9 MB
+    assert.ok(Math.abs(geschaetzteBytes({ beginn: 0, ende: 8 * 3600_000, hat: { lage: true, ekg: true } }) - 9_000_000) < 500_000);
+});
+
+test('Ergänzen: scheitert es, bleibt nichts Unsichtbares; Reste ohne Merkmal werden ersetzt; laufende bleiben unberührt; null-Fehler', async () => {
+    const quelle = await lagerMitAufzeichnungen(2);
+    const { bytes } = await sichere(quelle);
+    const ziel = await new SpeicherLager().oeffne();
+    await liesEin(ziel, (await sichere(quelle, { ohneEkg: true })).bytes);
+    const [k1, k2] = (await ziel.listeAufzeichnungen()).sort((a, b) => a.beginn - b.beginn);
+    await ziel.schreibeStueck(k1.id, 'ekg', 5, packeEkg([{ t: 1, schrittMs: 7.69, luecke: false, werte: Int32Array.from([9]) }]));   // Rest ohne Merkmal
+    await ziel.aendereAufzeichnung(k2.id, { status: 'laeuft' });
+    const echt = ziel.schreibeStueck.bind(ziel);
+    ziel.schreibeStueck = async () => { throw null; };                  // IndexedDB meldet manchmal null
+    const fehler = await liesEin(ziel, bytes).catch((f) => f);
+    assert.ok(fehler instanceof Error && fehler.teil);
+    assert.equal((await ziel.liesStuecke(k1.id, 'ekg')).length, 0, 'nichts Halbes');
+    ziel.schreibeStueck = echt;
+    const r = await liesEin(ziel, bytes);
+    assert.equal(r.ergaenzt, 1, 'nur die abgeschlossene');
+    assert.deepEqual(await ziel.liesStuecke(k1.id, 'ekg'), (await allesAus(quelle)).find((e) => e.kopf.id === k1.id).stuecke.ekg);
+    assert.equal((await ziel.liesAufzeichnung(k2.id)).hat.ekg, false);
+});
+
+test('Einlesen: eine Datei mit Text vor dem Text-Code wird gelesen', async () => {
+    const quelle = await lagerMitAufzeichnungen(1);
+    const code = alsText((await sichere(quelle)).bytes);
+    const ziel = await new SpeicherLager().oeffne();
+    assert.equal((await liesEin(ziel, new TextEncoder().encode('Hier meine Sicherung vom Dienstag:\n' + code + '\nGruß'))).neu, 1);
+});
+
+test('Sicherung: Einstellungen kommen mit (ohne Namen und Wörter) und werden beim Einlesen gesäubert', async () => {
+    const { fuerSicherung, ausSicherung, ladeEinstellungen } = await import('../app/js/ui/einstellungen.js');
+    const e = ladeEinstellungen({ getItem: () => JSON.stringify({ stil: 'meer', thema: 'dunkel', berichtName: 'Max M.', berichtGrenze: 130, marken: ['x'], stimme: false }) });
+    const mit = fuerSicherung(e);
+    assert.equal(mit.berichtName, undefined);
+    assert.equal(mit.marken, undefined);
+    assert.deepEqual([mit.stil, mit.thema, mit.berichtGrenze, mit.stimme], ['meer', 'dunkel', 130, false]);
+    const quelle = await lagerMitAufzeichnungen(1), ziel = await new SpeicherLager().oeffne();
+    const r = await liesEin(ziel, (await sichere(quelle, { einstellungen: mit })).bytes);
+    assert.deepEqual(ausSicherung(r.einstellungen), mit);
+    const boese = ausSicherung({ stil: '<script>', thema: 7, berichtGrenze: 9999, __proto__: { x: 1 }, fremd: 'y' });
+    assert.deepEqual([boese.stil, boese.thema, boese.berichtGrenze, boese.fremd], ['papier', 'auto', null, undefined]);
+    assert.equal(ausSicherung(null), null);
+});
+
+test('Ergänzen: Lage fertig, EKG scheitert – die Lage ist sichtbar (Merkmal gesetzt), nichts Unsichtbares', async () => {
+    const quelle = await lagerMitAufzeichnungen(1);
+    const [k] = await quelle.listeAufzeichnungen();
+    const ziel = await new SpeicherLager().oeffne();
+    // nur Puls hier: Kopf ohne Lage und EKG
+    await ziel.neueAufzeichnung({ ...k, hat: { ...k.hat, lage: false, ekg: false } });
+    for (const [nr, s] of (await quelle.liesStuecke(k.id, 'puls')).entries()) await ziel.schreibeStueck(k.id, 'puls', nr, s);
+    const echt = ziel.schreibeStueck.bind(ziel);
+    ziel.schreibeStueck = async (id, art, ...rest) => { if (art === 'ekg') throw new Error('voll'); return echt(id, art, ...rest); };
+    await liesEin(ziel, (await sichere(quelle)).bytes).catch(() => {});
+    const hier = await ziel.liesAufzeichnung(k.id);
+    assert.equal(hier.hat.lage, true);
+    assert.equal(hier.hat.ekg, false);
+    assert.equal((await ziel.liesStuecke(k.id, 'ekg')).length, 0);
+    assert.ok((await ziel.liesStuecke(k.id, 'lage')).length > 0);
+});
+
+test('Einstellungen aus der Sicherung: geerbte Schlüssel (__proto__, toString …) und Fremdes fallen weg', async () => {
+    const { ausSicherung, ladeEinstellungen } = await import('../app/js/ui/einstellungen.js');
+    const roh = JSON.parse('{"__proto__":{"x":1},"toString":"boom","constructor":5,"hasOwnProperty":1,"stil":"meer","fremd":1}');
+    const e = ausSicherung(roh);
+    for (const k of ['__proto__', 'toString', 'constructor', 'hasOwnProperty', 'fremd']) assert.equal(Object.prototype.hasOwnProperty.call(e, k), false, k);
+    assert.equal(Object.getPrototypeOf(e), Object.prototype);
+    assert.equal(e.stil, 'meer');
+    const geladen = ladeEinstellungen({ getItem: () => JSON.stringify(roh) });
+    assert.equal(Object.prototype.hasOwnProperty.call(geladen, 'toString'), false);
+    assert.equal(`${geladen}`, '[object Object]');
+});

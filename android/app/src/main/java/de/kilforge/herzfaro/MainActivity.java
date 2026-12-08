@@ -72,8 +72,10 @@ public final class MainActivity extends Activity {
     private Funk funk;
     private ValueCallback<Uri[]> dateiWahl;
     private byte[] zuSpeichern;
-    private java.io.File speicherTeile() { return new java.io.File(getCacheDir(), "speichern.tmp"); }
-    private boolean zuSpeichernInDatei;      // speichereTeil/speichereFertig: der Inhalt liegt in speicherTeile(), nicht im Arbeitsspeicher
+    // Je Speichern eine eigene Zwischendatei (Nummer von der Seite): zwei Speichervorgänge kurz hintereinander teilten sich sonst eine
+    // und verdarben sich gegenseitig (Prüfung 08.12.2026).
+    private java.io.File speicherDatei(int nr) { return new java.io.File(getCacheDir(), "speichern-" + nr + ".tmp"); }
+    private int zuSpeichernNr = -1;          // speichereTeil/speichereFertig: der Inhalt liegt in speicherDatei(nr), nicht im Arbeitsspeicher
     private Runnable nachRechten, nachBtEin;
     private Runnable ohneRechte;
 
@@ -153,6 +155,12 @@ public final class MainActivity extends Activity {
         });
 
         // Was ein früherer Lauf nicht mehr an die Seite geben konnte (App beendet, Akku leer): die Seite trägt es beim Start nach.
+        // Zwischendateien eines Speicherns, das nicht zu Ende kam (App während des Dialogs beendet), wegräumen.
+        // Nach recreate() (Seite abgestürzt) bleibt ein offener Speichern-Dialog gültig: seine Nummer kommt aus dem gesicherten Zustand.
+        if (zustand != null) zuSpeichernNr = zustand.getInt("speichernNr", -1);
+        java.io.File[] reste = getCacheDir().listFiles((o, n) -> n.startsWith("speichern"));
+        //noinspection ResultOfMethodCallIgnored
+        if (reste != null && zustand == null) for (java.io.File f : reste) f.delete();
         warteDatei = new WarteDatei(getFilesDir());
         // Im Hintergrund: Nach einer Nacht mit EKG sind es zig MB – auf dem Haupt-Faden hielte das den Start so lange auf, dass Android
         // „App reagiert nicht“ meldet. Die Seite wartet in gerettete()/verwirfGerettete(), bis es fertig ist (gemessen am Zweithandy:
@@ -167,6 +175,12 @@ public final class MainActivity extends Activity {
 
         // Immer frisch laden: Die App ist eine Seite, alles Wichtige liegt in ihrer Ablage (IndexedDB).
         web.loadUrl(START);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle aus) {
+        super.onSaveInstanceState(aus);
+        aus.putInt("speichernNr", zuSpeichernNr);
     }
 
     // Ab Android 15 zeichnet jede App bis unter Statusleiste und Navigationsleiste – die Seite bekommt deren Höhe als Rand.
@@ -305,6 +319,19 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private void gespeichert(int nr, String fehler, boolean ok) {
+        String code = "!!(window.__herzfaroGespeichert&&window.__herzfaroGespeichert(" + nr + "," + (fehler == null ? "null" : JSONObject.quote(fehler)) + "," + ok + "))";
+        // Wartet auf der Seite niemand (sie wurde während des Dialogs neu aufgebaut), sagt die App selbst, wie es ausging.
+        runOnUiThread(() -> {
+            if (web == null) return;
+            web.evaluateJavascript(code, (r) -> {
+                if ("true".equals(r)) return;
+                if (fehler != null) Toast.makeText(this, fehler, Toast.LENGTH_LONG).show();
+                else if (ok) Toast.makeText(this, R.string.gespeichert, Toast.LENGTH_SHORT).show();
+            });
+        });
+    }
+
     private void antworte(int id, String fehler, String ergebnisJson) {
         js("window.__herzfaroNativ&&window.__herzfaroNativ.antwort(" + id + "," + (fehler == null ? "null" : JSONObject.quote(fehler)) + "," + (ergebnisJson == null ? "null" : ergebnisJson) + ")");
     }
@@ -377,26 +404,28 @@ public final class MainActivity extends Activity {
          * Text über die Brücke plus Bytes im Arbeitsspeicher sprengte das die 128 MB von Android 8 – und mit der App eine laufende Aufzeichnung.
          */
         @JavascriptInterface
-        public boolean speichereTeil(String inhaltB64, boolean erster) {
-            try (java.io.FileOutputStream aus = new java.io.FileOutputStream(speicherTeile(), !erster)) { aus.write(Base64.decode(inhaltB64, Base64.DEFAULT)); return true; }
+        public boolean speichereTeil(int nr, String inhaltB64, boolean erster) {
+            try (java.io.FileOutputStream aus = new java.io.FileOutputStream(speicherDatei(nr), !erster)) { aus.write(Base64.decode(inhaltB64, Base64.DEFAULT)); return true; }
             catch (IOException | IllegalArgumentException e) { return false; }
         }
 
+        /** Öffnet den Speichern-Dialog; das Ergebnis kommt über __herzfaroGespeichert(nr, fehler, gespeichert) zurück. */
         @JavascriptInterface
-        public void speichereFertig(String name, String art) {
+        public void speichereFertig(int nr, String name, String art) {
             runOnUiThread(() -> {
-                zuSpeichern = null; zuSpeichernInDatei = true;
+                if (zuSpeichernNr >= 0) { gespeichert(nr, "beschaeftigt", false); speicherDatei(nr).delete(); return; }   // ein Dialog ist schon offen
+                zuSpeichern = null; zuSpeichernNr = nr;
                 Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                         .setType(art == null || art.isEmpty() ? "application/octet-stream" : art).putExtra(Intent.EXTRA_TITLE, name);
                 try { startActivityForResult(i, REQ_SPEICHERN); }
-                catch (ActivityNotFoundException e) { zuSpeichernInDatei = false; speicherTeile().delete(); Toast.makeText(MainActivity.this, R.string.keine_app, Toast.LENGTH_SHORT).show(); }
+                catch (ActivityNotFoundException e) { zuSpeichernNr = -1; speicherDatei(nr).delete(); gespeichert(nr, "keine-app", false); Toast.makeText(MainActivity.this, R.string.keine_app, Toast.LENGTH_SHORT).show(); }
             });
         }
 
         @JavascriptInterface
         public void speichere(String name, String art, String inhaltB64) {
             runOnUiThread(() -> {
-                zuSpeichernInDatei = false;
+                zuSpeichernNr = -1;
                 zuSpeichern = Base64.decode(inhaltB64, Base64.DEFAULT);
                 Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                         .setType(art == null || art.isEmpty() ? "application/octet-stream" : art).putExtra(Intent.EXTRA_TITLE, name);
@@ -540,21 +569,23 @@ public final class MainActivity extends Activity {
             dateiWahl = null;
         } else if (nr == REQ_SPEICHERN) {
             byte[] inhalt = zuSpeichern; zuSpeichern = null;
-            if (zuSpeichernInDatei) {
-                zuSpeichernInDatei = false;
+            if (zuSpeichernNr >= 0) {
+                final int sNr = zuSpeichernNr; zuSpeichernNr = -1;
                 final android.net.Uri ziel = ergebnis == RESULT_OK && daten != null ? daten.getData() : null;
-                // Umkopieren im Hintergrund (viele MB), danach die Zwischendatei löschen – auch, wenn abgebrochen wurde.
+                // Umkopieren im Hintergrund (viele MB), danach die Zwischendatei löschen – auch, wenn abgebrochen wurde. Die Seite erfährt,
+                // ob die Datei wirklich geschrieben ist (erst dann ein Häkchen).
                 new Thread(() -> {
                     String fehler = null;
                     if (ziel != null) {
-                        try (InputStream ein = new java.io.FileInputStream(speicherTeile()); OutputStream aus = getContentResolver().openOutputStream(ziel)) {
-                            if (aus != null) { byte[] puffer = new byte[64 * 1024]; int n; while ((n = ein.read(puffer)) > 0) aus.write(puffer, 0, n); }
-                        } catch (IOException e) { fehler = e.getMessage(); }
+                        try (InputStream ein = new java.io.FileInputStream(speicherDatei(sNr)); OutputStream aus = getContentResolver().openOutputStream(ziel)) {
+                            if (aus == null) throw new IOException("ziel");
+                            byte[] puffer = new byte[64 * 1024]; int n;
+                            while ((n = ein.read(puffer)) > 0) aus.write(puffer, 0, n);
+                        } catch (Exception e) { fehler = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(); }   // auch Fehler des Anbieters (z. B. SecurityException) – sonst stürzte die App ab
                     }
                     //noinspection ResultOfMethodCallIgnored
-                    speicherTeile().delete();
-                    final String f = fehler;
-                    if (f != null) runOnUiThread(() -> Toast.makeText(this, f, Toast.LENGTH_LONG).show());
+                    speicherDatei(sNr).delete();
+                    gespeichert(sNr, fehler, ziel != null && fehler == null);
                 }, "HerzfaroSpeichern").start();
                 return;
             }

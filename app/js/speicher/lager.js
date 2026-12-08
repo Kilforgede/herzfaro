@@ -39,6 +39,8 @@ export class SpeicherLager {
         for (const schluessel of [...this.#stuecke.keys()]) if (schluessel.startsWith(id + '|')) this.#stuecke.delete(schluessel);
     }
 
+    async loescheStuecke(id, art) { for (const k of [...this.#stuecke.keys()]) if (k.startsWith(`${id}|${art}|`)) this.#stuecke.delete(k); }
+
     async schreibeStueck(id, art, nr, daten) { this.#stuecke.set(`${id}|${art}|${String(nr).padStart(9, '0')}`, daten); }
 
     async naechsteNummer(id, art) {
@@ -111,6 +113,13 @@ export class BrowserLager {
         const v = this._ablage(['aufzeichnungen', 'stuecke'], true);
         v.objectStore('aufzeichnungen').delete(id);
         v.objectStore('stuecke').delete(IDBKeyRange.bound([id], [id, []]));
+        await abgeschlossen(v);
+    }
+
+    /** Alle Stücke einer Art einer Aufzeichnung (der Kopf bleibt). */
+    async loescheStuecke(id, art) {
+        const v = this._ablage('stuecke', true);
+        v.objectStore('stuecke').delete(IDBKeyRange.bound([id, art, 0], [id, art, Number.MAX_SAFE_INTEGER]));
         await abgeschlossen(v);
     }
 
