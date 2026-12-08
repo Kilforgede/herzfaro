@@ -342,6 +342,7 @@ textarea.code { font: 400 14px/1.4 ui-monospace, monospace; color: var(--tinte);
 }
 .tag { font-size: 17px; font-weight: 700; padding: 18px var(--rand) 8px; color: var(--tinte-2); }
 .tag:first-child { padding-top: 0; }
+.tag + .block { margin-top: 0; }      /* Tage-Ansicht: Zeilen direkt unter dem Datum */
 
 /* ── EKG-Streifen im Bericht: Papier in Millimetern ──────── */
 .ekg-bild { margin: 14px 0 0; }
