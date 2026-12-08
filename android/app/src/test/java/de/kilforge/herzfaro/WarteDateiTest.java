@@ -64,16 +64,33 @@ public class WarteDateiTest {
         WarteDatei d = new WarteDatei(ordner);
         d.rette(10, 0);
         for (int i = 0; i < 25; i++) d.schreibe(i % 5 == 0 ? zusatz(i) : puls(i), i);
-        d.schreibe("{\"art\":\"getrennt\"}", 30);                  // kein Messwert – fällt weg
         WarteDatei.Gerettet g = new WarteDatei(ordner).retteInDatei(20, 0);
-        assertTrue(new File(ordner, WarteDatei.GERETTET).exists());
+        assertEquals(1, gerettetDateien());
         String erste = g.portion(8), zweite = g.portion(8), dritte = g.portion(8), vierte = g.portion(8);
         assertTrue(erste.startsWith("[" + zusatz(5) + ","));           // nur die letzten 20
         String alle = erste + zweite + dritte;
         assertEquals(20, alle.split("\"t\":", -1).length - 1);
         assertTrue(dritte.endsWith(puls(24) + "]"));
         assertEquals("[]", vierte);
-        assertFalse(new File(ordner, WarteDatei.GERETTET).exists());
+        assertEquals(0, gerettetDateien());
+    }
+
+    private int gerettetDateien() {
+        File[] f = ordner.listFiles((o, n) -> n.startsWith("gerettet"));
+        return f == null ? 0 : f.length;
+    }
+
+    @Test
+    public void ohneMesswertFaelltWegUndDieAlteGerettetDateiWirdZuerstGelesen() throws IOException {
+        // Rest einer älteren Fassung (schon gefiltert) liegt noch da
+        try (FileOutputStream aus = new FileOutputStream(new File(ordner, WarteDatei.GERETTET))) { aus.write((puls(0) + "\n").getBytes(StandardCharsets.UTF_8)); }
+        WarteDatei d = new WarteDatei(ordner);
+        d.schreibe("{\"art\":\"getrennt\"}", 1);
+        d.schreibe(puls(1), 2);
+        WarteDatei.Gerettet g = new WarteDatei(ordner).retteInDatei(100, 0);
+        assertEquals("[" + puls(0) + "," + puls(1) + "]", g.portion(10));
+        assertEquals("[]", g.portion(10));
+        assertEquals(0, gerettetDateien());
     }
 
     @Test
@@ -83,7 +100,7 @@ public class WarteDateiTest {
         d.schreibe(puls(1), 1);
         WarteDatei.Gerettet g = new WarteDatei(ordner).retteInDatei(100, 0);
         g.verwirf();
-        assertFalse(new File(ordner, WarteDatei.GERETTET).exists());
+        assertEquals(0, gerettetDateien());
         assertEquals("[]", g.portion(10));
     }
 

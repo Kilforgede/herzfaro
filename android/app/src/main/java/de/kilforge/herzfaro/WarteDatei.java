@@ -69,63 +69,112 @@ final class WarteDatei {
         return uebrig;
     }
 
-    static final String GERETTET = "gerettet.jsonl";
+    static final String GERETTET = "gerettet.jsonl";       // ältere Fassung (schon gefiltert), wird wie eine Roh-Datei ohne Sprung gelesen
+    static final String ROH_VOR = "gerettet-", ROH_NACH = ".jsonl";
 
     /**
-     * Wie rette(), aber ohne alles in den Arbeitsspeicher zu laden (nach einer Nacht mit EKG gut 100 000 Zeilen): Die brauchbaren Zeilen
-     * kommen in eine eigene Datei (GERETTET, angehängt – ein abgebrochenes früheres Nachtragen bleibt davor stehen, die Seite nimmt
-     * nichts doppelt), die Gerettet Stück für Stück liest und am Ende löscht. Danach beginnt eine leere Warte-Datei.
+     * Wie rette(), aber ohne zu kopieren oder alles in den Arbeitsspeicher zu laden (nach einer Nacht mit EKG zig MB – am Zweithandy kostete
+     * schon das zeilenweise Kopieren von 30 000 Zeilen 2,4 s): Die Datei wird nur umbenannt in „gerettet-<Zeit>-<Sprung>.jsonl“
+     * (Sprung = so viele Zeilen am Anfang sind schon abgeholt); Gerettet filtert beim Lesen und löscht jede Datei, wenn sie gelesen ist.
+     * Ein abgebrochenes früheres Nachtragen bleibt davor stehen (Reihenfolge nach Zeit im Namen) – die Seite nimmt nichts doppelt.
      */
     synchronized Gerettet retteInDatei(int hoechstens, int rueckblick) {
-        File ziel = new File(datei.getParentFile(), GERETTET);
-        long uebersprungen = Math.max(0, liesStand() - rueckblick);
-        if (datei.exists()) {
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(datei), StandardCharsets.UTF_8));
-                 Writer w = new OutputStreamWriter(new FileOutputStream(ziel, true), StandardCharsets.UTF_8)) {
-                String zeile;
-                long nr = 0;
-                while ((zeile = r.readLine()) != null) {
-                    if (nr++ < uebersprungen) continue;
-                    // Eine halb geschriebene letzte Zeile (Strom weg mitten im Schreiben) ist kein vollständiges JSON – weglassen.
-                    if (!(zeile.contains(PULS) || zeile.contains(ZUSATZ)) || !zeile.startsWith("{") || !zeile.endsWith("}")) continue;
-                    w.write(zeile); w.write('\n');
-                }
-            } catch (IOException e) { /* was sich lesen ließ, bleibt */ }
+        long sprung = Math.max(0, liesStand() - rueckblick);
+        schliesse();
+        if (datei.exists() && datei.length() > 0) {
+            long zeit = System.currentTimeMillis();
+            File ziel;
+            while ((ziel = new File(datei.getParentFile(), ROH_VOR + zeit + "-" + sprung + ROH_NACH)).exists()) zeit++;   // nie überschreiben
+            if (!datei.renameTo(ziel)) { /* dann bleibt sie, wo sie ist, und beginneLeer leert sie – wie ohne Datei */ }
         }
         beginneLeer();
-        return new Gerettet(ziel, hoechstens);
+        return new Gerettet(datei.getParentFile(), hoechstens);
     }
 
-    /** Liest die gerettete Datei zeilenweise (höchstens die letzten hoechstens) und löscht sie, wenn alles gelesen ist. */
+    /**
+     * Liest die geretteten Dateien der Reihe nach (nur Puls und Zusatz) und löscht jede danach. hoechstens ist eine Sicherheitsgrenze:
+     * gezählt werden alle Zeilen (auch die wenigen ohne Messwert, z. B. Abriss) – es kommen also höchstens so viele, nie mehr.
+     */
     static final class Gerettet {
-        private final File datei;
+        private final ArrayDeque<File> dateien = new ArrayDeque<>();
+        private final ArrayDeque<Long> spruenge = new ArrayDeque<>();
         private BufferedReader leser;
-        private boolean fertig;
+        private File offen;
+        private long ueberspringenNoch;     // Zeilen am Anfang aller Dateien zusammen, die wegen hoechstens wegfallen
 
-        Gerettet(File datei, int hoechstens) {
-            this.datei = datei;
-            if (!datei.exists()) { fertig = true; return; }
-            try {
-                long zeilen = 0;
-                try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(datei), StandardCharsets.UTF_8))) { while (r.readLine() != null) zeilen++; }
-                leser = new BufferedReader(new InputStreamReader(new FileInputStream(datei), StandardCharsets.UTF_8));
-                for (long k = zeilen - hoechstens; k > 0; k--) leser.readLine();
-            } catch (IOException e) { schliesse(); }
+        Gerettet(File ordner, int hoechstens) {
+            File[] alle = ordner.listFiles();
+            java.util.List<File> roh = new java.util.ArrayList<>();
+            if (alle != null) for (File f : alle) if (f.getName().equals(GERETTET) || (f.getName().startsWith(ROH_VOR) && f.getName().endsWith(ROH_NACH))) roh.add(f);
+            java.util.Collections.sort(roh, (a, b) -> Long.compare(zeitAus(a), zeitAus(b)));
+            long zeilen = 0;
+            for (File f : roh) {
+                long sp = sprungAus(f);
+                dateien.add(f); spruenge.add(sp);
+                zeilen += Math.max(0, zeilenZahl(f) - sp);
+            }
+            ueberspringenNoch = Math.max(0, zeilen - hoechstens);
         }
 
-        /** Die nächste Zeile – null, wenn nichts mehr da ist (dann ist die Datei gelöscht). */
+        private static long zeitAus(File f) {
+            if (f.getName().equals(GERETTET)) return 0;
+            try { return Long.parseLong(f.getName().substring(ROH_VOR.length()).split("-")[0]); } catch (RuntimeException e) { return 0; }
+        }
+
+        private static long sprungAus(File f) {
+            if (f.getName().equals(GERETTET)) return 0;
+            try { String rest = f.getName().substring(ROH_VOR.length(), f.getName().length() - ROH_NACH.length()); return Long.parseLong(rest.split("-")[1]); }
+            catch (RuntimeException e) { return 0; }
+        }
+
+        /** Zeilen einer Datei, gezählt an den Bytes (ohne Text zu bilden – schnell auch bei vielen MB). */
+        private static long zeilenZahl(File f) {
+            long n = 0;
+            byte[] puffer = new byte[64 * 1024];
+            try (FileInputStream ein = new FileInputStream(f)) {
+                int gelesen;
+                while ((gelesen = ein.read(puffer)) > 0) for (int i = 0; i < gelesen; i++) if (puffer[i] == '\n') n++;
+            } catch (IOException e) { /* dann eben weniger */ }
+            return n;
+        }
+
+        /** Die nächste brauchbare Zeile – null, wenn nichts mehr da ist (dann sind die Dateien gelöscht). */
         synchronized String naechste() {
-            if (fertig) return null;
-            try {
-                String z;
-                while ((z = leser.readLine()) != null) if (z.startsWith("{") && z.endsWith("}")) return z;
-            } catch (IOException e) { /* Rest unlesbar */ }
-            schliesse();
-            return null;
+            while (true) {
+                try {
+                    if (leser == null) {
+                        if (dateien.isEmpty()) return null;
+                        offen = dateien.poll();
+                        long sp = spruenge.poll();
+                        leser = new BufferedReader(new InputStreamReader(new FileInputStream(offen), StandardCharsets.UTF_8));
+                        for (long k = 0; k < sp && leser.readLine() != null; k++) { }
+                    }
+                    String z;
+                    while ((z = leser.readLine()) != null) {
+                        if (!(z.contains(PULS) || z.contains(ZUSATZ)) || !z.startsWith("{") || !z.endsWith("}")) continue;
+                        if (ueberspringenNoch > 0) { ueberspringenNoch--; continue; }
+                        return z;
+                    }
+                } catch (IOException e) { /* Rest dieser Datei unlesbar */ }
+                schliesseOffene();
+            }
         }
 
-        /** Alles verwerfen (die Seite braucht es nicht – es lief keine Aufzeichnung): Datei löschen, ohne sie zu lesen. */
-        synchronized void verwirf() { schliesse(); }
+        private void schliesseOffene() {
+            try { if (leser != null) leser.close(); } catch (IOException e) { }
+            leser = null;
+            //noinspection ResultOfMethodCallIgnored
+            if (offen != null) offen.delete();
+            offen = null;
+        }
+
+        /** Alles verwerfen (die Seite braucht es nicht – es lief keine Aufzeichnung): Dateien löschen, ohne sie zu lesen. */
+        synchronized void verwirf() {
+            schliesseOffene();
+            //noinspection ResultOfMethodCallIgnored
+            for (File f : dateien) f.delete();
+            dateien.clear(); spruenge.clear();
+        }
 
         /** Die nächste Portion als JSON-Liste (höchstens anzahl Einträge), „[]“ am Ende. */
         synchronized String portion(int anzahl) {
@@ -133,14 +182,6 @@ final class WarteDatei {
             String z;
             for (int i = 0; i < anzahl && (z = naechste()) != null; i++) { if (i > 0) b.append(','); b.append(z); }
             return b.append(']').toString();
-        }
-
-        private void schliesse() {
-            fertig = true;
-            try { if (leser != null) leser.close(); } catch (IOException e) { }
-            leser = null;
-            //noinspection ResultOfMethodCallIgnored
-            datei.delete();
         }
     }
 

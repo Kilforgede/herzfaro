@@ -107,8 +107,10 @@ class App extends Ereignisse {
         // Aufzeichnung, die dabei lief – vor dem Abschließen, damit deren Ende stimmt (speicher/gerettet.js).
         // Dauert nach einer langen Nacht einige Sekunden – die Zeile „nachholen“ sagt, was die App gerade tut.
         const zeigeNachtragen = (e) => { if (e.von === null) return; this.nachholen = { fertig: false, anzahl: Math.round((e.bis - e.von) / 1000), gerettet: true }; this.melde('nachholen'); };
+        const nachtragenAb = Date.now();
         const gerettet = frei ? await trageGeretteteNach(this.lager, holeGerettete, { fortschritt: zeigeNachtragen, verwerfen: verwirfGerettete }).catch(() => null) : null;
         if (this.nachholen?.gerettet) { this.nachholen = null; this.melde('nachholen'); }
+        const nachtragenMs = Date.now() - nachtragenAb;          // fürs technische Protokoll (nur die Dauer), wenn es merklich dauerte
         const unterbrochene = frei ? await schliesseOffeneAb(this.lager).catch(() => 0) : 0;
         frei?.();
         this.rekorder = new Rekorder({ lager: this.lager });
@@ -125,6 +127,7 @@ class App extends Ereignisse {
             if (verlust?.anzahl > 0) this.hinweis('ablage-verloren', t('hinweis.ablage-verloren.grund', { n: String(verlust.anzahl), zeit: zeitpunkt(verlust.zuletzt) }));
         } catch {}
         await this.merkeBestand();
+        if (nachtragenMs >= 300) this._notiere('nachtragen-dauer', `${nachtragenMs} ms`);
         if (gerettet?.anzahl > 0) {
             this._notiere('nachgetragen', `${gerettet.anzahl} Nachrichten, ${gerettet.ekg} EKG- und ${gerettet.lage} Lage-Blöcke ${uhrzeit(gerettet.von)}–${uhrzeit(gerettet.bis)}`);
             this.hinweis('werte-nachgetragen', t('hinweis.werte-nachgetragen.zahl', { n: zahl(gerettet.anzahl), von: uhrzeit(gerettet.von), bis: uhrzeit(gerettet.bis) }));
