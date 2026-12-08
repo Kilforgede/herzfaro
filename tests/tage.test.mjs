@@ -51,3 +51,14 @@ test('Säulen „Puls je Tag“: jeder Tag des Zeitraums genau einmal, ältester
     const z = tagesSaeulen([], new Date(2026, 2, 28).getTime(), new Date(2026, 2, 30, 23).getTime());
     assert.deepEqual(z.map((x) => x.tag), ['2026-03-28', '2026-03-29', '2026-03-30']);
 });
+
+test('Tage: eine Nacht zählt zum Morgen, an dem sie endet', async () => {
+    const { packeSchlaf } = await import('../app/js/kern/schlaf.js');
+    const abend = new Date(2026, 11, 7, 23, 0).getTime(), morgen = new Date(2026, 11, 8, 6, 30).getTime();
+    const tage = tagesUebersicht([{ status: 'fertig', beginn: abend - 3600_000, marken: [], zusammenfassung: { dauerS: 8.5 * 3600 },
+        schlaf: packeSchlaf([{ von: abend, bis: morgen, aufgestanden: [], unruhigMin: 0, pulsMittel: 58, pulsTiefstMinute: 50, tiefstUm: abend + 3600_000, rmssdMittel: null, rmssdAbschnitte: 0 }]) }]);
+    const tag8 = tage.find((x) => x.tag.endsWith('-12-08')), tag7 = tage.find((x) => x.tag.endsWith('-12-07'));
+    assert.equal(tag8.schlaf.length, 1);
+    assert.equal(tag8.schlaf[0].bis, morgen);
+    assert.equal(tag7.schlaf.length, 0);
+});

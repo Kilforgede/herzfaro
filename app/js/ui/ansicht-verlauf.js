@@ -149,6 +149,7 @@ function zeichneTage(ziel, koepfe) {
                 el('li', {}, el('span', { class: 'was', text: t('tage.aufgezeichnet') }), el('span', { class: 'wert', text: x.aufzeichnungen ? t('tage.aufgezeichnet.wert', { n: zahl(x.aufzeichnungen), dauer: dauerLang(x.dauerS) }) : '–' })),
                 x.pulsMin !== null && el('li', {}, el('span', { class: 'was', text: t('tage.puls') }), el('span', { class: 'wert', text: t('hrv.vonBis', { von: zahl(x.pulsMin), bis: zahl(x.pulsMax) }) })),
                 (x.ruhe.aufrecht || x.ruhe.liegend) && el('li', {}, el('span', { class: 'was', text: t('tage.ruhe') }), el('span', { class: 'wert', text: ruheText(x) })),
+                x.schlaf.length > 0 && el('li', {}, el('span', { class: 'was', text: t('tage.schlaf') }), el('span', { class: 'wert', text: x.schlaf.map((s) => t(s.imBett ? 'tage.schlaf.bett' : 'tage.schlaf.wert', { von: uhrzeit(s.von), bis: uhrzeit(s.bis), dauer: dauerLang((s.bis - s.von) / 1000) })).join('; ') })),
                 x.marken > 0 && el('li', {}, el('span', { class: 'was', text: t('detail.marken') }), el('span', { class: 'wert', text: zahl(x.marken) })))),
         ]));
     if (!streifen) return null;
