@@ -82,7 +82,12 @@ export class BluetoothGurt extends Quelle {
             this._beiAbriss();
         });
         // Nur in der Android-App: Android fragt nach einer Kopplung (der Gurt verlangt sie für EKG und Lage) – sagen, was zu tun ist.
-        this.#geraet.addEventListener('kopplung', (e) => this.melde('hinweis', { art: 'kopplung-' + e.zustand }));
+        // Liefen EKG oder Lage schon, ist es ein stilles Neukoppeln beim Wiederverbinden (Gerätetest 08.12.2026: „Gekoppelt – EKG und
+        // Lage können jetzt eingeschaltet werden“ erschien, obwohl beides lief) – die App startet sie selbst wieder, kein Hinweis.
+        this.#geraet.addEventListener('kopplung', (e) => {
+            if (this.#gewuenscht.ekg || this.#gewuenscht.lage) return;
+            this.melde('hinweis', { art: 'kopplung-' + e.zustand });
+        });
         this.#versuch = 0;
         await this._aufbauen();
     }

@@ -36,11 +36,11 @@ function attrappe({ mitZusatz = true, mitAkku = true } = {}) {
     if (mitAkku) dienste.battery_service = { battery_level: akku };
     if (mitZusatz) dienste[PMD_DIENST] = { [PMD_STEUERUNG]: steuerung, [PMD_DATEN]: daten };
 
-    const abrissHoerer = [];
+    const abrissHoerer = [], kopplungHoerer = [];
     const geraet = {
         name: 'Polar H10 12345678',
         verbindungen: 0, scheitere: 0,
-        addEventListener: (art, fn) => { if (art === 'gattserverdisconnected') abrissHoerer.push(fn); },
+        addEventListener: (art, fn) => { if (art === 'gattserverdisconnected') abrissHoerer.push(fn); if (art === 'kopplung') kopplungHoerer.push(fn); },
         gatt: {
             async connect() {
                 if (geraet.scheitere > 0) { geraet.scheitere--; throw new Error('NetworkError'); }
@@ -55,6 +55,7 @@ function attrappe({ mitZusatz = true, mitAkku = true } = {}) {
             disconnect() { geraet.reisseAb(); },
         },
         reisseAb() { for (const fn of abrissHoerer) fn(); },
+        koppelt(zustand) { for (const fn of kopplungHoerer) fn({ zustand }); },
     };
     const anfragen = [];
     const bluetooth = { async requestDevice(optionen) { anfragen.push(optionen); return geraet; } };
@@ -478,4 +479,16 @@ test('Abriss mitten im Wiederverbinden: eine Schleife, je ein Hinweis „verlore
     assert.equal(a.akku.hoerer.length, 1);
     a.puls.sende(0x10, 70, 0x00, 0x04);
     assert.equal(protokoll.messungen.length, 1);
+});
+
+test('Kopplung: Hinweise beim ersten Koppeln – nicht beim stillen Neukoppeln, wenn EKG schon lief', async () => {
+    const a = attrappe();
+    const { gurt, protokoll } = gurtMit(a);
+    await gurt.verbinden();
+    a.geraet.koppelt('laeuft'); a.geraet.koppelt('fertig');
+    assert.deepEqual(protokoll.hinweise.filter((h) => h.startsWith('kopplung')), ['kopplung-laeuft', 'kopplung-fertig']);
+    a.steuerung.beimSchreiben = async (b) => { if (b[0] === 0x02) setImmediate(() => a.steuerung.sende(0xf0, 0x02, b[1], 0x00, 0x00)); };
+    await gurt.starteEkg();
+    a.geraet.koppelt('laeuft'); a.geraet.koppelt('fertig');
+    assert.equal(protokoll.hinweise.filter((h) => h.startsWith('kopplung')).length, 2, 'keine neuen');
 });
