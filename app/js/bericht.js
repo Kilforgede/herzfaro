@@ -17,6 +17,7 @@ import { aufrichtenAusLage, MINUTEN_ZEIGEN } from './kern/aufrichten.js';
 import { werteAblaufAus } from './kern/ablauf.js';
 import { pulsUmMarken } from './kern/marken.js';
 import { EINSCHWING_MS, FENSTER_MS } from './kern/anspannung.js';
+import { phasenImZeitraum } from './kern/schlafphasen.js';
 import { liegezeiten, nachtwerte, MINDEST_MS as SCHLAF_AB_MS, RUHE_NACHT_MG, UNTERBRECHUNG_MS } from './kern/schlaf.js';
 import { stundenUebersicht, laengsterAbstand, pulsGrenzen, STUNDEN_AB_MS, PULS_UEBER, PULS_UNTER, GRENZ_ARTEN } from './kern/stunden.js';
 
@@ -44,7 +45,7 @@ export function pulsVerlauf(nachrichten, beginn, rasterMs) {
  * @param {{name?:string, jetzt?:number, lage?:Array}} [o]  lage = Einträge des Lagesensors (liesLage), ekg = EKG-Blöcke (liesEkg) – jeweils wenn aufgezeichnet
  * @returns {{titel:string, hinweis:string, abschnitte:Array<{titel:string, zeilen?:Array<[string,string]>, tabelle?:{kopf:string[], zeilen:string[][]}, text?:string[]}>}}
  */
-export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), lage = [], ekg = [], massstab = 'ueblich', eigeneGrenze = null } = {}) {
+export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), lage = [], ekg = [], massstab = 'ueblich', eigeneGrenze = null, schlafmodell = null } = {}) {
     const z = kopf.zusammenfassung ?? fasseZusammen(nachrichten);
     const ende = kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn;
     // Lage-Einträge mit falscher Zeit weit außerhalb der Aufzeichnung (wie beim EKG) brächten sonst leere Stunden und Haltungs-Abschnitte.
@@ -131,8 +132,8 @@ export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), 
     }
 
     // Schlaf, geschätzt aus Liegen und Ruhe (Aufgabe #16) – automatisch bei Aufzeichnungen über 3 Stunden.
-    const schlaf = schlafProtokoll(kopf, nachrichten, lage, reihe);
-    if (schlaf) teile.push({ titel: schlaf.titel, zeilen: schlaf.zeilen, text: schlaf.text });
+    const schlaf = schlafProtokoll(kopf, nachrichten, lage, reihe, schlafmodell);
+    if (schlaf) teile.push({ titel: schlaf.titel, zeilen: schlaf.zeilen, text: schlaf.text, schlafBilder: schlaf.bilder });
 
     if (kopf.test?.art === 'stehen') {
         const test = kopf.test, e = werteStehtestAus(nachrichten, test), nichts = t('hrv.nichtAuswertbar');
@@ -279,19 +280,22 @@ export function meditationsProtokoll(kopf, nachrichten) {
 
 /**
  * Schlaf, geschätzt (kern/schlaf.js): Liegezeiten in Ruhe über mehr als 3 Stunden – je mit Aufstehen, unruhigen Minuten, Puls und
- * Schwankung darin. Nur bei Aufzeichnungen über 3 Stunden; ohne Lagesensor ein Satz, warum nichts geschätzt wird. Keine Phasen, keine Note.
- * @returns {{titel:string, zeilen:Array<[string,string]>, text:string[]}|null}
+ * Schwankung darin. Nur bei Aufzeichnungen über 3 Stunden; ohne Lagesensor ein Satz, warum nichts geschätzt wird. Keine Note.
+ * Mit Schlafphasen-Modell (kern/schlafphasen.js, nur wenn es geladen ist und Schlagabstände da sind) dazu je Liegezeit die geschätzten
+ * Phasen als Minuten und als Bild (bilder: Daten für ui/schlaf-bild.js).
+ * @returns {{titel:string, zeilen:Array<[string,string]>, text:string[], bilder:Array<{phasen:object, vier:boolean, titel:string}>}|null}
  */
-export function schlafProtokoll(kopf, nachrichten, lage, reihe = bildeSchlaege(nachrichten)) {
+export function schlafProtokoll(kopf, nachrichten, lage, reihe = bildeSchlaege(nachrichten), modell = null) {
     const ende = kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn;
     if (ende - kopf.beginn <= SCHLAF_AB_MS) return null;
     const titel = t('schlaf.titel');
-    if (!lage.length) return { titel, zeilen: [[t('schlaf.titel.kurz'), t('schlaf.ohneLage')]], text: [] };
+    if (!lage.length) return { titel, zeilen: [[t('schlaf.titel.kurz'), t('schlaf.ohneLage')]], text: [], bilder: [] };
     const zeiten = liegezeiten(lage);
     const text = [t('schlaf.verfahren', { mg: zahl(RUHE_NACHT_MG), stunden: zahl(SCHLAF_AB_MS / 3600_000), minuten: zahl(UNTERBRECHUNG_MS / 60_000) }), t('schlaf.grenzen', { stunden: zahl(SCHLAF_AB_MS / 3600_000) })];
-    if (!zeiten.length) return { titel, zeilen: [[t('schlaf.titel.kurz'), t('schlaf.keine', { stunden: zahl(SCHLAF_AB_MS / 3600_000) })]], text };
+    if (!zeiten.length) return { titel, zeilen: [[t('schlaf.titel.kurz'), t('schlaf.keine', { stunden: zahl(SCHLAF_AB_MS / 3600_000) })]], text, bilder: [] };
     const abschn = reihe.t.length ? abschnitte(reihe) : [], nichts = t('hrv.nichtAuswertbar'), mehrere = zeiten.length > 1;
-    const zeilen = [];
+    const zeilen = [], bilder = [], vier = modell?.zeigen === 'vier', mitPhasen = Boolean(modell) && reihe.t.length > 0;
+    const dauer = (min) => dauerLang(min * 60);
     zeiten.forEach((z) => {
         const w = nachtwerte(nachrichten, abschn, z.von, z.bis), auf = z.unterbrechungen.filter((u) => u.aufrecht);
         zeilen.push([mehrere ? t('schlaf.zeit.am', { tag: zeitpunkt(z.von) }) : t('schlaf.zeit'), t('schlaf.zeit.wert', { von: uhrzeit(z.von), bis: uhrzeit(z.bis), dauer: dauerLang((z.bis - z.von) / 1000) })]);
@@ -299,8 +303,23 @@ export function schlafProtokoll(kopf, nachrichten, lage, reihe = bildeSchlaege(n
         zeilen.push([t('schlaf.unruhig'), t('schlaf.minuten', { n: zahl(z.unruhigMin) })]);
         zeilen.push([t('schlaf.puls'), w.pulsMittel === null ? nichts : t('schlaf.puls.wert', { mittel: rund(w.pulsMittel), tiefst: w.pulsTiefstMinute === null ? nichts : rund(w.pulsTiefstMinute), um: w.tiefstUm === null ? '–' : uhrzeit(w.tiefstUm) })]);
         if (reihe.t.length) zeilen.push([t('schlaf.rmssd'), w.rmssdMittel === null ? nichts : t('schlaf.rmssd.wert', { ms: rund(w.rmssdMittel), n: zahl(w.rmssdAbschnitte) })]);
+        if (mitPhasen) {
+            const ph = phasenImZeitraum(modell, reihe, z.von, z.bis), m = ph.minuten;
+            if (!ph.auswertbar) zeilen.push([t('schlaf.phasen'), t('schlaf.phasen.nicht', { anteil: zahl(Math.round(100 * ph.anteilGueltig)) })]);
+            else {
+                zeilen.push([t('schlaf.phasen'), vier
+                    ? t('schlaf.phasen.vier', { wach: dauer(m.wach), rem: dauer(m.rem), leicht: dauer(m.leicht), tief: dauer(m.tief) })
+                    : t('schlaf.phasen.drei', { wach: dauer(m.wach), rem: dauer(m.rem), nrem: dauer(m.leicht + m.tief) })]);
+                bilder.push({ phasen: ph, vier, titel: t('schlaf.phasen.bildTitel', { von: uhrzeit(z.von), bis: uhrzeit(z.bis) }) });
+            }
+        }
     });
-    return { titel, zeilen, text };
+    if (mitPhasen) {
+        const p = modell.pruefung;
+        text.push(t('schlaf.phasen.verfahren', { naechte: zahl(p.naechte), kappa: zahl(vier ? p.kappa4 : p.kappa3, 2), treffer: zahl(Math.round(100 * (vier ? p.genau4 : p.genau3))),
+            stufen: t(vier ? 'schlaf.phasen.stufen.vier' : 'schlaf.phasen.stufen.drei'), gueltig: zahl(100 * 0.8) }));
+    } else if (reihe.t.length === 0) text.push(t('schlaf.phasen.ohneAbstaende'));
+    return { titel, zeilen, text, bilder };
 }
 
 /** Messprotokoll der Ruhemessung oder von „Tiefes Atmen“ (kern/kurztest.js) – Zahlen mit Verfahren, ohne Normwert. */

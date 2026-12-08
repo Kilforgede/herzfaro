@@ -12,6 +12,8 @@ import { ekgStreifen } from './ekg-streifen.js';
 import { MASSSTAEBE, ganzSeiten, ganzZeilen, ekgDerAufzeichnung, ekgAusschnitt } from '../kern/ekg.js';
 import { haltungsVerlauf, lageDerAufzeichnung } from '../kern/lage.js';
 import { haltungBand } from './haltung-band.js';
+import { schlafBild } from './schlaf-bild.js';
+import { holeSchlafmodell } from './schlafmodell.js';
 import { zeichneGanzSeite, ganzMass, ganzBildGroesse } from './ekg-ganz.js';
 import { baueBericht, berichtAlsText } from '../bericht.js';
 import { baueZeitraumBericht, imZeitraum, zeitraumBeginn, eigenerZeitraum, tagText, hineinreichend } from '../bericht-zeitraum.js';
@@ -83,6 +85,7 @@ function abschnittKnoten(a, ekg = [], quer = false, mass = MASSSTAEBE.ueblich, m
     return el('section', a.streifen?.some((s) => !s.ohneEkg) ? { class: 'bricht mit-streifen' } : a.streifen ? { class: 'bricht' } : a.verfahren ? { class: 'bricht verfahren' } : a.tabelle?.zeilen.length > 12 ? { class: 'bricht' } : {},
         el('h2', { class: 'unter', text: a.titel }),
         a.zeilen?.length && el('dl', {}, a.zeilen.map(([was, wert]) => [el('dt', { text: was }), el('dd', { text: wert })])),
+        a.schlafBilder?.map((b) => el('figure', { class: 'schlaf-figur' }, el('figcaption', { class: 'klein', text: b.titel }), schlafBild(b.phasen, b.vier))),
         a.tabelle && (a.nurText
             ? el('p', { class: 'leise klein', text: t('bericht.verlauf.imText') })
             : [breit(a.tabelle) && el('ol', { class: 'tabelle-liste' }, a.tabelle.zeilen.slice(0, a.tabelle.kurzBis ?? Infinity).map((z) => el('li', {},
@@ -245,6 +248,7 @@ export function ansichtBericht(id) {
         if (!kopf) { fuelle(rumpf, el('p', { class: 'block', text: t('detail.fehlt') })); return; }
         const nachrichten = await liesNachrichten(app.lager, id), lage = kopf.hat?.lage ? await liesLage(app.lager, id) : [];
         const ekg = kopf.hat?.ekg ? await liesEkg(app.lager, id) : [];
+        const schlafmodell = kopf.ende - kopf.beginn > 3 * 3600_000 || !kopf.ende ? await holeSchlafmodell() : null;
         if (!gilt) return;
 
         const blatt = el('article', { class: 'bericht' });
@@ -340,7 +344,7 @@ export function ansichtBericht(id) {
                         el('button', { type: 'button', text: t(wert ? 'bericht.ganz.an' : 'bericht.ganz.aus'), 'aria-pressed': String(wert === (app.einstellungen.berichtGanz === true)), beiClick: () => { app.aendereEinstellung({ berichtGanz: wert }); zeichne(); } }))),
                     el('p', { class: 'leise klein', text: t('bericht.ganz.text', { n: zahl(seiten.length) }) })));
             zeichneGanz(quer);
-            bericht = baueBericht(kopf, nachrichten, { name: nameFeld.value.trim(), lage, ekg, massstab, eigeneGrenze: app.einstellungen.berichtGrenze });
+            bericht = baueBericht(kopf, nachrichten, { name: nameFeld.value.trim(), lage, ekg, massstab, eigeneGrenze: app.einstellungen.berichtGrenze, schlafmodell });
             const punkte = nachrichten.filter((n) => n.puls > 0).map((n) => ({ t: n.t, w: n.puls }));
             const ende = kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn, spanne = Math.max(60_000, ende - kopf.beginn), raster = zeitRaster(spanne);
             const streifen = el('div', { class: 'streifen verlauf' });

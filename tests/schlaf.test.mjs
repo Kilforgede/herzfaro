@@ -85,3 +85,26 @@ test('Schlaf: Abschnitt im Bericht – automatisch über 3 h, ohne Lagesensor ei
     assert.ok(mit.text.length === 2 && mit.text[0].includes('Hayano'));
     assert.ok(mit.zeilen.every(([was, wert]) => was && wert && !/undefined|NaN|\{/.test(wert)), JSON.stringify(mit.zeilen));
 });
+
+test('Schlaf: mit Schlafphasen-Modell je Liegezeit eine Zeile „Schlafphasen (Schätzung)“, ein Bild und die Prüfwerte im Verfahren', async () => {
+    const { schlafProtokoll } = await import('../app/js/bericht.js');
+    const { ladeModell } = await import('../app/js/kern/schlafphasen.js');
+    const { readFileSync } = await import('node:fs');
+    const modell = ladeModell(JSON.parse(readFileSync(new URL('../app/daten/schlafmodell.json', import.meta.url))));
+    const nachrichten = [];
+    let schlag = T0;
+    for (let s = 1; s <= 8 * 3600; s++) {
+        const t = T0 + s * 1000, rr = [];
+        while (schlag + 950 + 60 * Math.sin(schlag / 7000) <= t) { const ab = Math.round(950 + 60 * Math.sin(schlag / 7000)); schlag += ab; rr.push(Math.round(ab * 1.024)); }
+        nachrichten.push({ t, puls: 63, rr });
+    }
+    const kopf = { beginn: T0, ende: T0 + 8 * STD, marken: [] };
+    const p = schlafProtokoll(kopf, nachrichten, lage([{ dauer: 30 * MIN, haltung: 'aufrecht', bewegung: 30 }, { dauer: 7 * STD }]), undefined, modell);
+    const zeile = p.zeilen.find(([was]) => /Schlafphasen|Sleep stages/.test(was));
+    assert.ok(zeile, JSON.stringify(p.zeilen));
+    assert.equal(p.bilder.length, 1);
+    assert.ok(p.text.some((x) => x.includes('Haaglanden') && x.includes('Kappa') || x.includes('kappa')));
+    assert.ok(!/undefined|NaN|\{/.test(zeile[1]), zeile[1]);
+    const ohne = schlafProtokoll(kopf, nachrichten, lage([{ dauer: 30 * MIN, haltung: 'aufrecht', bewegung: 30 }, { dauer: 7 * STD }]));
+    assert.equal(ohne.bilder.length, 0, 'ohne Modell keine Phasen');
+});

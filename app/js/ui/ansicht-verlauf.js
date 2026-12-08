@@ -8,6 +8,8 @@ import { liesNachrichten, liesLage } from '../speicher/rekorder.js';
 import { haltungsAbschnitte, meditationsProtokoll, kurztestProtokoll, ablaufProtokoll, text3015, schlafProtokoll } from '../bericht.js';
 import { lageDerAufzeichnung, haltungsVerlauf } from '../kern/lage.js';
 import { haltungBand } from './haltung-band.js';
+import { schlafBild } from './schlaf-bild.js';
+import { holeSchlafmodell } from './schlafmodell.js';
 import { glaette, verdichte, zeitRaster, wertebereich } from '../kern/skala.js';
 import { STILLE_MS, bildeSchlaege } from '../kern/schlagreihe.js';
 import { klassifiziere, abschnitte, zeitKennzahlen, guete, KLASSE, ABSCHNITT_MS } from '../kern/kennzahlen.js';
@@ -270,6 +272,8 @@ export function ansichtDetail(id) {
         const nachrichten = await liesNachrichten(app.lager, id), lage = kopf.hat?.lage ? await liesLage(app.lager, id) : [];
         if (!gilt) return;
         const lageIn = lageDerAufzeichnung(lage, kopf.beginn, kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn);
+        const schlafmodell = lageIn.length && (kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn) - kopf.beginn > 3 * 3600_000 ? await holeSchlafmodell() : null;
+        if (!gilt) return;
         const z = kopf.zusammenfassung, haltung = haltungsAbschnitte(lageIn, nachrichten);
         // Puls nach dem Aufrichten (kern/aufrichten.js) – nicht bei „Liegen und Stehen“, das hat sein eigenes Protokoll.
         const aufrichten = haltung.length > 1 && kopf.test?.art !== 'stehen' && kopf.test?.art !== 'ablauf' ? aufrichtenAusLage(nachrichten, lageIn) : [];
@@ -425,11 +429,12 @@ export function ansichtDetail(id) {
                 erklaert(t('aufrichten.kurz'))),
             (() => {
                 // Schlaf, geschätzt aus Liegen und Ruhe – automatisch bei Aufzeichnungen über 3 Stunden (wie im Bericht).
-                const p = schlafProtokoll(kopf, nachrichten, lageIn);
+                const p = schlafProtokoll(kopf, nachrichten, lageIn, undefined, schlafmodell);
                 return p && el('section', { class: 'block' },
                     el('h2', { class: 'unter', style: 'margin-bottom:8px', text: p.titel }),
                     el('ul', { class: 'zeilen' }, p.zeilen.map(([was, wert]) => el('li', {}, el('span', { class: 'was', text: was }), el('span', { class: 'wert', text: wert })))),
-                    p.text.length > 0 && erklaert(t('schlaf.kurz')));
+                    p.bilder.map((b) => el('figure', { class: 'schlaf-figur' }, el('figcaption', { class: 'klein leise', text: b.titel }), schlafBild(b.phasen, b.vier))),
+                    p.text.length > 0 && erklaert(t('schlaf.kurz'), p.bilder.length > 0 && t('schlaf.phasen.kurz')));
             })(),
             schwankung?.knoten,
             el('section', { class: 'block' },

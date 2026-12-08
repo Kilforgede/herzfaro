@@ -318,6 +318,9 @@ textarea.code { font: 400 14px/1.4 ui-monospace, monospace; color: var(--tinte);
 .um-marke { margin-top: 18px; }
 .marke-kurve-name { color: var(--tinte-3); margin-top: 6px; }
 .um-marke .ekg-zeilen { margin-top: 6px; }
+.schlaf-figur { margin: 12px 0 4px; }
+.schlaf-figur figcaption { margin-bottom: 4px; }
+.schlaf-bild { display: block; width: 100%; height: auto; }
 .haltung-band { position: relative; height: 22px; margin: 2px calc(-1 * var(--rand)) 0; }
 .haltung-name { position: absolute; left: 2px; top: 3px; width: 34px; overflow: hidden; color: var(--tinte-3); font-size: 10px; line-height: 1.1; }
 .haltung-innen { position: absolute; left: 36px; right: 0; top: 0; bottom: 0; }
