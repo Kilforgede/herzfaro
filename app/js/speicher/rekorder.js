@@ -5,7 +5,9 @@
 // der App als „unterbrochen“ abgeschlossen (schliesseOffeneAb).
 import { Ereignisse } from '../geraet/ereignisse.js';
 import { packePuls, entpackePuls, packeLage, entpackeLage, packeEkg, entpackeEkg } from '../kern/stuecke.js';
-import { fasseZusammen } from '../kern/schlagreihe.js';
+import { fasseZusammen, bildeSchlaege } from '../kern/schlagreihe.js';
+import { abschnitte } from '../kern/kennzahlen.js';
+import { schlafUebersicht, packeSchlaf, SCHLAF_V } from '../kern/schlaf.js';
 import { ruheFenster, packeRuhe, VERFAHREN_NR } from '../kern/anspannung.js';
 import { pulsVerteilung, VERTEILUNG_V } from '../kern/stunden.js';
 import { aufrichtenAusLage, packeAufrichten, AUFRICHTEN_V } from '../kern/aufrichten.js';
@@ -256,7 +258,8 @@ async function schliesseAb(lager, id, { ende, unterbrochen }) {
     const ruhe = lage ? await berechneRuhe(lager, id, nachrichten, lage).catch(() => null) : null;
     const verteilung = lage ? await berechneVerteilung(lager, id, nachrichten, lage).catch(() => null) : null;
     const aufrichten = lage ? await berechneAufrichten(lager, id, nachrichten, lage).catch(() => null) : null;
-    return lager.aendereAufzeichnung(id, { status: 'fertig', unterbrochen, ende: ende ?? zusammenfassung.ende ?? null, zusammenfassung, ...(ruhe ? { ruhe } : {}), ...(verteilung ? { verteilung } : {}), ...(aufrichten ? { aufrichten } : {}) });
+    const schlaf = lage ? await berechneSchlaf(lager, id, nachrichten, lage, { beginn, ende: ende ?? zusammenfassung.ende }).catch(() => null) : null;
+    return lager.aendereAufzeichnung(id, { status: 'fertig', unterbrochen, ende: ende ?? zusammenfassung.ende ?? null, zusammenfassung, ...(ruhe ? { ruhe } : {}), ...(verteilung ? { verteilung } : {}), ...(aufrichten ? { aufrichten } : {}), ...(schlaf ? { schlaf } : {}) });
 }
 
 /** Ruhe-Fenster einer Aufzeichnung für den eigenen üblichen Bereich (kern/anspannung.js) – abgeleitet, jederzeit neu berechenbar. */
@@ -280,6 +283,15 @@ export async function berechneAufrichten(lager, id, nachrichten = null, lage = n
     return packeAufrichten(aufrichtenAusLage(n, l));
 }
 
+/** Liegezeiten in Ruhe mit Puls und Schwankung (kern/schlaf.js) – abgeleitet, für den Bericht über einen Zeitraum. */
+export async function berechneSchlaf(lager, id, nachrichten = null, lage = null, kopf = null) {
+    kopf = kopf ?? await lager.liesAufzeichnung(id);
+    const n = nachrichten ?? await liesNachrichten(lager, id);
+    const l = lageDerAufzeichnung(lage ?? await liesLage(lager, id), kopf?.beginn ?? -Infinity, kopf?.ende ?? n.at(-1)?.t ?? Infinity, RAND_AUFZEICHNUNG_MS);
+    const reihe = bildeSchlaege(n);
+    return packeSchlaf(schlafUebersicht(n, l, reihe.t.length ? abschnitte(reihe) : []));
+}
+
 /**
  * Trägt Ruhe-Fenster und Pulsverteilung bei allen fertigen Aufzeichnungen nach, denen sie fehlen (ältere, eingelesene, anderes Verfahren).
  * @returns {Promise<Array>} alle Köpfe, auf dem neuesten Stand
@@ -288,14 +300,15 @@ export async function ergaenzeRuhe(lager) {
     const koepfe = await lager.listeAufzeichnungen();
     for (let i = 0; i < koepfe.length; i++) {
         const kopf = koepfe[i];
-        const ohneRuhe = kopf.ruhe?.v !== VERFAHREN_NR, ohneVerteilung = kopf.verteilung?.v !== VERTEILUNG_V, ohneAufrichten = kopf.aufrichten?.v !== AUFRICHTEN_V;
-        if (kopf.status !== 'fertig' || (!ohneRuhe && !ohneVerteilung && !ohneAufrichten)) continue;
+        const ohneRuhe = kopf.ruhe?.v !== VERFAHREN_NR, ohneVerteilung = kopf.verteilung?.v !== VERTEILUNG_V, ohneAufrichten = kopf.aufrichten?.v !== AUFRICHTEN_V, ohneSchlaf = kopf.schlaf?.v !== SCHLAF_V;
+        if (kopf.status !== 'fertig' || (!ohneRuhe && !ohneVerteilung && !ohneAufrichten && !ohneSchlaf)) continue;
         try {
             const nachrichten = await liesNachrichten(lager, kopf.id), lage = await liesLage(lager, kopf.id);
             koepfe[i] = await lager.aendereAufzeichnung(kopf.id, {
                 ...(ohneRuhe ? { ruhe: await berechneRuhe(lager, kopf.id, nachrichten, lage) } : {}),
                 ...(ohneVerteilung ? { verteilung: await berechneVerteilung(lager, kopf.id, nachrichten, lage) } : {}),
                 ...(ohneAufrichten ? { aufrichten: await berechneAufrichten(lager, kopf.id, nachrichten, lage) } : {}),
+                ...(ohneSchlaf ? { schlaf: await berechneSchlaf(lager, kopf.id, nachrichten, lage, kopf) } : {}),
             }) ?? kopf;
         } catch { /* beim nächsten Start noch einmal */ }
     }

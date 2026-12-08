@@ -13,6 +13,7 @@ import { MASSSTAEBE, ganzSeiten, ganzZeilen, ekgDerAufzeichnung, ekgAusschnitt }
 import { haltungsVerlauf, lageDerAufzeichnung } from '../kern/lage.js';
 import { haltungBand } from './haltung-band.js';
 import { schlafBild } from './schlaf-bild.js';
+import { SCHLAF_V } from '../kern/schlaf.js';
 import { holeSchlafmodell } from './schlafmodell.js';
 import { zeichneGanzSeite, ganzMass, ganzBildGroesse } from './ekg-ganz.js';
 import { baueBericht, berichtAlsText } from '../bericht.js';
@@ -143,7 +144,7 @@ export function ansichtZeitraum() {
             let liste = await app.lager.listeAufzeichnungen();
             // Fehlt einer Aufzeichnung die Pulsverteilung noch (gerade eingelesen, noch nicht nachgetragen), fehlte sie sonst still in
             // „Zeit mit Puls über … je Tag“ – erst nachtragen lassen (höchstens zwei Runden; scheitert es, bleibt es beim nächsten Start).
-            for (let i = 0; i < 2 && liste.some((k) => k.status === 'fertig' && (k.verteilung?.v !== VERTEILUNG_V || k.aufrichten?.v !== AUFRICHTEN_V)); i++) {
+            for (let i = 0; i < 2 && liste.some((k) => k.status === 'fertig' && (k.verteilung?.v !== VERTEILUNG_V || k.aufrichten?.v !== AUFRICHTEN_V || k.schlaf?.v !== SCHLAF_V)); i++) {
                 await app.aktualisiereBereiche();
                 if (!gilt || meiner !== lauf) return;
                 liste = await app.lager.listeAufzeichnungen();

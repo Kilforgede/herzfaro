@@ -108,3 +108,28 @@ test('Schlaf: mit Schlafphasen-Modell je Liegezeit eine Zeile „Schlafphasen (S
     const ohne = schlafProtokoll(kopf, nachrichten, lage([{ dauer: 30 * MIN, haltung: 'aufrecht', bewegung: 30 }, { dauer: 7 * STD }]));
     assert.equal(ohne.bilder.length, 0, 'ohne Modell keine Phasen');
 });
+
+test('Schlaf: Kurzfassung im Kopf – packen, säubern (Sicherung), entpacken; Rekorder legt sie ab; Zeitraum-Bericht zeigt je Nacht eine Zeile', async () => {
+    const { schlafUebersicht, packeSchlaf, saeubereSchlaf, entpackeSchlaf, SCHLAF_V } = await import('../app/js/kern/schlaf.js');
+    const nachrichten = [];
+    for (let t = T0; t < T0 + 8 * STD; t += 1000) nachrichten.push({ t, puls: 60, rr: [] });
+    const l = lage([{ dauer: 30 * MIN, haltung: 'aufrecht', bewegung: 30 }, { dauer: 3 * STD }, { dauer: 2 * MIN, haltung: 'aufrecht', bewegung: 30 }, { dauer: 3 * STD }, { dauer: 60 * MIN, haltung: 'aufrecht', bewegung: 30 }]);
+    const u = schlafUebersicht(nachrichten, l);
+    assert.equal(u.length, 1);
+    assert.equal(u[0].aufgestanden.length, 1);
+    const gepackt = packeSchlaf(u);
+    assert.deepEqual(saeubereSchlaf(JSON.parse(JSON.stringify(gepackt))), gepackt);
+    assert.equal(saeubereSchlaf({ v: SCHLAF_V, liste: [[1, 0, 0, null, null, null, null, 0, []]] }), null, 'Ende vor Beginn');
+    assert.equal(saeubereSchlaf({ v: SCHLAF_V, liste: [[0, 1, 'x', null, null, null, null, 0, []]] }), null);
+    assert.equal(saeubereSchlaf({ v: 99, liste: [] }), null);
+    const e = entpackeSchlaf(gepackt)[0];
+    assert.equal(e.von, u[0].von); assert.equal(e.pulsMittel, 60); assert.deepEqual(e.aufgestanden, u[0].aufgestanden);
+
+    const { baueZeitraumBericht } = await import('../app/js/bericht-zeitraum.js');
+    const kopf = { id: 'a', beginn: T0, ende: T0 + 8 * STD, status: 'fertig', marken: [], art: '', schlagworte: [], hat: { lage: true }, zusammenfassung: { dauerS: 8 * 3600 }, schlaf: gepackt };
+    const b = baueZeitraumBericht([kopf], { von: T0 - STD, bis: T0 + 24 * STD });
+    const teil = (b.abschnitte ?? b.teile).find((x) => x.titel === 'Schlaf (geschätzt aus Liegen und Ruhe)' || x.titel === 'Sleep (estimated from lying still)');
+    assert.ok(teil, 'Abschnitt Schlaf fehlt');
+    assert.equal(teil.tabelle.zeilen.length, 1);
+    assert.ok(teil.tabelle.zeilen[0].every((z) => !/undefined|NaN/.test(z)), JSON.stringify(teil.tabelle.zeilen[0]));
+});

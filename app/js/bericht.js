@@ -18,7 +18,7 @@ import { werteAblaufAus } from './kern/ablauf.js';
 import { pulsUmMarken } from './kern/marken.js';
 import { EINSCHWING_MS, FENSTER_MS } from './kern/anspannung.js';
 import { phasenImZeitraum } from './kern/schlafphasen.js';
-import { liegezeiten, nachtwerte, MINDEST_MS as SCHLAF_AB_MS, RUHE_NACHT_MG, UNTERBRECHUNG_MS } from './kern/schlaf.js';
+import { schlafUebersicht, MINDEST_MS as SCHLAF_AB_MS, RUHE_NACHT_MG, UNTERBRECHUNG_MS } from './kern/schlaf.js';
 import { stundenUebersicht, laengsterAbstand, pulsGrenzen, STUNDEN_AB_MS, PULS_UEBER, PULS_UNTER, GRENZ_ARTEN } from './kern/stunden.js';
 
 export const FASSUNG = '0.4 (2026-12-07)';   // Datum in ISO-Schreibweise: in jeder Sprache eindeutig
@@ -290,16 +290,16 @@ export function schlafProtokoll(kopf, nachrichten, lage, reihe = bildeSchlaege(n
     if (ende - kopf.beginn <= SCHLAF_AB_MS) return null;
     const titel = t('schlaf.titel');
     if (!lage.length) return { titel, zeilen: [[t('schlaf.titel.kurz'), t('schlaf.ohneLage')]], text: [], bilder: [] };
-    const zeiten = liegezeiten(lage);
+    const abschn = reihe.t.length ? abschnitte(reihe) : [], zeiten = schlafUebersicht(nachrichten, lage, abschn);
     const text = [t('schlaf.verfahren', { mg: zahl(RUHE_NACHT_MG), stunden: zahl(SCHLAF_AB_MS / 3600_000), minuten: zahl(UNTERBRECHUNG_MS / 60_000) }), t('schlaf.grenzen', { stunden: zahl(SCHLAF_AB_MS / 3600_000) })];
     if (!zeiten.length) return { titel, zeilen: [[t('schlaf.titel.kurz'), t('schlaf.keine', { stunden: zahl(SCHLAF_AB_MS / 3600_000) })]], text, bilder: [] };
-    const abschn = reihe.t.length ? abschnitte(reihe) : [], nichts = t('hrv.nichtAuswertbar'), mehrere = zeiten.length > 1;
+    const nichts = t('hrv.nichtAuswertbar'), mehrere = zeiten.length > 1;
     const zeilen = [], bilder = [], vier = modell?.zeigen === 'vier', mitPhasen = Boolean(modell) && reihe.t.length > 0;
     const dauer = (min) => dauerLang(min * 60);
     zeiten.forEach((z) => {
-        const w = nachtwerte(nachrichten, abschn, z.von, z.bis), auf = z.unterbrechungen.filter((u) => u.aufrecht);
+        const w = z, auf = z.aufgestanden;
         zeilen.push([mehrere ? t('schlaf.zeit.am', { tag: zeitpunkt(z.von) }) : t('schlaf.zeit'), t('schlaf.zeit.wert', { von: uhrzeit(z.von), bis: uhrzeit(z.bis), dauer: dauerLang((z.bis - z.von) / 1000) })]);
-        zeilen.push([t('schlaf.aufgestanden', { minuten: zahl(UNTERBRECHUNG_MS / 60_000) }), auf.length ? t('schlaf.aufgestanden.wert', { n: zahl(auf.length), um: auf.map((u) => uhrzeit(u.von)).join(', ') }) : t('schlaf.keinmal')]);
+        zeilen.push([t('schlaf.aufgestanden', { minuten: zahl(UNTERBRECHUNG_MS / 60_000) }), auf.length ? t('schlaf.aufgestanden.wert', { n: zahl(auf.length), um: auf.map((u) => uhrzeit(u)).join(', ') }) : t('schlaf.keinmal')]);
         zeilen.push([t('schlaf.unruhig'), t('schlaf.minuten', { n: zahl(z.unruhigMin) })]);
         zeilen.push([t('schlaf.puls'), w.pulsMittel === null ? nichts : t('schlaf.puls.wert', { mittel: rund(w.pulsMittel), tiefst: w.pulsTiefstMinute === null ? nichts : rund(w.pulsTiefstMinute), um: w.tiefstUm === null ? '–' : uhrzeit(w.tiefstUm) })]);
         if (reihe.t.length) zeilen.push([t('schlaf.rmssd'), w.rmssdMittel === null ? nichts : t('schlaf.rmssd.wert', { ms: rund(w.rmssdMittel), n: zahl(w.rmssdAbschnitte) })]);

@@ -11,6 +11,7 @@ import { pulsUmMarken } from './kern/marken.js';
 import { blutdruckTexte, FASSUNG, haltungsAbschnitte } from './bericht.js';
 import { lageDerAufzeichnung } from './kern/lage.js';
 import { grenzenJeTag, PULS_UEBER, PULS_UNTER } from './kern/stunden.js';
+import { entpackeSchlaf, RUHE_NACHT_MG, MINDEST_MS as SCHLAF_AB_MS, UNTERBRECHUNG_MS } from './kern/schlaf.js';
 
 const MARKE_NAH_MS = 5000;      // „Puls zur Zeit der Marke“: der Pulswert des Gurts, der der Marke am nächsten liegt – höchstens so weit weg
 const rund = (w) => zahl(Math.round(w));
@@ -140,6 +141,20 @@ export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', je
             kopf: [t('zeitraum.spalte.zeitpunkt'), t('protokoll.liegepuls'), ...MINUTEN_ZEIGEN.map((m) => t('aufrichten.spalte.minute', { n: zahl(m) }))],
             zeilen: aufrichten.map((a) => [zeitpunkt(a.t), a.liegepuls === null ? nichts : rund(a.liegepuls), ...MINUTEN_ZEIGEN.map((m) => zelle(a, m))]),
         }, text: [t('aufrichten.verfahren')] });
+    }
+
+    // Schlaf, geschätzt aus Liegen und Ruhe (kern/schlaf.js; im Kopf jeder Aufzeichnung abgelegt) – je Liegezeit eine Zeile, auch aus
+    // Aufzeichnungen, die vor dem Zeitraum begannen; gezählt wird eine Liegezeit, die im Zeitraum endet. Schlafphasen stehen nur im
+    // Einzelbericht (sie brauchen die ganze Schlagreihe).
+    const schlaf = grenzKoepfe.flatMap((k) => entpackeSchlaf(k.schlaf)).filter((s) => s.bis >= von && s.bis <= bis).sort((a, b) => a.von - b.von);
+    if (schlaf.length) {
+        const nichts = t('hrv.nichtAuswertbar'), mitRmssd = schlaf.some((s) => s.rmssdAbschnitte > 0);
+        teile.push({ titel: t('schlaf.titel'), tabelle: {
+            kopf: [t('zeitraum.spalte.nacht'), t('schlaf.zeit'), t('detail.dauer'), t('zeitraum.schlaf.aufgestanden'), t('schlaf.unruhig'), t('zeitraum.schlaf.puls'), t('zeitraum.schlaf.tiefst'), ...(mitRmssd ? [t('zeitraum.schlaf.rmssd')] : [])],
+            zeilen: schlaf.map((s) => [datumKurz(s.von), `${uhrzeit(s.von)}–${uhrzeit(s.bis)}`, dauerLang((s.bis - s.von) / 1000), s.aufgestanden.length ? `${zahl(s.aufgestanden.length)}× (${s.aufgestanden.map((u) => uhrzeit(u)).join(', ')})` : zahl(0),
+                t('schlaf.minuten', { n: zahl(s.unruhigMin) }), s.pulsMittel === null ? nichts : rund(s.pulsMittel),
+                s.pulsTiefstMinute === null ? nichts : `${rund(s.pulsTiefstMinute)} (${uhrzeit(s.tiefstUm)})`, ...(mitRmssd ? [s.rmssdMittel === null ? nichts : `${rund(s.rmssdMittel)} ms`] : [])]),
+        }, text: [t('schlaf.verfahren', { mg: zahl(RUHE_NACHT_MG), stunden: zahl(SCHLAF_AB_MS / 3600_000), minuten: zahl(UNTERBRECHUNG_MS / 60_000) }), t('schlaf.grenzen', { stunden: zahl(SCHLAF_AB_MS / 3600_000) }), t('zeitraum.schlaf.phasen')] });
     }
 
     // Kurze geführte Messungen (kern/kurztest.js): je Messung eine Zeile – Zahlen mit Verfahren, ohne Normwert.

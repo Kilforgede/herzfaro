@@ -8,6 +8,7 @@ import { saeubereKurztest } from '../kern/kurztest.js';
 import { saeubereRuhe } from '../kern/anspannung.js';
 import { saeubereVerteilung } from '../kern/stunden.js';
 import { saeubereAufrichten } from '../kern/aufrichten.js';
+import { saeubereSchlaf } from '../kern/schlaf.js';
 import { saeubereAblauf } from '../kern/ablauf.js';
 import { saeubereMeditation } from '../kern/meditation.js';
 import { saeubereSchlagworte } from '../kern/schlagworte.js';
@@ -60,6 +61,7 @@ export function saeubereKopf(roh) {
         // ebenso abgeleitet; nur vorhanden, wenn schon berechnet – fehlt sonst, damit hin und zurück gleich bleibt
         ...(saeubereVerteilung(roh.verteilung) ? { verteilung: saeubereVerteilung(roh.verteilung) } : {}),
         ...(saeubereAufrichten(roh.aufrichten) ? { aufrichten: saeubereAufrichten(roh.aufrichten) } : {}),
+        ...(saeubereSchlaf(roh.schlaf) ? { schlaf: saeubereSchlaf(roh.schlaf) } : {}),
         zusammenfassung: z ? {
             beginn: zahlOderNull(z, 'beginn'), ende: zahlOderNull(z, 'ende'), dauerS: zahlOderNull(z, 'dauerS') ?? 0, messzeitS: zahlOderNull(z, 'messzeitS') ?? 0,
             pulsMin: zahlOderNull(z, 'pulsMin'), pulsMax: zahlOderNull(z, 'pulsMax'), pulsMittel: zahlOderNull(z, 'pulsMittel'),
