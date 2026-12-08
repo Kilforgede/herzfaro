@@ -74,7 +74,7 @@ export async function trageGeretteteNach(lager, quelle, { etappe = ETAPPE } = {}
     // Die Ereignisse kommen in Ankunftsreihenfolge; jede Etappe nimmt je Art nur, was nach dem zuletzt Geschriebenen liegt.
     const schreibe = async () => {
         if (!menge()) return;
-        laufend ??= (await lager.listeAufzeichnungen()).filter((k) => k.status === 'laeuft').sort((a, b) => b.beginn - a.beginn);
+        if (!laufend) laufend = (await lager.listeAufzeichnungen()).filter((k) => k.status === 'laeuft').sort((a, b) => b.beginn - a.beginn);
         await schreibeEtappe(lager, stand, laufend, ergebnis);
         stand.puls = []; stand.ekg = []; stand.lage = [];          // der Zustand der Ströme (stand.strom) läuft weiter
     };
