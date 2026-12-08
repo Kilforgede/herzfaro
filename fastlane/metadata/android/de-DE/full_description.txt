@@ -3,6 +3,8 @@
 <li>Aufzeichnungen mit freier Art, Schlagworten und Marken (Beschwerden, Medikament, Lagewechsel …)</li>
 <li>Geführte Messungen wie „Liegen und Stehen“ als Messprotokoll</li>
 <li>Langzeit-Aufzeichnung; versucht mit Dauer-Benachrichtigung auch bei ausgeschaltetem Bildschirm weiterzumessen – wie lange das klappt, hängt vom Handy und seinen Stromspar-Einstellungen ab, Lücken stehen im Bericht</li>
+<li>Schlaf aufzeichnen: Liegezeit in Ruhe, Puls und Schwankung in der Nacht, dazu geschätzte Schlafphasen (wach, REM, Nicht-REM) – eine Schätzung aus den Schlagabständen, keine Messung</li>
+<li>Geführte Meditationen mit gesprochener Anleitung und Puls am Anfang und Ende</li>
 <li>Sachlicher Messbericht zum Drucken oder als PDF, mit Verfahren und Messgüte</li>
 <li>Schlagabstände aus Dateien anderer Apps einlesen</li>
 <li>Deutsch und Englisch, helle und dunkle Ansicht</li>
