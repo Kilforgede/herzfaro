@@ -125,6 +125,7 @@ export function ansichtZeitraum() {
     const eigen = el('div', { class: 'zwei-felder', hidden: true });
     const papier = el('div');
     const geladen = new Map();          // Rohdaten je Aufzeichnung – nur für die, die Marken oder eine geführte Messung haben
+    const lageGeladen = new Map();      // Lage je Aufzeichnung mit Marken (klein: ein Eintrag je Block)
     let gilt = true, bericht = null, koepfe = null, lauf = 0;
 
     const zeichne = async () => {
@@ -166,9 +167,10 @@ export function ansichtZeitraum() {
         for (const k of gewaehlt) {
             if (!gilt || meiner !== lauf) return;
             if ((k.marken?.length || k.test?.art === 'stehen' || k.test?.art === 'ruhe' || k.test?.art === 'atmen' || k.test?.art === 'ablauf') && !geladen.has(k.id)) geladen.set(k.id, await liesNachrichten(app.lager, k.id));
+            if (k.marken?.length && k.hat?.lage && !lageGeladen.has(k.id)) lageGeladen.set(k.id, await liesLage(app.lager, k.id));      // Haltungsband an den Marken
         }
         if (!gilt || meiner !== lauf) return;
-        bericht = baueZeitraumBericht(gewaehlt, { von, bis: Math.min(bis, jetzt), name: nameFeld.value.trim(), wort: zeitraumWort, jetzt, nachrichten: geladen, eigeneGrenze: app.einstellungen.berichtGrenze, grenzKoepfe: hineinreichend(passend, gewaehlt, von) });
+        bericht = baueZeitraumBericht(gewaehlt, { von, bis: Math.min(bis, jetzt), name: nameFeld.value.trim(), wort: zeitraumWort, jetzt, nachrichten: geladen, lage: lageGeladen, eigeneGrenze: app.einstellungen.berichtGrenze, grenzKoepfe: hineinreichend(passend, gewaehlt, von) });
         // Bild „Puls je Tag“ nach dem Abschnitt zum Zeitraum – nur am Bildschirm und im Druck; die Text-Fassung hat die Tabelle „Je Tag“.
         const bild = pulsJeTagBild(tagesSaeulen(tagesUebersicht(gewaehlt), von, Math.min(bis, jetzt)));
         fuelle(blatt, el('h1', { class: 'titel', text: bericht.titel }), el('p', { class: 'lauf klein', style: 'margin-top:6px', text: bericht.hinweis }),

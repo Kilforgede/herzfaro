@@ -8,7 +8,8 @@ import { werteRuheAus, werteAtmenAus, ZYKLEN } from './kern/kurztest.js';
 import { entpackeAufrichten, MINUTEN_ZEIGEN } from './kern/aufrichten.js';
 import { werteAblaufAus } from './kern/ablauf.js';
 import { pulsUmMarken } from './kern/marken.js';
-import { blutdruckTexte, FASSUNG } from './bericht.js';
+import { blutdruckTexte, FASSUNG, haltungsAbschnitte } from './bericht.js';
+import { lageDerAufzeichnung } from './kern/lage.js';
 import { grenzenJeTag, PULS_UEBER, PULS_UNTER } from './kern/stunden.js';
 
 const MARKE_NAH_MS = 5000;      // „Puls zur Zeit der Marke“: der Pulswert des Gurts, der der Marke am nächsten liegt – höchstens so weit weg
@@ -79,7 +80,7 @@ export function pulsBei(nachrichten, zeit) {
  *        nachrichten = Rohdaten je Aufzeichnung, soweit geladen (gebraucht für Marken und geführte Messungen)
  *        wort = die Aufzeichnungen sind nach Bezeichnung oder Schlagwort ausgewählt – das steht dann im Bericht
  */
-export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', jetzt = Date.now(), nachrichten = new Map(), eigeneGrenze = null, grenzKoepfe = koepfe }) {
+export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', jetzt = Date.now(), nachrichten = new Map(), lage = new Map(), eigeneGrenze = null, grenzKoepfe = koepfe }) {
     const teile = [], strich = '–';
     const dauerS = koepfe.reduce((s, k) => s + (k.zusammenfassung?.dauerS ?? 0), 0), tage = tagesUebersicht(koepfe).filter((x) => x.aufzeichnungen > 0);
     teile.push({ titel: t('zeitraum.abschnitt'), zeilen: [
@@ -181,6 +182,13 @@ export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', je
     }
 
     const marken = koepfe.flatMap((k) => (k.marken ?? []).map((m) => ({ m, k })));
+    // Haltung laut Lagesensor je Aufzeichnung (nur wo Lage geladen ist) – für das Band unter der Kurve an jeder Marke wie im Einzelbericht.
+    const haltungVon = new Map();
+    const haltungUm = (k, von, bis) => {
+        if (!lage.get(k.id)?.length) return [];
+        if (!haltungVon.has(k.id)) haltungVon.set(k.id, haltungsAbschnitte(lageDerAufzeichnung(lage.get(k.id), k.beginn, k.ende ?? k.beginn), nachrichten.get(k.id) ?? []));
+        return haltungVon.get(k.id).filter((h) => h.bis > von && h.von < bis).map((h) => ({ von: Math.max(h.von, von), bis: Math.min(h.bis, bis), haltung: h.haltung }));
+    };
     // Wie im Einzelbericht (kern/marken.js): Puls 5 min davor, ±1 min, 5 min danach und der höchste danach.
     // Dazu je Marke (höchstens MARKEN_KURVEN) die Pulskurve 5 min davor bis 5 min danach, nummeriert wie die Tabelle.
     if (marken.length) teile.push({ titel: t('zeitraum.marken'), tabelle: { kopfSpalten: 3,
@@ -191,7 +199,7 @@ export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', je
         }),
     }, streifen: marken.slice(0, MARKEN_KURVEN).filter(({ k }) => nachrichten.has(k.id)).map(({ m, k }) => ({ von: m.t, bis: m.t, ohneEkg: true, quelle: k.id, nr: marken.findIndex((x) => x.m === m) + 1,
         titel: `${zahl(marken.findIndex((x) => x.m === m) + 1)}. ${zeitpunkt(m.t)} „${m.text}“`,
-        kurve: { von: m.t - MARKE_KURVE_MS, bis: m.t + MARKE_KURVE_MS, titel: t('bericht.marken.kurve', { von: uhrzeit(m.t - MARKE_KURVE_MS), bis: uhrzeit(m.t + MARKE_KURVE_MS) }) } })),
+        kurve: { von: m.t - MARKE_KURVE_MS, bis: m.t + MARKE_KURVE_MS, titel: t('bericht.marken.kurve', { von: uhrzeit(m.t - MARKE_KURVE_MS), bis: uhrzeit(m.t + MARKE_KURVE_MS) }), haltung: haltungUm(k, m.t - MARKE_KURVE_MS, m.t + MARKE_KURVE_MS) } })),
     text: marken.length > MARKEN_KURVEN ? [t('zeitraum.marken.kurven', { n: zahl(MARKEN_KURVEN) })] : undefined });
 
     teile.push({ titel: t('zeitraum.liste'), tabelle: { kopfSpalten: 2,
