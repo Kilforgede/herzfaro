@@ -21,7 +21,7 @@ import { Stimme } from './stimme.js';
 import { oeffneLager } from './speicher/lager.js';
 import { Rekorder, schliesseOffeneAb, ergaenzeRuhe, liesNachrichten } from './speicher/rekorder.js';
 import { trageGeretteteNach } from './speicher/gerettet.js';
-import { holeGerettete, verwirfGerettete } from './geraet/android-bruecke.js';
+import { holeGerettete, verwirfGerettete, geretteteGesichert, gezaehltNativ, meldeGesichert } from './geraet/android-bruecke.js';
 import { ladeEinstellungen, speichereEinstellungen } from './ui/einstellungen.js';
 
 export const PULS_FENSTER_MS = 120_000;
@@ -108,12 +108,21 @@ class App extends Ereignisse {
         // Dauert nach einer langen Nacht einige Sekunden – die Zeile „nachholen“ sagt, was die App gerade tut.
         const zeigeNachtragen = (e) => { if (e.von === null) return; this.nachholen = { fertig: false, anzahl: Math.round((e.bis - e.von) / 1000), gerettet: true }; this.melde('nachholen'); };
         const nachtragenAb = Date.now();
-        const gerettet = frei ? await trageGeretteteNach(this.lager, holeGerettete, { fortschritt: zeigeNachtragen, verwerfen: verwirfGerettete }).catch(() => null) : null;
+        const gerettet = frei ? await trageGeretteteNach(this.lager, holeGerettete, { fortschritt: zeigeNachtragen, verwerfen: verwirfGerettete, gesichert: geretteteGesichert }).catch(() => null) : null;
         if (this.nachholen?.gerettet) { this.nachholen = null; this.melde('nachholen'); }
         const nachtragenMs = Date.now() - nachtragenAb;          // fürs technische Protokoll (nur die Dauer), wenn es merklich dauerte
         const unterbrochene = frei ? await schliesseOffeneAb(this.lager).catch(() => 0) : 0;
         frei?.();
-        this.rekorder = new Rekorder({ lager: this.lager });
+        // Android-App: Abgeholt ist nicht gesichert. Die App hält alles in ihrer Datei bereit, bis die Seite meldet, bis wohin es in der
+        // Ablage steht – dafür nimmt der Rekorder beim Sichern den Zählerstand mit, aber nur, wenn die Quelle nichts zurückhält (sonst
+        // wären abgeholte Nachrichten weder im Puffer noch gesichert). Ohne Aufzeichnung wird nichts gesichert: dann gilt alle 20 s das
+        // Abgeholte als erledigt.
+        const inApp = gezaehltNativ() !== null;
+        this.rekorder = new Rekorder({ lager: this.lager, zaehler: inApp ? () => (this.quelle?.haeltZurueck ? null : gezaehltNativ()) : null });
+        if (inApp) {
+            this.rekorder.bei('gesichert', (stand) => meldeGesichert(stand));
+            setInterval(() => { if (!this.zeichnetAuf) meldeGesichert(gezaehltNativ()); }, 20_000);
+        }
         this.rekorder.bei('stand', () => this.melde('werte'));
         this.rekorder.bei('speicherfehler', () => this.hinweis('speicher-voll'));
         if (!this.lager.dauerhaft) this.hinweis('speicher-fluechtig');

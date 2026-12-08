@@ -63,11 +63,12 @@ export function pulsAusEreignissen(ereignisse) {
  * und je Art nur, was nach dem zuletzt gesicherten Stück dieser Art liegt – die App bietet auch kurz zuvor Abgeholtes noch einmal an
  * (WarteDatei.RUECKBLICK), doppelt wird nichts. Was ohne laufende Aufzeichnung ankam, gehört nirgends hin.
  * @param {Array|function():Array} quelle  Liste der Ereignisse – oder eine Funktion, die Portionen liefert ([] = fertig)
- * @param {{etappe?:number, fortschritt?:function, verwerfen?:function():boolean}} [optionen]  verwerfen: ohne laufende Aufzeichnung alles
- *   ungelesen wegwerfen (true = erledigt) statt abzuholen
+ * @param {{etappe?:number, fortschritt?:function, verwerfen?:function():boolean, gesichert?:function}} [optionen]  verwerfen: ohne laufende
+ *   Aufzeichnung alles ungelesen wegwerfen (true = erledigt) statt abzuholen; gesichert: wird gerufen, wenn alles in der Ablage steht –
+ *   erst dann löscht die App ihre Dateien (scheitert oder endet die Seite vorher, kommt beim nächsten Start alles noch einmal)
  * @returns {Promise<{anzahl:number, ekg:number, lage:number, von:number|null, bis:number|null}>}  anzahl = Puls-Nachrichten
  */
-export async function trageGeretteteNach(lager, quelle, { etappe = ETAPPE, fortschritt = null, verwerfen = null } = {}) {
+export async function trageGeretteteNach(lager, quelle, { etappe = ETAPPE, fortschritt = null, verwerfen = null, gesichert = null } = {}) {
     const stand = neuerStand();
     const ergebnis = { anzahl: 0, ekg: 0, lage: 0, von: null, bis: null };
     const menge = () => stand.puls.length + stand.ekg.length + stand.lage.length;
@@ -77,6 +78,7 @@ export async function trageGeretteteNach(lager, quelle, { etappe = ETAPPE, forts
     if (!laufend.length) {
         if (verwerfen?.()) return ergebnis;
         if (typeof quelle === 'function') for (let i = 0; i < 100_000; i++) { const portion = quelle(); if (!portion?.length) break; }
+        gesichert?.();
         return ergebnis;
     }
     // In Etappen schreiben: nach 48 Stunden mit EKG wären es über 300 000 Blöcke – nicht alle auf einmal im Speicher der Seite.
@@ -91,6 +93,7 @@ export async function trageGeretteteNach(lager, quelle, { etappe = ETAPPE, forts
         for (let i = 0; i < 100_000; i++) { const portion = quelle(); if (!portion?.length) break; ordneEin(stand, portion); if (menge() >= etappe) await schreibe(); }
     } else ordneEin(stand, quelle);
     await schreibe();
+    gesichert?.();
     return ergebnis;
 }
 
@@ -98,7 +101,8 @@ const ETAPPE = 20_000;
 
 async function schreibeEtappe(lager, stand, laufend, ergebnis) {
     for (const art of ['puls', 'ekg', 'lage']) stand[art].sort((a, b) => a.t - b.t);
-    for (const kopf of laufend) {
+    for (const [nr, kopf] of laufend.entries()) {
+        const bisNaechste = nr > 0 ? laufend[nr - 1].beginn : Infinity;
         const hat = { ...kopf.hat };
         for (const [art, packe, entpacke] of [['puls', packePuls, entpackePuls], ['ekg', packeEkg, entpackeEkg], ['lage', packeLage, entpackeLage]]) {
             // Bis wohin diese Art schon gesichert ist: Ende des letzten Stücks (bei EKG das Ende des letzten Blocks).
@@ -106,8 +110,9 @@ async function schreibeEtappe(lager, stand, laufend, ergebnis) {
             const zuletzt = letztes ? entpacke(letztes).at(-1) : null;
             const gesichert = !zuletzt ? -Infinity : art === 'ekg' ? zuletzt.t + (zuletzt.werte.length - 1) * zuletzt.schrittMs : zuletzt.t;
             const ab = Math.max(kopf.beginn, gesichert);
-            // Neuere Aufzeichnungen haben das Ihre schon genommen (Schleife von der jüngsten an).
-            const dazu = stand[art].filter((x) => x.t > ab && !x.genommen);
+            // Neuere Aufzeichnungen haben das Ihre schon genommen (Schleife von der jüngsten an) – und was nach dem Beginn der nächsten
+            // liegt, gehört dieser nicht, auch wenn die nächste es schon gesichert hatte (dann wurde es dort nicht genommen).
+            const dazu = stand[art].filter((x) => x.t > ab && x.t < bisNaechste && !x.genommen);
             if (!dazu.length) continue;
             for (const x of dazu) x.genommen = true;
             const rein = dazu.map(({ genommen, ...x }) => x);

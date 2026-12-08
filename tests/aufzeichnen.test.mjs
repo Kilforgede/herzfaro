@@ -224,3 +224,24 @@ test('Sichern scheitert einmal: Stücke bleiben in zeitlicher Reihenfolge, Beend
         assert.deepEqual(roh, [...roh].sort((x, y) => x - y), `Reihenfolge der Stücke, mitBeende=${mitBeende}`);
     }
 });
+
+test('Rekorder: „gesichert“ meldet den Zählerstand vom Nehmen des Puffers – erst nach gelungenem Schreiben, nie nach einem Fehlschlag', async () => {
+    // Android-App: was abgeholt, aber noch nicht gesichert ist, hält die App bereit (WarteDatei.gesichert) – die Marke darf nie vorauslaufen.
+    const { Quelle } = await import('../app/js/geraet/ereignisse.js');
+    const lager = await new SpeicherLager().oeffne(), echt = lager.schreibeStueck.bind(lager);
+    let scheitern = 0;
+    lager.schreibeStueck = async (...a) => { if (scheitern > 0) { scheitern--; throw new Error('voll'); } return echt(...a); };
+    const q = new Quelle(); let t = 100_000, zaehler = 0, haelt = false;
+    const sende = (n) => { for (let i = 0; i < n; i++) { zaehler++; q.melde('messung', { t: t += 1000, puls: 60, rr: [1024] }); } };
+    const r = new Rekorder({ lager, stueckMs: 0, jetzt: () => t, zaehler: () => (haelt ? null : zaehler) });
+    const marken = [];
+    r.bei('gesichert', (m) => marken.push(m));
+    const kopf = await r.beginne(q);
+    sende(5); await r.sichere();
+    scheitern = 1; sende(5); await r.sichere();             // scheitert: keine Meldung
+    haelt = true; sende(5); await r.sichere();              // die Quelle hält etwas zurück: gesichert, aber ohne gültigen Stand
+    haelt = false; sende(5); await r.sichere();
+    assert.deepEqual(marken, [5, null, 20]);
+    await r.beende();
+    assert.equal((await liesNachrichten(lager, kopf.id)).length, 20);
+});

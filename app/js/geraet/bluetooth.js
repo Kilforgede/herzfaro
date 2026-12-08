@@ -311,6 +311,8 @@ export class BluetoothGurt extends Quelle {
 
     /** Gibt zurückgehaltene (nachgelieferte) Nachrichten sofort frei – vor dem Beenden einer Aufzeichnung, damit nichts fehlt. */
     gibNachgeholtesFrei() { clearTimeout(this.#ordnerUhr); this._gibWeiter(this.#ordner.leere()); }
+    /** true, solange angekommene Nachrichten noch zurückgehalten werden (sie sind dann bei keinem Hörer). */
+    get haeltZurueck() { return this.#ordner.haelt; }
 
     _gibWeiter({ nachrichten, nachgeliefert }) {
         for (const nachricht of nachrichten) this.melde('messung', nachricht);

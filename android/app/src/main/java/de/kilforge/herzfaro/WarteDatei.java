@@ -20,10 +20,10 @@ import java.util.ArrayDeque;
  * Die Datei hält sie fest; beim nächsten Start gibt rette() die Puls-Nachrichten heraus, und die Seite trägt sie in die Aufzeichnung
  * nach (app/js/speicher/gerettet.js). Sie verlässt das Gerät nie.
  *
- * Aufbau: eine Zeile je Ereignis (JSON), angehängt. Was die Seite abgeholt hat, zählt „stand“ (eigene kleine Datei); ist nichts mehr
- * übrig, wird die Datei geleert. So muss beim Abholen nichts umgeschrieben werden.
+ * Aufbau: eine Zeile je Ereignis (JSON), angehängt. Was die Seite abgeholt UND gesichert gemeldet hat, zählt „stand“ (eigene kleine
+ * Datei); ist alles gesichert, wird die Datei gekürzt. So muss beim Abholen nichts umgeschrieben werden.
  */
-final class WarteDatei {
+class WarteDatei {
     static final String NAME = "wartend.jsonl", STAND = "wartend.stand";
     /** So oft wird fest auf den Speicher geschrieben (fsync) – ein leerer Akku verliert höchstens so viel. */
     static final long FEST_ALLE_MS = 20_000;
@@ -33,14 +33,19 @@ final class WarteDatei {
     private final File datei, stand;
     private FileOutputStream aus;
     private Writer schreiber;
-    private long zeilen, abgeholt, festUm, standUm;
+    private long zeilen, abgeholt, gesichert, festUm, standUm;
+    // abgeholt = die Seite hat sie bekommen; gesichert = die Seite hat gemeldet, dass sie in ihrer Ablage stehen (Bruecke.gesichert).
+    // Nur gesichert zählt für den Stand und fürs Kürzen – Abgeholtes, das die Seite noch im Arbeitsspeicher hielt, war bei einem
+    // Absturz kurz nach dem Aufwachen sonst verloren (Prüfung 08.12.2026: nach Stunden Bildschirm aus bis zu Stunden an Werten).
     // Bytes der Datei und wo die erste noch nicht abgeholte Zeile beginnt – zum Weiterlesen aus der Datei (liesWeiter), wenn die
     // Warteschlange im Arbeitsspeicher voll war (MainActivity: nach langer Bildschirm-Pause mit EKG).
     private long geschriebenBytes, leseAb;
     private boolean kaputt;               // einmal nicht schreiben können: ab dann nur noch Arbeitsspeicher (Zählung der Bytes stimmte nicht mehr)
-    private final ArrayDeque<String> zuletzt = new ArrayDeque<>();   // die zuletzt geschriebenen Zeilen (für den Rückblick beim Kürzen)
-    /** Ab so vielen Zeilen wird gekürzt, sobald nichts mehr wartet; so oft höchstens der Stand geschrieben. */
+    // Nach jedem Abholen: so viele Zeilen waren abgeholt, an dieser Stelle (Bytes) beginnt die nächste – zum Abschneiden vorne.
+    private final ArrayDeque<long[]> marken = new ArrayDeque<>();
+    /** Ab so vielen gesicherten Zeilen wird vorne abgeschnitten (was dahinter steht, bleibt – höchstens HINTEN_HOECHSTENS Bytes werden umkopiert). */
     static final int KUERZEN_AB = 3000;
+    static final long HINTEN_HOECHSTENS = 1_000_000;
     static final long STAND_ALLE_MS = 5_000;
 
     WarteDatei(File ordner) {
@@ -66,6 +71,7 @@ final class WarteDatei {
         ArrayDeque<String> uebrig = new ArrayDeque<>();
         String z;
         while ((z = g.naechste()) != null) uebrig.add(z);
+        g.fertig();
         return uebrig;
     }
 
@@ -78,7 +84,19 @@ final class WarteDatei {
      * (Sprung = so viele Zeilen am Anfang sind schon abgeholt); Gerettet filtert beim Lesen und löscht jede Datei, wenn sie gelesen ist.
      * Ein abgebrochenes früheres Nachtragen bleibt davor stehen (Reihenfolge nach Zeit im Namen) – die Seite nimmt nichts doppelt.
      */
-    synchronized Gerettet retteInDatei(int hoechstens, int rueckblick) {
+    Gerettet retteInDatei(int hoechstens, int rueckblick) {
+        verschiebe(rueckblick);
+        return gerettete(hoechstens);
+    }
+
+    /** Was verschiebe() beiseitegelegt hat (auch aus früheren Läufen), zum Lesen. Langsam bei vielen MB – nicht auf dem Haupt-Faden. */
+    Gerettet gerettete(int hoechstens) { return new Gerettet(datei.getParentFile(), hoechstens); }
+
+    /**
+     * Legt die Datei des vorigen Laufs beiseite (nur Umbenennen – schnell) und beginnt eine leere. Vor der ersten Zeile dieses Laufs
+     * aufrufen (MainActivity: vor dem Anlegen der Warteschlange), sonst zählte die Warteschlange Zeilen, die schon beiseite liegen.
+     */
+    synchronized void verschiebe(int rueckblick) {
         long sprung = Math.max(0, liesStand() - rueckblick);
         schliesse();
         if (datei.exists() && datei.length() > 0) {
@@ -88,7 +106,23 @@ final class WarteDatei {
             if (!datei.renameTo(ziel)) { /* dann bleibt sie, wo sie ist, und beginneLeer leert sie – wie ohne Datei */ }
         }
         beginneLeer();
-        return new Gerettet(datei.getParentFile(), hoechstens);
+    }
+
+    /** Eine Zeile, die die Seite lesen kann: vollständiges JSON-Objekt ohne Steuerzeichen (nach Stromausfall stehen am Ende oft Nullbytes). */
+    static boolean brauchbar(String z) {
+        if (!z.startsWith("{") || !z.endsWith("}")) return false;
+        // Klammern außerhalb von Zeichenketten zählen: genau ein Objekt, das erst am Ende schließt (zwei halbe Zeilen nach einem
+        // Abbruch ergäben sonst etwas, das wie eine Zeile aussieht – die Seite verwürfe die ganze Portion).
+        int tiefe = 0; boolean text = false, maskiert = false;
+        for (int i = 0; i < z.length(); i++) {
+            char c = z.charAt(i);
+            if (c < 0x20) return false;
+            if (text) { if (maskiert) maskiert = false; else if (c == '\\') maskiert = true; else if (c == '"') text = false; continue; }
+            if (c == '"') text = true;
+            else if (c == '{' || c == '[') tiefe++;
+            else if (c == '}' || c == ']') { if (--tiefe < 0 || (tiefe == 0 && i != z.length() - 1)) return false; }
+        }
+        return tiefe == 0 && !text;
     }
 
     /**
@@ -98,6 +132,7 @@ final class WarteDatei {
     static final class Gerettet {
         private final ArrayDeque<File> dateien = new ArrayDeque<>();
         private final ArrayDeque<Long> spruenge = new ArrayDeque<>();
+        private final java.util.List<File> gelesen = new java.util.ArrayList<>();
         private BufferedReader leser;
         private File offen;
         private long ueberspringenNoch;     // Zeilen am Anfang aller Dateien zusammen, die wegen hoechstens wegfallen
@@ -138,7 +173,7 @@ final class WarteDatei {
             return n;
         }
 
-        /** Die nächste brauchbare Zeile – null, wenn nichts mehr da ist (dann sind die Dateien gelöscht). */
+        /** Die nächste brauchbare Zeile – null, wenn nichts mehr da ist. Gelöscht wird erst mit fertig() (die Seite hat alles gesichert). */
         synchronized String naechste() {
             while (true) {
                 try {
@@ -151,7 +186,7 @@ final class WarteDatei {
                     }
                     String z;
                     while ((z = leser.readLine()) != null) {
-                        if (!(z.contains(PULS) || z.contains(ZUSATZ)) || !z.startsWith("{") || !z.endsWith("}")) continue;
+                        if (!(z.contains(PULS) || z.contains(ZUSATZ)) || !brauchbar(z)) continue;
                         if (ueberspringenNoch > 0) { ueberspringenNoch--; continue; }
                         return z;
                     }
@@ -163,18 +198,22 @@ final class WarteDatei {
         private void schliesseOffene() {
             try { if (leser != null) leser.close(); } catch (IOException e) { }
             leser = null;
-            //noinspection ResultOfMethodCallIgnored
-            if (offen != null) offen.delete();
+            if (offen != null) gelesen.add(offen);
             offen = null;
         }
 
-        /** Alles verwerfen (die Seite braucht es nicht – es lief keine Aufzeichnung): Dateien löschen, ohne sie zu lesen. */
-        synchronized void verwirf() {
+        /** Die Seite hat alles Gerettete gesichert (oder braucht es nicht): alle Dateien löschen, gelesene wie ungelesene. */
+        synchronized void fertig() {
             schliesseOffene();
             //noinspection ResultOfMethodCallIgnored
+            for (File f : gelesen) f.delete();
+            //noinspection ResultOfMethodCallIgnored
             for (File f : dateien) f.delete();
-            dateien.clear(); spruenge.clear();
+            gelesen.clear(); dateien.clear(); spruenge.clear();
         }
+
+        /** Alles verwerfen (es lief keine Aufzeichnung): wie fertig(), ohne zu lesen. */
+        synchronized void verwirf() { fertig(); }
 
         /** Die nächste Portion als JSON-Liste (höchstens anzahl Einträge), „[]“ am Ende. */
         synchronized String portion(int anzahl) {
@@ -205,13 +244,12 @@ final class WarteDatei {
             schreiber.write(zeile);
             schreiber.write('\n');
             schreiber.flush();
-            zeilen++;
-            geschriebenBytes += laenge(zeile);
-            zuletzt.add(zeile);
-            if (zuletzt.size() > RUECKBLICK) zuletzt.poll();
-            if (jetzt - festUm >= FEST_ALLE_MS) { aus.getFD().sync(); festUm = jetzt; }
-            return true;
         } catch (IOException e) { kaputt = true; return false; /* ohne Datei geht es wie bisher nur im Arbeitsspeicher weiter */ }
+        zeilen++;
+        geschriebenBytes += laenge(zeile);
+        // Die Zeile steht in der Datei – scheitert nur das feste Schreiben, zählt sie trotzdem (sonst stünde sie doppelt: Datei und Speicher).
+        if (jetzt - festUm >= FEST_ALLE_MS) { festUm = jetzt; try { aus.getFD().sync(); } catch (IOException e) { /* beim nächsten Mal */ } }
+        return true;
     }
 
     /**
@@ -234,7 +272,7 @@ final class WarteDatei {
             while (aus.size() < anzahl && rest > 0 && (zeile = r.readLine()) != null) {
                 long l = laenge(zeile);
                 if (l > rest) break;                    // noch nicht ganz geschrieben
-                aus.add(zeile); rest -= l;
+                aus.add(zeile); rest -= l;              // auch unbrauchbare Zeilen zählen (Bytes); die Warteschlange prüft sie
             }
         } catch (IOException e) { /* was sich lesen ließ */ }
         return aus;
@@ -245,27 +283,64 @@ final class WarteDatei {
      * lang ist und nichts wartet – und behält dann die letzten RUECKBLICK Zeilen (als abgeholt), damit rette() sie noch anbieten kann.
      * Der Stand wird höchstens alle STAND_ALLE_MS geschrieben; ein älterer Stand bietet beim Retten nur mehr Abgeholtes an.
      */
-    synchronized void abgeholt(int anzahl, boolean leer, long jetzt) { abgeholt(anzahl, -1, leer, jetzt); }
-
-    /** bytes = Länge der abgeholten Zeilen in der Datei (laenge() je Zeile); -1 = unbekannt (ohne Weiterlesen aus der Datei). */
-    synchronized void abgeholt(int anzahl, long bytes, boolean leer, long jetzt) {
+    /** Die Seite hat anzahl Ereignisse (die ältesten noch nicht abgeholten) bekommen; bytes = ihre Länge in der Datei (laenge() je Zeile). */
+    synchronized void abgeholt(int anzahl, long bytes, long jetzt) {
         abgeholt += anzahl;
-        if (bytes >= 0) leseAb = Math.min(geschriebenBytes, leseAb + bytes);
-        if (leer && zeilen >= KUERZEN_AB) {
-            ArrayDeque<String> behalten = new ArrayDeque<>(zuletzt);
-            beginneLeer();
-            for (String z : behalten) schreibe(z, jetzt);
-            abgeholt = zeilen;
-            leseAb = geschriebenBytes;
-            schreibeStand(jetzt);
-            return;
-        }
+        if (bytes >= 0) { leseAb = Math.min(geschriebenBytes, leseAb + bytes); marken.add(new long[] { abgeholt, leseAb }); }
+        while (marken.size() > 10_000) marken.poll();
+    }
+
+    /**
+     * Die Seite meldet: die ersten bisZeile Zeilen dieser Datei stehen in ihrer Ablage. Danach richtet sich der Stand (was beim Retten
+     * übersprungen wird). Sind es viele, wird vorne abgeschnitten – bis auf RUECKBLICK Zeilen vor dem Gesicherten; alles danach
+     * (gesichert oder nicht, abgeholt oder nicht) bleibt in derselben Reihenfolge stehen.
+     * @return wie viele Zeilen vorne abgeschnitten wurden (0 = keine)
+     */
+    synchronized long gesichert(long bisZeile, long jetzt) {
+        gesichert = Math.max(gesichert, Math.min(abgeholt, bisZeile));
+        long[] schnitt = null;
+        for (long[] m : marken) if (m[0] <= gesichert - RUECKBLICK) schnitt = m; else break;
+        if (schnitt != null && schnitt[0] >= KUERZEN_AB && geschriebenBytes - schnitt[1] <= HINTEN_HOECHSTENS && schneideVorne(schnitt[0], schnitt[1], jetzt)) return schnitt[0];
         if (jetzt - standUm >= STAND_ALLE_MS) schreibeStand(jetzt);
+        return 0;
+    }
+
+    /** Kopiert alles ab Byte ab in eine neue Datei und setzt sie an die Stelle der alten. Der Stand passt vorher schon zur neuen (sicher bei Abbruch). */
+    private boolean schneideVorne(long zeilenWeg, long ab, long jetzt) {
+        if (schreiber == null || kaputt) return false;
+        File neu = new File(datei.getParentFile(), NAME + ".neu");
+        schliesse();
+        boolean ok = false;
+        try (FileInputStream ein = new FileInputStream(datei); FileOutputStream raus = new FileOutputStream(neu, false)) {
+            long gesprungen = 0;
+            while (gesprungen < ab) { long n = ein.skip(ab - gesprungen); if (n <= 0) throw new IOException("zu kurz"); gesprungen += n; }
+            byte[] puffer = new byte[64 * 1024];
+            int n;
+            while ((n = ein.read(puffer)) > 0) raus.write(puffer, 0, n);
+            raus.getFD().sync();
+            ok = true;
+        } catch (IOException e) { /* dann bleibt die Datei, wie sie ist */ }
+        if (ok) {
+            // Erst der neue Stand, dann der Tausch: bricht es dazwischen ab, bietet der Neustart höchstens Gesichertes noch einmal an.
+            long alt = gesichert;
+            gesichert -= zeilenWeg;
+            schreibeStand(jetzt);
+            if (neu.renameTo(datei)) {
+                zeilen -= zeilenWeg; abgeholt -= zeilenWeg; geschriebenBytes -= ab; leseAb -= ab;
+                ArrayDeque<long[]> rest = new ArrayDeque<>();
+                for (long[] m : marken) if (m[0] > zeilenWeg) rest.add(new long[] { m[0] - zeilenWeg, m[1] - ab });
+                marken.clear(); marken.addAll(rest);
+            } else { gesichert = alt; schreibeStand(jetzt); ok = false; }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        neu.delete();
+        try { oeffne(true); } catch (IOException e) { kaputt = true; }
+        return ok;
     }
 
     private void schreibeStand(long jetzt) {
         standUm = jetzt;
-        try (Writer w = new OutputStreamWriter(new FileOutputStream(stand, false), StandardCharsets.UTF_8)) { w.write(Long.toString(abgeholt)); }
+        try (Writer w = new OutputStreamWriter(new FileOutputStream(stand, false), StandardCharsets.UTF_8)) { w.write(Long.toString(gesichert)); }
         catch (IOException e) { /* dann wird beim Retten höchstens schon Abgeholtes noch einmal angeboten – die Seite nimmt nichts doppelt */ }
     }
 
@@ -276,8 +351,8 @@ final class WarteDatei {
 
     private void beginneLeer() {
         schliesse();
-        zeilen = 0; abgeholt = 0; standUm = 0; geschriebenBytes = 0; leseAb = 0;
-        zuletzt.clear();
+        zeilen = 0; abgeholt = 0; gesichert = 0; standUm = 0; geschriebenBytes = 0; leseAb = 0;
+        marken.clear();
         //noinspection ResultOfMethodCallIgnored
         stand.delete();
         try { oeffne(false); } catch (IOException e) { schreiber = null; aus = null; }

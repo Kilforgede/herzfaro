@@ -155,8 +155,10 @@ public final class MainActivity extends Activity {
         // Im Hintergrund: Nach einer Nacht mit EKG sind es zig MB – auf dem Haupt-Faden hielte das den Start so lange auf, dass Android
         // „App reagiert nicht“ meldet. Die Seite wartet in gerettete()/verwirfGerettete(), bis es fertig ist (gemessen am Zweithandy:
         // 30 000 Zeilen kosteten auf dem Haupt-Faden 2–3 s).
+        // Erst beiseitelegen (nur Umbenennen), dann die Warteschlange: so zählt sie keine Zeile, die schon beiseite liegt.
+        warteDatei.verschiebe(WarteDatei.RUECKBLICK);
         new Thread(() -> {
-            try { gerettet = warteDatei.retteInDatei(HOECHSTENS_WARTEND, WarteDatei.RUECKBLICK); }
+            try { gerettet = warteDatei.gerettete(HOECHSTENS_WARTEND); }
             finally { gerettetBereit.countDown(); }
         }, "HerzfaroRetten").start();
         wartend = new Warteschlange(warteDatei, IM_SPEICHER, HOECHSTENS_WARTEND);
@@ -318,6 +320,20 @@ public final class MainActivity extends Activity {
         /** Gerettetes ungelesen verwerfen – die Seite ruft das, wenn keine Aufzeichnung lief (spart nach langer Nacht Sekunden beim Start). */
         @JavascriptInterface
         public void verwirfGerettete() { WarteDatei.Gerettet g = gerettetFertig(); if (g != null) g.verwirf(); }
+
+        /** Die Seite hat alles Gerettete in ihrer Ablage – erst jetzt werden die Dateien gelöscht (vorher überstünden sie einen Absturz). */
+        @JavascriptInterface
+        public void geretteteGesichert() { WarteDatei.Gerettet g = gerettetFertig(); if (g != null) g.fertig(); }
+
+        /** Zählerstand der abgeholten Ereignisse – die Seite merkt ihn sich und meldet ihn nach dem Sichern mit gesichert() zurück. */
+        @JavascriptInterface
+        public String gezaehlt() { return Long.toString(wartend.gezaehlt()); }
+
+        /** Alles bis zu diesem Zählerstand steht in der Ablage der Seite (oder wird nicht gebraucht): zählt jetzt in der Datei als erledigt. */
+        @JavascriptInterface
+        public void gesichert(String stand) {
+            try { wartend.bestaetige(Long.parseLong(stand), System.currentTimeMillis()); } catch (NumberFormatException e) { /* nichts */ }
+        }
 
         /** Gibt alle wartenden Ereignisse als JSON-Liste zurück und leert die Warteschlange. */
         @JavascriptInterface

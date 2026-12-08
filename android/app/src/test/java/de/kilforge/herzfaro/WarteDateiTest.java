@@ -18,6 +18,11 @@ public class WarteDateiTest {
 
     private static String text(java.util.ArrayDeque<String> liste) { return WarteDatei.portion(liste, 1_000_000); }
 
+    /** Die Seite hat n Ereignisse abgeholt und meldet sie gleich als gesichert. */
+    private static void fertig(WarteDatei d, int n, long bytes, long jetzt) { d.abgeholt(n, bytes, jetzt); d.gesichert(Long.MAX_VALUE, jetzt); }
+
+    private static long bytes(int von, int bis) { long b = 0; for (int i = von; i < bis; i++) b += WarteDatei.laenge(puls(i)); return b; }
+
     private static String zusatz(int i) { return "{\"art\":\"wert\",\"dienst\":\"fb005c80-02e7-f387-1cad-8acd2d8df0c8\",\"merkmal\":\"fb005c82-02e7-f387-1cad-8acd2d8df0c8\",\"wert\":\"AA==\",\"t\":" + (2000 + i) + "}"; }
 
     @Test
@@ -39,7 +44,7 @@ public class WarteDateiTest {
         WarteDatei d = new WarteDatei(ordner);
         d.rette(100, 0);
         for (int i = 0; i < 6; i++) d.schreibe(puls(i), i);
-        d.abgeholt(4, false, 10_000);
+        fertig(d, 4, -1, 10_000);
         String gerettet = text(new WarteDatei(ordner).rette(100, 2));
         assertEquals("[" + puls(2) + "," + puls(3) + "," + puls(4) + "," + puls(5) + "]", gerettet);
     }
@@ -51,7 +56,7 @@ public class WarteDateiTest {
             WarteDatei d = new WarteDatei(ordner);
             d.rette(100_000, 0);
             for (int i = 0; i < n; i++) d.schreibe(puls(i), i);
-            d.abgeholt(n, true, 10_000);              // alles abgeholt, Datei lang → gekürzt
+            fertig(d, n, bytes(0, n), 10_000);              // alles abgeholt und gesichert, Datei lang → gekürzt
             if (runde == 0) assertEquals("ohne Rückblick nichts", "[]", text(new WarteDatei(ordner).rette(100_000, 0)));
         }
         java.util.ArrayDeque<String> mit = new WarteDatei(ordner).rette(100_000, WarteDatei.RUECKBLICK);
@@ -72,6 +77,8 @@ public class WarteDateiTest {
         assertEquals(20, alle.split("\"t\":", -1).length - 1);
         assertTrue(dritte.endsWith(puls(24) + "]"));
         assertEquals("[]", vierte);
+        assertEquals("erst nach dem Sichern gelöscht", 1, gerettetDateien());
+        g.fertig();
         assertEquals(0, gerettetDateien());
     }
 
@@ -90,6 +97,7 @@ public class WarteDateiTest {
         WarteDatei.Gerettet g = new WarteDatei(ordner).retteInDatei(100, 0);
         assertEquals("[" + puls(0) + "," + puls(1) + "]", g.portion(10));
         assertEquals("[]", g.portion(10));
+        g.fertig();
         assertEquals(0, gerettetDateien());
     }
 
@@ -124,16 +132,16 @@ public class WarteDateiTest {
         // 4 aus dem Arbeitsspeicher abgeholt (deren Bytes), dann der Rest aus der Datei – in zwei Portionen
         long bytes = 0;
         for (int i = 0; i < 4; i++) bytes += WarteDatei.laenge(puls(i));
-        d.abgeholt(4, bytes, false, 10_000);
+        d.abgeholt(4, bytes, 10_000);
         java.util.List<String> erste = d.liesWeiter(3);
         assertEquals(java.util.Arrays.asList(puls(4), puls(5), puls(6)), erste);
         long b2 = 0; for (String z : erste) b2 += WarteDatei.laenge(z);
-        d.abgeholt(3, b2, false, 10_000);
+        d.abgeholt(3, b2, 10_000);
         d.schreibe(puls(10), 11);                     // kommt währenddessen dazu
         java.util.List<String> rest = d.liesWeiter(100);
         assertEquals(java.util.Arrays.asList(puls(7), puls(8), puls(9), puls(10)), rest);
         long b3 = 0; for (String z : rest) b3 += WarteDatei.laenge(z);
-        d.abgeholt(4, b3, true, 10_000);
+        d.abgeholt(4, b3, 10_000);
         assertEquals(0, d.liesWeiter(100).size());
     }
 
@@ -144,7 +152,7 @@ public class WarteDateiTest {
         int n = WarteDatei.KUERZEN_AB + 10;
         long bytes = 0;
         for (int i = 0; i < n; i++) { d.schreibe(puls(i), i); bytes += WarteDatei.laenge(puls(i)); }
-        d.abgeholt(n, bytes, true, 10_000);           // gekürzt, behält den Rückblick als abgeholt
+        fertig(d, n, bytes, 10_000);                  // gekürzt, behält den Rückblick als abgeholt
         assertEquals(0, d.liesWeiter(10).size());
         d.schreibe(puls(n), n);
         assertEquals(java.util.Arrays.asList(puls(n)), d.liesWeiter(10));
@@ -163,7 +171,7 @@ public class WarteDateiTest {
         WarteDatei d = new WarteDatei(ordner);
         d.rette(100, 0);
         for (int i = 0; i < 5; i++) d.schreibe(puls(i), i);
-        d.abgeholt(2, false, 10_000);              // die Seite hat die ersten zwei genommen, dann fror sie ein
+        fertig(d, 2, -1, 10_000);              // die Seite hat die ersten zwei genommen, dann fror sie ein
         d.schreibe(puls(5), 6);
         // App beendet (ohne schliesse – wie beim Abbruch durch Android)
         String gerettet = text(new WarteDatei(ordner).rette(100, 0));
@@ -178,7 +186,7 @@ public class WarteDateiTest {
         WarteDatei d = new WarteDatei(ordner);
         d.rette(100, 0);
         for (int i = 0; i < 3; i++) d.schreibe(puls(i), i);
-        d.abgeholt(3, true, 10_000);
+        fertig(d, 3, -1, 10_000);
         d.schreibe(puls(3), 4);
         String gerettet = text(new WarteDatei(ordner).rette(100, 0));
         assertEquals("[" + puls(3) + "]", gerettet);
@@ -205,5 +213,30 @@ public class WarteDateiTest {
         for (int i = 0; i < 10; i++) d.schreibe(puls(i), i);
         String gerettet = text(new WarteDatei(ordner).rette(3, 0));
         assertEquals("[" + puls(7) + "," + puls(8) + "," + puls(9) + "]", gerettet);
+    }
+
+    @Test
+    public void abgeholtAberNichtGesichertKommtBeimNeustartWieder() {
+        // Prüfung 08.12.2026: nach langer Pause holt die Seite alles in Sekunden ab, sichert aber erst nach bis zu 20 s – stürzt sie
+        // dazwischen ab, darf nichts davon fehlen (vorher wurde schon beim Abholen gekürzt).
+        WarteDatei d = new WarteDatei(ordner);
+        d.rette(100_000, 0);
+        int n = WarteDatei.KUERZEN_AB + 500;
+        for (int i = 0; i < n; i++) d.schreibe(puls(i), i);
+        d.abgeholt(n, bytes(0, n), 10_000);
+        d.gesichert(100, 10_000);                       // nur die ersten 100 stehen in der Ablage der Seite
+        java.util.ArrayDeque<String> wieder = new WarteDatei(ordner).rette(100_000, 0);
+        assertEquals(n - 100, wieder.size());
+        assertEquals(puls(100), wieder.peekFirst());
+    }
+
+    @Test
+    public void brauchbarSindNurGanzeObjekte() {
+        assertTrue(WarteDatei.brauchbar(puls(1)));
+        assertTrue(WarteDatei.brauchbar("{\"a\":\"x}{\\\"\",\"b\":[1,{\"c\":2}]}"));
+        assertFalse("zwei halbe Zeilen", WarteDatei.brauchbar("{\"art\":\"wert\",\"t\":1{\"art\":\"wert\",\"t\":2}"));
+        assertFalse("zwei Objekte", WarteDatei.brauchbar("{\"a\":1}{\"b\":2}"));
+        assertFalse("Nullbytes", WarteDatei.brauchbar("{\"a\":\"\u0000\u0000\"}"));
+        assertFalse(WarteDatei.brauchbar("{\"a\":\"}"));
     }
 }

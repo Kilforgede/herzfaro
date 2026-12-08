@@ -169,6 +169,23 @@ export function verwirfGerettete() {
     try { nativ.verwirfGerettete(); return true; } catch { return false; }
 }
 
+/** Alles Gerettete steht in der Ablage – die App darf ihre Dateien löschen (ältere App-Fassungen löschten schon beim Lesen). */
+export function geretteteGesichert() {
+    try { nativ?.geretteteGesichert?.(); } catch { /* nichts */ }
+}
+
+/**
+ * Abgeholt ist nicht gesichert: Die App zählt, was die Seite abgeholt hat (gezaehltNativ), und hält es in ihrer Datei bereit, bis die Seite
+ * meldet, dass es in der Ablage steht (meldeGesichert) – stürzt die Seite vorher ab, trägt der nächste Start es nach. null = nicht in der App.
+ */
+export function gezaehltNativ() {
+    try { const n = Number(nativ?.gezaehlt?.()); return Number.isFinite(n) ? n : null; } catch { return null; }
+}
+export function meldeGesichert(stand) {
+    if (stand === null || !Number.isFinite(stand)) return;
+    try { nativ?.gesichert?.(String(stand)); } catch { /* nichts */ }
+}
+
 /** Nur in der App: ist sie von der Akku-Optimierung ausgenommen (null = unbekannt/Browser), und die Systemliste dazu öffnen. */
 export const akkuFrei = () => (nativ?.akkuFrei ? nativ.akkuFrei() : null);
 export const oeffneAkku = () => nativ?.oeffneAkku?.();

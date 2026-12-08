@@ -161,3 +161,31 @@ test('Gerettet: ohne laufende Aufzeichnung wird nur geleert; mit ihr meldet jede
     await trageGeretteteNach(lager, () => { const p = ereignisse.slice(i, i + 10); i += 10; return p; }, { etappe: 20, fortschritt: (e) => meldungen.push(e.anzahl) });
     assert.deepEqual(meldungen, [20, 40, 50]);
 });
+
+test('Gerettet: „gesichert“ erst, wenn alles in der Ablage steht – scheitert das Schreiben, bleibt es bei der App', async () => {
+    // Die App löscht ihre geretteten Dateien erst danach (WarteDatei.Gerettet.fertig) – sonst wären sie bei einem Absturz mitten im
+    // Nachtragen weg (Prüfung 08.12.2026).
+    const { lager } = await laufendeAufzeichnung(10_000, 10_000);
+    const ereignisse = []; for (let t = 11_000; t < 61_000; t += 1000) ereignisse.push(wert(t));
+    let gesichert = 0, i = 0;
+    await trageGeretteteNach(lager, () => { const p = ereignisse.slice(i, i + 10); i += 10; return p; }, { etappe: 20, gesichert: () => gesichert++ });
+    assert.equal(gesichert, 1);
+    const kaputt = (await laufendeAufzeichnung(10_000, 10_000)).lager;
+    kaputt.schreibeStueck = async () => { throw new Error('voll'); };
+    gesichert = 0; i = 0;
+    await assert.rejects(trageGeretteteNach(kaputt, () => { const p = ereignisse.slice(i, i + 10); i += 10; return p; }, { etappe: 20, gesichert: () => gesichert++ }));
+    assert.equal(gesichert, 0);
+    gesichert = 0;
+    await trageGeretteteNach(await new SpeicherLager().oeffne(), () => [], { gesichert: () => gesichert++ });
+    assert.equal(gesichert, 1, 'ohne laufende Aufzeichnung: geleert, die App darf löschen');
+});
+
+test('Gerettet: was die jüngere Aufzeichnung schon gesichert hat, landet nicht in der älteren', async () => {
+    const lager = await new SpeicherLager().oeffne();
+    const alt = await lager.neueAufzeichnung({ beginn: 0, ende: null, status: 'laeuft', unterbrochen: false, marken: [], hat: {} });
+    const neu = await lager.neueAufzeichnung({ beginn: 100_000, ende: null, status: 'laeuft', unterbrochen: false, marken: [], hat: {} });
+    await lager.schreibeStueck(neu.id, 'puls', 0, packePuls([{ t: 150_000, puls: 60, rr: [1000] }]));
+    await trageGeretteteNach(lager, [wert(50_000), wert(150_000), wert(160_000)]);
+    assert.deepEqual((await liesNachrichten(lager, alt.id)).map((n) => n.t), [50_000]);
+    assert.deepEqual((await liesNachrichten(lager, neu.id)).map((n) => n.t), [150_000, 160_000]);
+});

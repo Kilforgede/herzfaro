@@ -20,10 +20,14 @@ export class Rekorder extends Ereignisse {
     #lager; #jetzt; #kopf = null; #abmelden = []; #takt = null; #sichert = Promise.resolve();
     #puffer = { puls: [], lage: [], ekg: [] }; #nr = { puls: 0, lage: 0, ekg: 0 };
 
-    /** @param {{lager:object, jetzt?:()=>number, stueckMs?:number}} o  stueckMs = 0 schaltet den eigenen Takt ab (Tests rufen sichere() selbst) */
-    constructor({ lager, jetzt = () => Date.now(), stueckMs = STUECK_MS }) {
+    /**
+     * @param {{lager:object, jetzt?:()=>number, stueckMs?:number, zaehler?:()=>(number|null)}} o  stueckMs = 0 schaltet den eigenen Takt
+     *   ab (Tests rufen sichere() selbst). zaehler: Zählerstand der Quelle, wenn der Puffer genommen wird (null = gerade nicht gültig) –
+     *   nach gelungenem Sichern kommt er mit dem Ereignis „gesichert“ zurück (Android-App: was abgeholt UND gesichert ist, app.js).
+     */
+    constructor({ lager, jetzt = () => Date.now(), stueckMs = STUECK_MS, zaehler = null }) {
         super();
-        this.#lager = lager; this.#jetzt = jetzt; this.stueckMs = stueckMs;
+        this.#lager = lager; this.#jetzt = jetzt; this.stueckMs = stueckMs; this.zaehler = zaehler;
     }
 
     get laeuft() { return this.#kopf !== null; }
@@ -104,6 +108,8 @@ export class Rekorder extends Ereignisse {
             // steht so vor dem Neueren und wird in der richtigen Reihenfolge geschrieben.
             const voll = this.#puffer;
             this.#puffer = { puls: [], lage: [], ekg: [] };
+            let marke = null;
+            try { marke = this.zaehler?.() ?? null; } catch { /* ohne Zählerstand */ }
             // Die Nummer zählt erst nach gelungenem Schreiben weiter, und Geschriebenes wird aus dem Rest genommen: Scheitert eine Art,
             // kommt nur sie (und was danach kam) zurück in den Puffer – nichts wird doppelt gesichert, keine Nummer geht verloren.
             const schreibe = async (art, packe) => {
@@ -116,6 +122,7 @@ export class Rekorder extends Ereignisse {
                 await schreibe('puls', packePuls);
                 await schreibe('lage', packeLage);
                 await schreibe('ekg', packeEkg);
+                this.melde('gesichert', marke);
             } catch (fehler) {
                 // Ablage voll oder gesperrt: das Stück zurücklegen und melden – weiter aufnehmen, damit beim nächsten Versuch nichts fehlt.
                 this.#puffer = { puls: [...voll.puls, ...this.#puffer.puls], lage: [...voll.lage, ...this.#puffer.lage], ekg: [...voll.ekg, ...this.#puffer.ekg] };
