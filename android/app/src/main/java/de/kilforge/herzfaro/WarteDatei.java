@@ -27,13 +27,17 @@ final class WarteDatei {
     static final String NAME = "wartend.jsonl", STAND = "wartend.stand";
     /** So oft wird fest auf den Speicher geschrieben (fsync) – ein leerer Akku verliert höchstens so viel. */
     static final long FEST_ALLE_MS = 20_000;
-    /** Nur diese Ereignisse braucht die Seite beim Nachtragen (genormter Puls, Merkmal 0x2A37). */
-    static final String PULS = "\"merkmal\":\"00002a37-";
+    /** Nur diese Ereignisse braucht die Seite beim Nachtragen: genormter Puls (0x2A37) und Datenblöcke des Polar-Zusatzes (EKG, Lage). */
+    static final String PULS = "\"merkmal\":\"00002a37-", ZUSATZ = "\"merkmal\":\"fb005c82-";
 
     private final File datei, stand;
     private FileOutputStream aus;
     private Writer schreiber;
-    private long zeilen, abgeholt, festUm;
+    private long zeilen, abgeholt, festUm, standUm;
+    private final ArrayDeque<String> zuletzt = new ArrayDeque<>();   // die zuletzt geschriebenen Zeilen (für den Rückblick beim Kürzen)
+    /** Ab so vielen Zeilen wird gekürzt, sobald nichts mehr wartet; so oft höchstens der Stand geschrieben. */
+    static final int KUERZEN_AB = 3000;
+    static final long STAND_ALLE_MS = 5_000;
 
     WarteDatei(File ordner) {
         datei = new File(ordner, NAME);
@@ -41,11 +45,20 @@ final class WarteDatei {
     }
 
     /**
-     * Liest, was von einem früheren Lauf noch nicht abgeholt war, als JSON-Liste (nur Puls-Nachrichten, höchstens die letzten
-     * hoechstens), und beginnt eine leere Datei. Gibt „[]“ zurück, wenn nichts da war.
+     * Liest, was von einem früheren Lauf noch nicht abgeholt war (nur Puls und Zusatz-Datenblöcke, höchstens die letzten hoechstens,
+     * je Eintrag eine JSON-Zeile in Ankunftsreihenfolge), und beginnt eine leere Datei.
      */
-    synchronized String rette(int hoechstens) {
-        long uebersprungen = liesStand();
+    synchronized ArrayDeque<String> rette(int hoechstens) { return rette(hoechstens, RUECKBLICK); }
+
+    /**
+     * Auch so viele schon abgeholte Zeilen werden noch einmal angeboten: Was die Seite kurz vor dem Einfrieren abholte, lag bis zu
+     * 20 s nur in ihrem Arbeitsspeicher (sie sichert alle 20 s) und war mit ihr weg. Die Seite nimmt nur, was nach ihrem zuletzt
+     * gesicherten Puls liegt (gerettet.js) – doppelt wird nichts. 600 Zeilen sind bei Puls, EKG und Lage gut zwei Minuten.
+     */
+    static final int RUECKBLICK = 600;
+
+    synchronized ArrayDeque<String> rette(int hoechstens, int rueckblick) {
+        long uebersprungen = Math.max(0, liesStand() - rueckblick);
         ArrayDeque<String> uebrig = new ArrayDeque<>();
         if (datei.exists()) {
             try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(datei), StandardCharsets.UTF_8))) {
@@ -54,17 +67,22 @@ final class WarteDatei {
                 while ((zeile = r.readLine()) != null) {
                     if (nr++ < uebersprungen) continue;
                     // Eine halb geschriebene letzte Zeile (Strom weg mitten im Schreiben) ist kein vollständiges JSON – weglassen.
-                    if (!zeile.contains(PULS) || !zeile.startsWith("{") || !zeile.endsWith("}")) continue;
+                    if (!(zeile.contains(PULS) || zeile.contains(ZUSATZ)) || !zeile.startsWith("{") || !zeile.endsWith("}")) continue;
                     uebrig.add(zeile);
                     if (uebrig.size() > hoechstens) uebrig.poll();
                 }
             } catch (IOException e) { /* was sich lesen ließ, bleibt */ }
         }
         beginneLeer();
-        if (uebrig.isEmpty()) return "[]";
+        return uebrig;
+    }
+
+    /** Die nächste Portion als JSON-Liste (höchstens anzahl Einträge) – nach langer Nacht nicht alles in einem riesigen Text. */
+    static String portion(ArrayDeque<String> liste, int anzahl) {
         StringBuilder b = new StringBuilder("[");
-        boolean erstes = true;
-        for (String z : uebrig) { if (!erstes) b.append(','); b.append(z); erstes = false; }
+        synchronized (liste) {
+            for (int i = 0; i < anzahl && !liste.isEmpty(); i++) { if (i > 0) b.append(','); b.append(liste.poll()); }
+        }
         return b.append(']').toString();
     }
 
@@ -76,14 +94,32 @@ final class WarteDatei {
             schreiber.write('\n');
             schreiber.flush();
             zeilen++;
+            zuletzt.add(zeile);
+            if (zuletzt.size() > RUECKBLICK) zuletzt.poll();
             if (jetzt - festUm >= FEST_ALLE_MS) { aus.getFD().sync(); festUm = jetzt; }
         } catch (IOException e) { /* ohne Datei geht es wie bisher nur im Arbeitsspeicher weiter */ }
     }
 
-    /** Die Seite hat anzahl Ereignisse abgeholt (die ältesten); leer = jetzt wartet nichts mehr. */
-    synchronized void abgeholt(int anzahl, boolean leer) {
+    /**
+     * Die Seite hat anzahl Ereignisse abgeholt (die ältesten); leer = jetzt wartet nichts mehr. Die Datei wird erst gekürzt, wenn sie
+     * lang ist und nichts wartet – und behält dann die letzten RUECKBLICK Zeilen (als abgeholt), damit rette() sie noch anbieten kann.
+     * Der Stand wird höchstens alle STAND_ALLE_MS geschrieben; ein älterer Stand bietet beim Retten nur mehr Abgeholtes an.
+     */
+    synchronized void abgeholt(int anzahl, boolean leer, long jetzt) {
         abgeholt += anzahl;
-        if (leer || abgeholt >= zeilen) { beginneLeer(); return; }
+        if (leer && zeilen >= KUERZEN_AB) {
+            ArrayDeque<String> behalten = new ArrayDeque<>(zuletzt);
+            beginneLeer();
+            for (String z : behalten) schreibe(z, jetzt);
+            abgeholt = zeilen;
+            schreibeStand(jetzt);
+            return;
+        }
+        if (jetzt - standUm >= STAND_ALLE_MS) schreibeStand(jetzt);
+    }
+
+    private void schreibeStand(long jetzt) {
+        standUm = jetzt;
         try (Writer w = new OutputStreamWriter(new FileOutputStream(stand, false), StandardCharsets.UTF_8)) { w.write(Long.toString(abgeholt)); }
         catch (IOException e) { /* dann wird beim Retten höchstens schon Abgeholtes noch einmal angeboten – die Seite nimmt nichts doppelt */ }
     }
@@ -95,7 +131,8 @@ final class WarteDatei {
 
     private void beginneLeer() {
         schliesse();
-        zeilen = 0; abgeholt = 0;
+        zeilen = 0; abgeholt = 0; standUm = 0;
+        zuletzt.clear();
         //noinspection ResultOfMethodCallIgnored
         stand.delete();
         try { oeffne(false); } catch (IOException e) { schreiber = null; aus = null; }

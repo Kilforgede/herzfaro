@@ -70,3 +70,44 @@ test('Gerettet: zwei laufende Aufzeichnungen – jede Nachricht in die jüngste,
     assert.deepEqual((await liesNachrichten(lager, neu.id)).map((n) => n.t), [150_000]);
     assert.deepEqual((await liesNachrichten(lager, alt.id)).map((n) => n.t), [50_000]);
 });
+
+// EKG-Block wie vom H10: Messart 0, Zeitstempel (ns, Uhr des Gurts), Blockart 0, je Wert 3 Bytes
+function ekgBlock(zeitNs, anzahl = 73, wert = 100) {
+    const b = Buffer.alloc(10 + anzahl * 3);
+    b.writeUInt8(0, 0); b.writeBigUInt64LE(zeitNs, 1); b.writeUInt8(0, 9);
+    for (let i = 0; i < anzahl; i++) b.writeIntLE(wert, 10 + i * 3, 3);
+    return b.toString('base64');
+}
+const PMD = 'fb005c82-02e7-f387-1cad-8acd2d8df0c8';
+
+test('Gerettet: EKG-Blöcke werden mit der Regel des Empfangs auf die Handy-Uhr umgerechnet und nachgetragen', async () => {
+    const beginn = 1_000_000;
+    const { lager, kopf } = await laufendeAufzeichnung(beginn, beginn + 10_000);
+    const schritt = 73n * 1_000_000_000n / 130n;                 // 73 Werte bei 130 Hz
+    const gurtStart = 5_000_000_000_000n;                          // beliebige Uhr des Gurts
+    const ereignisse = [];
+    for (let i = 0; i < 20; i++) {
+        const ankunft = beginn + 20_000 + Math.round(Number(schritt * BigInt(i)) / 1e6) + 40;   // kommt ~40 ms nach dem letzten Wert an
+        ereignisse.push({ art: 'wert', dienst: 'fb005c80-02e7-f387-1cad-8acd2d8df0c8', merkmal: PMD, wert: ekgBlock(gurtStart + schritt * BigInt(i)), t: ankunft });
+        ereignisse.push(wert(ankunft));
+    }
+    // portionsweise wie aus der App
+    const portionen = [ereignisse.slice(0, 15), ereignisse.slice(15), []];
+    const ergebnis = await trageGeretteteNach(lager, () => portionen.shift() ?? []);
+    assert.equal(ergebnis.ekg, 20);
+    assert.equal(ergebnis.anzahl, 20);
+    const zu = await lager.liesAufzeichnung(kopf.id);
+    assert.equal(zu.hat.ekg, true);
+    const { entpackeEkg } = await import('../app/js/kern/stuecke.js');
+    const bloecke = (await lager.liesStuecke(kopf.id, 'ekg')).flatMap(entpackeEkg);
+    assert.equal(bloecke.length, 20);
+    // der letzte Wert des ersten Blocks liegt an seiner Ankunft (minus 40 ms Weg), die Blöcke schließen lückenlos an
+    const ende0 = bloecke[0].t + bloecke[0].schrittMs * 72;
+    assert.ok(Math.abs(ende0 - (beginn + 20_000 + 40)) <= 2, `Ende erster Block ${ende0}`);
+    assert.ok(bloecke.every((b, i) => i === 0 || Math.abs(b.t - (bloecke[i - 1].t + 73 * bloecke[i - 1].schrittMs)) <= 2), 'lückenlos');
+    assert.ok(bloecke.every((b) => !b.luecke || b === bloecke[0]));
+    // Die App bietet kurz zuvor Abgeholtes noch einmal an (Rückblick): schon Gesichertes kommt nicht doppelt
+    const nochmal = await trageGeretteteNach(lager, ereignisse);
+    assert.deepEqual([nochmal.anzahl, nochmal.ekg], [0, 0]);
+    assert.equal((await lager.liesStuecke(kopf.id, 'ekg')).flatMap(entpackeEkg).length, 20);
+});

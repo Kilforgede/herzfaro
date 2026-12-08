@@ -162,7 +162,7 @@ export default {
     'hinweis.unterbrochen-abgeschlossen.text': 'Sie ist mit dem gesichert, was vorhanden war, und steht im Verlauf.',
     'hinweis.werte-nachgetragen.titel': 'Messwerte nachgetragen',
     'hinweis.werte-nachgetragen.text': 'Die App hatte Messwerte gesichert, die die Seite bei ausgeschaltetem Bildschirm nicht mehr übernehmen konnte. Sie stehen jetzt in der Aufzeichnung.',
-    'hinweis.werte-nachgetragen.zahl': '{n} Messwerte von {von} bis {bis} hatte die App bei ausgeschaltetem Bildschirm gesichert – sie stehen jetzt in der Aufzeichnung (Puls und Schlagabstände; EKG und Lage aus dieser Zeit fehlen).',
+    'hinweis.werte-nachgetragen.zahl': 'Die Messwerte von {von} bis {bis} ({n} Pulswerte, dazu EKG und Lage, soweit sie liefen) hatte die App bei ausgeschaltetem Bildschirm gesichert – sie stehen jetzt in der Aufzeichnung.',
     'mehr.sofort': 'Sofort aufzeichnen, sobald das Gerät verbunden ist',
     'einheit.jeMinute': 'je Minute',
     'aufz.letzteMarke': 'Letzte Marke: {text} um {zeit}',

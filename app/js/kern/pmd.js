@@ -130,3 +130,24 @@ export function verteileZeiten(vorigerNs, blockNs, anzahl, nennrate) {
     if (luecke) return { schrittNs: nennSchritt, ersterNs: blockNs - BigInt(Math.round(nennSchritt * (anzahl - 1))), luecke };
     return { schrittNs, ersterNs: vorigerNs + BigInt(Math.round(schrittNs)), luecke };
 }
+
+/**
+ * Ordnet einen Datenblock zeitlich ein: Uhr des Gurts → Uhr des Handys, und führt den Zustand des Stroms weiter. Gemeinsam für den
+ * Empfang (geraet/bluetooth.js) und das Nachtragen geretteter Blöcke (speicher/gerettet.js), damit beide gleich rechnen.
+ * Die Uhr des Gurts ist nicht lesbar und springt zurück: beim ersten Block (und nach einer Lücke) an die Handy-Uhr angleichen.
+ * Nach einer Lücke bleibt der Versatz aber stehen, wenn die Uhr des Gurts vorwärts lief und der Block damit nicht in der Zukunft
+ * läge: Nach einer Bildschirm-Pause kommen alte Blöcke im Stoß an – ihre Ankunft sagt dann nichts über ihre Zeit.
+ * @param {{vorigerNs:bigint|null, versatzNs:bigint|null}} strom  wird fortgeschrieben
+ * @param {{zeitNs:bigint, werte:Int32Array, kanaele:number}} block  aus leseDatenblock
+ * @param {number} ankunftMs  wann der Block am Handy ankam (ms seit 1970)
+ * @param {number} nennrate  Abtastrate in Hz
+ * @returns {{t:number, werte:Int32Array, schrittMs:number, luecke:boolean}}  t = Zeit des ersten Werts in ms seit 1970
+ */
+export function ordneBlockEin(strom, block, ankunftMs, nennrate) {
+    const zeiten = verteileZeiten(strom.vorigerNs, block.zeitNs, block.werte.length / block.kanaele, nennrate);
+    const jetztNs = BigInt(Math.round(ankunftMs)) * 1_000_000n;
+    if (strom.versatzNs === null || strom.versatzNs === undefined) strom.versatzNs = jetztNs - block.zeitNs;
+    else if (zeiten.luecke && (block.zeitNs <= strom.vorigerNs || block.zeitNs + strom.versatzNs > jetztNs + 1_000_000_000n)) strom.versatzNs = jetztNs - block.zeitNs;
+    strom.vorigerNs = block.zeitNs;
+    return { t: Number((zeiten.ersterNs + strom.versatzNs) / 1_000_000n), werte: block.werte, schrittMs: zeiten.schrittNs / 1e6, luecke: zeiten.luecke };
+}

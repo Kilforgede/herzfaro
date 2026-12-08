@@ -9,7 +9,7 @@ import { Zeitordner } from '../kern/nachordnen.js';
 const NACHHOLEN_AB = 5;        // ab so vielen gestauten Nachrichten zeigt die Oberfläche, dass nachgeholt wird
 import {
     PMD_DIENST, PMD_STEUERUNG, PMD_DATEN, MESSART, EKG_RATE,
-    leseFaehigkeiten, befehlStartEkg, befehlStartLage, befehlStopp, leseSteuerAntwort, leseDatenblock, verteileZeiten,
+    leseFaehigkeiten, befehlStartEkg, befehlStartLage, befehlStopp, leseSteuerAntwort, leseDatenblock, ordneBlockEin,
 } from '../kern/pmd.js';
 
 export const bluetoothVorhanden = () => typeof navigator !== 'undefined' && !!navigator.bluetooth;
@@ -452,25 +452,13 @@ export class BluetoothGurt extends Quelle {
         const strom = this.#strom[block.messart];
         if (!strom) return;
         if (!block.werte) { this.melde('hinweis', { art: 'zusatz-unlesbar', text: block.grund }); return; }
-        const anzahl = block.werte.length / block.kanaele;
-        const zeiten = verteileZeiten(strom.vorigerNs, block.zeitNs, anzahl, strom.rate);
-        // Die Uhr des Gurts ist nicht lesbar und springt zurück: beim ersten Block (und nach einer Lücke) an die Handy-Uhr angleichen.
-        // Nach einer Lücke bleibt der Versatz aber stehen, wenn die Uhr des Gurts vorwärts lief und der Block damit nicht in der Zukunft
-        // läge: Nach einer Bildschirm-Pause kommen alte Blöcke im Stoß an – ihre Ankunft sagt dann nichts über ihre Zeit.
-        const jetztNs = BigInt(Math.round(Number.isFinite(ankunft) ? ankunft : this.#jetzt())) * 1_000_000n;
+        // Zeitlich einordnen (kern/pmd.js ordneBlockEin – dieselbe Regel gilt beim Nachtragen geretteter Blöcke).
         const vorher = strom.versatzNs;
-        if (strom.versatzNs === null) strom.versatzNs = jetztNs - block.zeitNs;
-        else if (zeiten.luecke && (block.zeitNs <= strom.vorigerNs || block.zeitNs + strom.versatzNs > jetztNs + 1_000_000_000n)) strom.versatzNs = jetztNs - block.zeitNs;
+        const eingeordnet = ordneBlockEin(strom, block, Number.isFinite(ankunft) ? ankunft : this.#jetzt(), strom.rate);
         // Fürs technische Protokoll: wann und um wie viel die Zeit von EKG/Lage an die Handy-Uhr angeglichen wurde (Fehlersuche bei
         // Zeiten außerhalb der Aufzeichnung). Kein Hinweis an die Person.
         if (strom.versatzNs !== vorher) this.melde('technik', { text: `${block.messart === MESSART.EKG ? 'ekg' : 'lage'} Zeit angeglichen`
             + (vorher === null ? '' : `, Sprung ${Math.round(Number(strom.versatzNs - vorher) / 1e9)} s`) + (Number.isFinite(ankunft) ? ', Ankunft nativ' : '') });
-        strom.vorigerNs = block.zeitNs;
-        this.melde(block.messart === MESSART.EKG ? 'ekg' : 'lage', {
-            t: Number((zeiten.ersterNs + strom.versatzNs) / 1_000_000n),
-            werte: block.werte,
-            schrittMs: zeiten.schrittNs / 1e6,
-            luecke: zeiten.luecke,
-        });
+        this.melde(block.messart === MESSART.EKG ? 'ekg' : 'lage', eingeordnet);
     }
 }

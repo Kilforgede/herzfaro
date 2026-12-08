@@ -156,8 +156,8 @@ export function baueBluetooth(bruecke) {
 }
 
 /**
- * Nur in der App, einmal beim Start: Ereignisse, die ein früherer Lauf der App nicht mehr an die Seite geben konnte (App beendet oder
- * Akku leer, während die Seite eingefroren war – MainActivity/WarteDatei). Danach gibt die App nichts mehr heraus. Im Browser: [].
+ * Nur in der App, beim Start: die nächste Portion der Ereignisse, die ein früherer Lauf der App nicht mehr an die Seite geben konnte
+ * (App beendet oder Akku leer, während die Seite eingefroren war – MainActivity/WarteDatei). [] = nichts (mehr) da; im Browser immer [].
  */
 export function holeGerettete() {
     try { const liste = JSON.parse(nativ?.gerettete?.() ?? '[]'); return Array.isArray(liste) ? liste : []; } catch { return []; }

@@ -51,6 +51,8 @@ export class SpeicherLager {
         const anfang = `${id}|${art}|`;
         return [...this.#stuecke.entries()].filter(([k]) => k.startsWith(anfang)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([, d]) => d);
     }
+
+    async liesLetztesStueck(id, art) { return (await this.liesStuecke(id, art)).at(-1) ?? null; }
 }
 
 const fertig = (anfrage) => new Promise((ok, nein) => { anfrage.onsuccess = () => ok(anfrage.result); anfrage.onerror = () => nein(anfrage.error); });
@@ -127,6 +129,12 @@ export class BrowserLager {
     async liesStuecke(id, art) {
         const alle = await fertig(this._ablage('stuecke').objectStore('stuecke').getAll(IDBKeyRange.bound([id, art, 0], [id, art, Number.MAX_SAFE_INTEGER])));
         return alle.map((eintrag) => eintrag.daten);
+    }
+
+    /** Nur das jüngste Stück einer Art (oder null) – ohne eine ganze Nacht EKG zu lesen. */
+    async liesLetztesStueck(id, art) {
+        const zeiger = await fertig(this._ablage('stuecke').objectStore('stuecke').openCursor(IDBKeyRange.bound([id, art, 0], [id, art, Number.MAX_SAFE_INTEGER]), 'prev'));
+        return zeiger ? zeiger.value.daten : null;
     }
 }
 

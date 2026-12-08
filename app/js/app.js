@@ -103,7 +103,7 @@ class App extends Ereignisse {
         const frei = await nimmSperre();
         // Android-App: Werte, die die App bei eingefrorener Seite gesammelt und vor ihrem Ende in eine Datei gerettet hat, kommen in die
         // Aufzeichnung, die dabei lief – vor dem Abschließen, damit deren Ende stimmt (speicher/gerettet.js).
-        const gerettet = frei ? await trageGeretteteNach(this.lager, holeGerettete()).catch(() => null) : null;
+        const gerettet = frei ? await trageGeretteteNach(this.lager, holeGerettete).catch(() => null) : null;
         const unterbrochene = frei ? await schliesseOffeneAb(this.lager).catch(() => 0) : 0;
         frei?.();
         this.rekorder = new Rekorder({ lager: this.lager });
@@ -121,7 +121,7 @@ class App extends Ereignisse {
         } catch {}
         await this.merkeBestand();
         if (gerettet?.anzahl > 0) {
-            this._notiere('nachgetragen', `${gerettet.anzahl} Nachrichten ${uhrzeit(gerettet.von)}–${uhrzeit(gerettet.bis)}`);
+            this._notiere('nachgetragen', `${gerettet.anzahl} Nachrichten, ${gerettet.ekg} EKG- und ${gerettet.lage} Lage-Blöcke ${uhrzeit(gerettet.von)}–${uhrzeit(gerettet.bis)}`);
             this.hinweis('werte-nachgetragen', t('hinweis.werte-nachgetragen.zahl', { n: zahl(gerettet.anzahl), von: uhrzeit(gerettet.von), bis: uhrzeit(gerettet.bis) }));
         }
         if (unterbrochene) {

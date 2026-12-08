@@ -162,7 +162,7 @@ export default {
     'hinweis.unterbrochen-abgeschlossen.text': 'It is saved with what was there and appears in the history.',
     'hinweis.werte-nachgetragen.titel': 'Readings added afterwards',
     'hinweis.werte-nachgetragen.text': 'The app had kept readings that the page could not take over while the screen was off. They are now in the recording.',
-    'hinweis.werte-nachgetragen.zahl': 'The app had kept {n} readings from {von} to {bis} while the screen was off – they are now in the recording (heart rate and beat-to-beat intervals; ECG and posture from that time are missing).',
+    'hinweis.werte-nachgetragen.zahl': 'The app had kept the readings from {von} to {bis} ({n} heart-rate readings, plus ECG and posture where they were running) while the screen was off – they are now in the recording.',
     'mehr.sofort': 'Record as soon as the device is connected',
     'einheit.jeMinute': 'per minute',
     'aufz.letzteMarke': 'Last marker: {text} at {zeit}',

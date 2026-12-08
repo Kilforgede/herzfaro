@@ -266,14 +266,14 @@ public final class MainActivity extends Activity {
     private static volatile int wartendJetzt, abgeholtSeither;
     // Dieselben wartenden Ereignisse in einer Datei (WarteDatei) – und was ein früherer Lauf darin zurückließ, für die Seite.
     private WarteDatei warteDatei;
-    private volatile String gerettet = "[]";
+    private java.util.ArrayDeque<String> gerettet = new java.util.ArrayDeque<>();
 
     /** Für das Protokoll: „wartend N, abgeholt M“ – und setzt den Zähler der abgeholten zurück. */
     static String uebergabe() { String text = "wartend " + wartendJetzt + ", abgeholt " + abgeholtSeither; abgeholtSeither = 0; return text; }
 
     private void sende(String ereignisJson) {
         synchronized (wartend) {
-            if (wartend.size() >= HOECHSTENS_WARTEND) { wartend.poll(); verworfen++; if (warteDatei != null) warteDatei.abgeholt(1, false); }
+            if (wartend.size() >= HOECHSTENS_WARTEND) { wartend.poll(); verworfen++; if (warteDatei != null) warteDatei.abgeholt(1, false, System.currentTimeMillis()); }
             wartend.add(ereignisJson);
             if (warteDatei != null) warteDatei.schreibe(ereignisJson, System.currentTimeMillis());
             wartendJetzt = wartend.size();
@@ -299,9 +299,9 @@ public final class MainActivity extends Activity {
     // ───────────────────────── Brücke ─────────────────────────
 
     private final class Bruecke {
-        /** Einmal nach dem Start: was ein früherer Lauf nicht mehr abgeben konnte (JSON-Liste der Puls-Nachrichten), danach „[]“. */
+        /** Nach dem Start: was ein früherer Lauf nicht mehr abgeben konnte, portionsweise als JSON-Liste – „[]“, wenn nichts mehr da ist. */
         @JavascriptInterface
-        public String gerettete() { String g = gerettet; gerettet = "[]"; return g; }
+        public String gerettete() { return WarteDatei.portion(gerettet, 2000); }
 
         /** Gibt alle wartenden Ereignisse als JSON-Liste zurück und leert die Warteschlange. */
         @JavascriptInterface
@@ -314,7 +314,7 @@ public final class MainActivity extends Activity {
                 while (!wartend.isEmpty() && anzahl < 2000) { if (!erstes) b.append(','); b.append(wartend.poll()); erstes = false; anzahl++; }
                 abgeholtSeither += anzahl;
                 wartendJetzt = wartend.size();
-                if (anzahl > 0 && warteDatei != null) warteDatei.abgeholt(anzahl, wartend.isEmpty());
+                if (anzahl > 0 && warteDatei != null) warteDatei.abgeholt(anzahl, wartend.isEmpty(), System.currentTimeMillis());
                 if (verworfen > 0) { android.util.Log.w("HerzfaroFunk", "Warteschlange voll, verworfen: " + verworfen); verworfen = 0; }
             }
             return b.append(']').toString();
