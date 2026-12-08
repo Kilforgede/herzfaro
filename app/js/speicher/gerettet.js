@@ -26,7 +26,7 @@ function ausBase64(text) {
 
 /** Leerer Stand für ordneEin: gelesene Nachrichten und Blöcke, dazu der Zustand von EKG- und Lage-Strom. */
 export function neuerStand() {
-    return { puls: [], ekg: [], lage: [], strom: { [MESSART.EKG]: { vorigerNs: null, versatzNs: null }, [MESSART.LAGE]: { vorigerNs: null, versatzNs: null } } };
+    return { puls: [], ekg: [], lage: [], angleich: {}, strom: { [MESSART.EKG]: { vorigerNs: null, versatzNs: null, epoche: 0 }, [MESSART.LAGE]: { vorigerNs: null, versatzNs: null, epoche: 0 } } };
 }
 
 /**
@@ -46,8 +46,13 @@ export function ordneEin(stand, ereignisse) {
             let block = null;
             try { block = leseDatenblock(dv); } catch { block = null; }
             if (!block?.werte || !(block.messart in stand.strom)) continue;
-            const ekg = block.messart === MESSART.EKG;
-            (ekg ? stand.ekg : stand.lage).push(ordneBlockEin(stand.strom[block.messart], block, e.t, ekg ? EKG_RATE : LAGE_RATE));
+            const ekg = block.messart === MESSART.EKG, strom = stand.strom[block.messart], vorher = strom.versatzNs;
+            const b = ordneBlockEin(strom, block, e.t, ekg ? EKG_RATE : LAGE_RATE);
+            // Epoche: wie oft die Uhr des Gurts neu an die des Handys gelegt wurde (nach einer Lücke). Bis zum ersten Mal hängt die Zeit
+            // daran, an welchem Block man anfing – live war das ein anderer als hier (angleichen() in schreibeEtappe).
+            if (vorher !== null && vorher !== undefined && strom.versatzNs !== vorher) strom.epoche++;
+            b.epoche = strom.epoche;
+            (ekg ? stand.ekg : stand.lage).push(b);
         }
     }
     return stand;
@@ -99,7 +104,43 @@ export async function trageGeretteteNach(lager, quelle, { etappe = ETAPPE, forts
 
 const ETAPPE = 20_000;
 
+/**
+ * EKG- und Lage-Blöcke tragen die Uhr des Gurts; auf die Handy-Uhr legt sie der erste Block eines Stroms (kern/pmd.js ordneBlockEin).
+ * Live war das der erste Block der Sitzung, hier der erste gerettete – je nach Ankunft und Gangunterschied der Uhren liegen die Zeiten
+ * dann bis zu ein, zwei Sekunden auseinander, und an der Naht käme schon Gesichertes doppelt oder Neues fiele weg (Prüfung 08.12.2026).
+ * Abhilfe: Die App bietet kurz zuvor Abgeholtes noch einmal an (WarteDatei.RUECKBLICK). Die letzten gesicherten Blöcke werden darin
+ * am Inhalt wiedergefunden, und alle Blöcke bis zum ersten neuen Anlegen der Uhr werden um den Unterschied verschoben.
+ */
+const VERGLEICH = 3, SUCHE = 3000, HOECHSTENS_VERSCHIEBEN_MS = 10_000;
+async function angleichen(lager, stand, laufend) {
+    for (const [art, packe, entpacke] of [['ekg', packeEkg, entpackeEkg], ['lage', packeLage, entpackeLage]]) {
+        if (stand.angleich[art] === undefined && stand[art].length) {
+            stand.angleich[art] = 0;
+            const zeichen = art === 'ekg' ? (b) => Array.from(b.werte).join(',') : (e) => `${e.x},${e.y},${e.z},${e.bewegung}`;
+            const gerettet = stand[art].slice(0, SUCHE).filter((b) => b.epoche === 0);
+            let roh = null;
+            for (const kopf of laufend) {
+                const letztes = await lager.liesLetztesStueck(kopf.id, art);
+                const ziel = letztes ? entpacke(letztes).slice(-VERGLEICH) : [];
+                if (!ziel.length) continue;
+                roh = roh || gerettet.map((b) => zeichen(entpacke(packe([b]))[0]));      // wie gespeichert (gerundet, gepackt)
+                // Nur eine eindeutige Fundstelle zählt (ruhige Lage oder ein flaches Signal ergeben gleiche Blöcke – dann bleibt es wie es ist).
+                const muster = ziel.map(zeichen), fund = [];
+                for (let i = 0; i + muster.length <= roh.length && fund.length < 2; i++) if (muster.every((m, k) => roh[i + k] === m)) fund.push(i);
+                if (fund.length === 1) {
+                    const unterschied = ziel.at(-1).t - gerettet[fund[0] + muster.length - 1].t;
+                    if (Math.abs(unterschied) <= HOECHSTENS_VERSCHIEBEN_MS) stand.angleich[art] = unterschied;
+                }
+                if (stand.angleich[art]) break;
+            }
+        }
+        const um = stand.angleich[art];
+        if (um) for (const b of stand[art]) if (b.epoche === 0 && !b.angeglichen) { b.t += um; b.angeglichen = true; }
+    }
+}
+
 async function schreibeEtappe(lager, stand, laufend, ergebnis) {
+    await angleichen(lager, stand, laufend);
     for (const art of ['puls', 'ekg', 'lage']) stand[art].sort((a, b) => a.t - b.t);
     for (const [nr, kopf] of laufend.entries()) {
         const bisNaechste = nr > 0 ? laufend[nr - 1].beginn : Infinity;
@@ -115,7 +156,7 @@ async function schreibeEtappe(lager, stand, laufend, ergebnis) {
             const dazu = stand[art].filter((x) => x.t > ab && x.t < bisNaechste && !x.genommen);
             if (!dazu.length) continue;
             for (const x of dazu) x.genommen = true;
-            const rein = dazu.map(({ genommen, ...x }) => x);
+            const rein = dazu.map(({ genommen, epoche, angeglichen, ...x }) => x);
             for (let i = 0; i < rein.length; i += JE_STUECK[art]) {
                 await lager.schreibeStueck(kopf.id, art, await lager.naechsteNummer(kopf.id, art), packe(rein.slice(i, i + JE_STUECK[art])));
             }

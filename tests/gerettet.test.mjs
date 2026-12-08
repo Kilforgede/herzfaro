@@ -189,3 +189,27 @@ test('Gerettet: was die jüngere Aufzeichnung schon gesichert hat, landet nicht 
     assert.deepEqual((await liesNachrichten(lager, alt.id)).map((n) => n.t), [50_000]);
     assert.deepEqual((await liesNachrichten(lager, neu.id)).map((n) => n.t), [150_000, 160_000]);
 });
+
+test('Gerettet: EKG an der Naht – live anders an die Handy-Uhr gelegt als beim Retten: nichts doppelt, nichts fehlt', async () => {
+    const { ordneBlockEin, leseDatenblock, MESSART, EKG_RATE } = await import('../app/js/kern/pmd.js');
+    const { packeEkg, entpackeEkg } = await import('../app/js/kern/stuecke.js');
+    const beginn = 1_000_000, schritt = 73n * 1_000_000_000n / 130n, gurtStart = 5_000_000_000_000n;
+    const ereignisse = [];
+    for (let i = 0; i < 60; i++) {
+        // jeder Block mit anderem Inhalt (wie echtes EKG), Ankunft mit Schwankung
+        const ankunft = beginn + 1_000 + Math.round(Number(schritt * BigInt(i)) / 1e6) + 40 + ((i * 37) % 90);
+        ereignisse.push({ art: 'wert', merkmal: PMD, wert: ekgBlock(gurtStart + schritt * BigInt(i), 73, 100 + i), t: ankunft });
+    }
+    // Live: ab Block 0 an die Handy-Uhr gelegt, Block 0–39 gesichert – der erste Block kam 80 ms später als „üblich“ (Versatz anders)
+    const lager = await new SpeicherLager().oeffne();
+    const kopf = await lager.neueAufzeichnung({ beginn, ende: null, status: 'laeuft', unterbrochen: false, marken: [], hat: {} });
+    const strom = { vorigerNs: null, versatzNs: null };
+    const live = ereignisse.slice(0, 40).map((e, i) => ordneBlockEin(strom, leseDatenblock(new DataView(Uint8Array.from(Buffer.from(e.wert, 'base64')).buffer)), e.t + (i === 0 ? 80 : 0), EKG_RATE));
+    await lager.schreibeStueck(kopf.id, 'ekg', 0, packeEkg(live));
+    // Gerettet: ab Block 34 (Rückblick), anders verankert
+    await trageGeretteteNach(lager, ereignisse.slice(34));
+    const bloecke = (await lager.liesStuecke(kopf.id, 'ekg')).flatMap(entpackeEkg);
+    assert.equal(bloecke.length, 60, 'jeder Block genau einmal');
+    assert.deepEqual(bloecke.map((b) => b.werte[0]), Array.from({ length: 60 }, (_, i) => 100 + i));
+    assert.ok(bloecke.every((b, i) => i === 0 || Math.abs(b.t - (bloecke[i - 1].t + 73 * bloecke[i - 1].schrittMs)) <= 2), 'lückenlos an der Naht');
+});
