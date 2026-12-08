@@ -1,9 +1,9 @@
 # Herzfaro
 
-Ein Herz-Tagebuch als Web-App für Herzfrequenz-Sensoren mit Bluetooth – Brustgurte wie der Polar H10 und alle Geräte, die den
-genormten Bluetooth-Herzfrequenz-Dienst sprechen. Herzfaro zeichnet Puls und Schlag-zu-Schlag-Abstände auf (beim H10 auch EKG und
-Lage), führt durch Messungen wie „Liegen und Stehen“, zeigt Messwerte und Messgüte und erstellt einen sachlichen Messbericht zum
-Ausdrucken.
+Ein Herz-Tagebuch als Web-App und Android-App für Herzfrequenz-Sensoren mit Bluetooth – Brustgurte wie der Polar H10 und alle Geräte,
+die den genormten Bluetooth-Herzfrequenz-Dienst sprechen. Herzfaro zeichnet Puls und Schlag-zu-Schlag-Abstände auf (beim H10 auch EKG
+und Lage), führt durch Messungen wie „Liegen und Stehen“, zeichnet auf Wunsch 24 oder 48 Stunden oder eine Nacht auf (mit geschätzter
+Liegezeit und geschätzten Schlafphasen), zeigt Messwerte und Messgüte und erstellt einen sachlichen Messbericht zum Ausdrucken.
 
 **Ausprobieren:** <https://herzfaro.kilforge.de/> – auch ohne Gurt mit dem Übungs-Sensor.
 
@@ -53,7 +53,7 @@ npm test           # nur die Tests (node --test)
 | `app/js/texte/` | alle Texte, Deutsch und Englisch |
 | `android/` | Android-App: WebView um `app/`, natives Bluetooth über eine Brücke (`app/js/geraet/android-bruecke.js`), Dienst für Messungen bei ausgeschaltetem Bildschirm; ohne Internet-Berechtigung |
 | `tests/` | Tests für `node --test` – Gerät und Browser sind Attrappen |
-| `tools/` | lokaler Server, Prüfung, Erzeugen von Farbsätzen, Symbolen und gesprochenen Ansagen |
+| `tools/` | lokaler Server, Prüfung, Erzeugen von Farbsätzen, Symbolen und gesprochenen Ansagen; `tools/schlafmodell/`: Training und Prüfung des Schlafphasen-Modells |
 
 Beiträge sind willkommen. Bitte die Grundsätze oben beachten – insbesondere: keine Deutung von Messwerten, keine Netzaufrufe mit
 Messdaten, jedes neue Verfahren mit Quelle in `wissenschaft.md` und mit Tests, jeder Text in beiden Sprachen.
@@ -66,14 +66,18 @@ Herzfaro steht unter der **GNU General Public License, Version 3** ([`LICENSE`](
   ([`app/schrift/OFL.txt`](app/schrift/OFL.txt)).
 - Gesprochene Ansagen und Meditationen: lokal erzeugt mit Qwen3-TTS (Apache 2.0) aus einer synthetisch entworfenen Stimme (keine
   echte Person); Texte und Skripte in `tools/stimme/`.
+- Schlafphasen-Modell (`app/daten/schlafmodell.json`): eigenes Modell, trainiert an der
+  [HMC Sleep Staging Database 1.1](https://doi.org/10.13026/t79q-fr32) (Alvarez-Estevez & Rijsman 2022, PhysioNet, CC BY 4.0);
+  Werkzeuge in `tools/schlafmodell/`, Verfahren und Genauigkeit in `tools/notes/wissenschaft.md`.
 
 ---
 
 ## English
 
-Herzfaro is a heart diary as a web app for Bluetooth heart rate sensors – chest straps such as the Polar H10 and any device speaking
-the standard Bluetooth Heart Rate Service. It records heart rate and beat-to-beat intervals (with the H10 also ECG and posture), guides
-through measurements such as “lying and standing”, shows values and signal quality and produces a factual report for printing.
+Herzfaro is a heart diary as a web app and Android app for Bluetooth heart rate sensors – chest straps such as the Polar H10 and any
+device speaking the standard Bluetooth Heart Rate Service. It records heart rate and beat-to-beat intervals (with the H10 also ECG and
+posture), guides through measurements such as “lying and standing”, can record for 24 or 48 hours or overnight (with estimated time
+lying still and estimated sleep stages), shows values and signal quality and produces a factual report for printing.
 
 - **Measures and documents, never interprets** – values with their method, no thresholds, no disease names, no alarms. **Not a
   medical device.**
@@ -85,4 +89,5 @@ through measurements such as “lying and standing”, shows values and signal q
 
 Run `npm start` (http://localhost:8140) and `npm run pruef`. The user interface is available in German and English.
 
-Licensed under the **GNU GPL v3**. Font: Atkinson Hyperlegible, SIL OFL 1.1.
+Licensed under the **GNU GPL v3**. Font: Atkinson Hyperlegible, SIL OFL 1.1. Sleep stage model trained on the
+[HMC Sleep Staging Database 1.1](https://doi.org/10.13026/t79q-fr32) (Alvarez-Estevez & Rijsman 2022, PhysioNet, CC BY 4.0).
