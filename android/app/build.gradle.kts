@@ -12,8 +12,16 @@ android {
         applicationId = "de.kilforge.herzfaro"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.6"
+        versionCode = 4
+        versionName = "0.7"
+        // Nur die APK zum Herunterladen von kilforge.de (tools/apk/bauen.sh: -PherzfaroDownload=ja) zeigt in „Mehr“ den Knopf
+        // „Nach Update suchen“ (öffnet die Download-Seite im Browser – die App selbst bleibt ohne Internet, Nutzer #33 a).
+        // Die F-Droid-Fassung baut ohne – dort aktualisiert F-Droid.
+        buildConfigField("boolean", "UPDATE_SEITE", if (project.findProperty("herzfaroDownload") == "ja") "true" else "false")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     buildTypes {

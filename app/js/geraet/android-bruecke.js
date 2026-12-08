@@ -190,6 +190,9 @@ export function meldeGesichert(stand) {
 /** Nur in der App: ist sie von der Akku-Optimierung ausgenommen (null = unbekannt/Browser), und die Systemliste dazu öffnen. */
 export const akkuFrei = () => (nativ?.akkuFrei ? nativ.akkuFrei() : null);
 export const oeffneAkku = () => nativ?.oeffneAkku?.();
+// APK von kilforge.de: ihre Fassung – dann gibt es in „Mehr“ den Knopf „Nach Update suchen“ (ein Verweis auf die Download-Seite,
+// den die App im Browser öffnet). F-Droid-Fassung und Browser: leer.
+export const updateFassung = () => { try { return nativ?.updateFassung ? String(nativ.updateFassung() || '') : ''; } catch { return ''; } };
 
 /** Speichert eine Datei über die App (die WebView kann keine Downloads). @returns {boolean} true, wenn die App es übernommen hat */
 /**

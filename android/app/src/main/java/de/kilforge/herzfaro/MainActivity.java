@@ -443,6 +443,10 @@ public final class MainActivity extends Activity {
             });
         }
 
+        /** APK von kilforge.de: ihre Fassung (die Seite zeigt dann „Nach Update suchen“); F-Droid-Fassung: leer. */
+        @JavascriptInterface
+        public String updateFassung() { return BuildConfig.UPDATE_SEITE ? BuildConfig.VERSION_NAME : ""; }
+
         /** Ist Herzfaro von der Akku-Optimierung ausgenommen? Sonst beenden manche Handys auch Dienste mit Benachrichtigung. */
         @JavascriptInterface
         public boolean akkuFrei() {

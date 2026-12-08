@@ -104,6 +104,7 @@ button { font: inherit; color: inherit; }
     border: 0; border-radius: var(--knopf-rund, var(--rund)); background: var(--aktion); color: var(--aktion-tinte);
     font-weight: 700; font-size: 19px; cursor: pointer; text-align: center; }
 .knopf:active { transform: translateY(1px); }
+a.knopf { text-decoration: none; }
 .knopf[disabled] { opacity: 0.55; cursor: default; }
 .knopf.still { background: none; color: var(--tinte); border: 2px solid var(--tinte); min-height: var(--ziel); font-size: 17px; }
 .knopf.schmal { width: auto; min-height: var(--ziel); font-size: 17px; padding: 8px 18px; }

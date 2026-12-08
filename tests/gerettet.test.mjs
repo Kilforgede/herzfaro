@@ -213,3 +213,14 @@ test('Gerettet: EKG an der Naht – live anders an die Handy-Uhr gelegt als beim
     assert.deepEqual(bloecke.map((b) => b.werte[0]), Array.from({ length: 60 }, (_, i) => 100 + i));
     assert.ok(bloecke.every((b, i) => i === 0 || Math.abs(b.t - (bloecke[i - 1].t + 73 * bloecke[i - 1].schrittMs)) <= 2), 'lückenlos an der Naht');
 });
+
+test('Abschließen beim Beenden war gescheitert (beendet vermerkt): beim nächsten Start nicht „unterbrochen“, Ende wie beendet', async () => {
+    const beginn = 2_000_000;
+    const { lager, kopf } = await laufendeAufzeichnung(beginn, beginn + 60_000);
+    await lager.aendereAufzeichnung(kopf.id, { beendet: true, ende: beginn + 61_500 });
+    assert.equal(await schliesseOffeneAb(lager), 1);
+    const zu = await lager.liesAufzeichnung(kopf.id);
+    assert.equal(zu.status, 'fertig');
+    assert.equal(zu.unterbrochen, false, 'nicht zum Weitermachen anbieten');
+    assert.equal(zu.ende, beginn + 61_500);
+});

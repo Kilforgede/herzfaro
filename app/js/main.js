@@ -1,6 +1,6 @@
 // Herzspur – Einstieg. Baut das Gerüst (Kopf, Hinweise, Ansicht, Fußleiste) und zeigt die Ansicht, die der Zustand verlangt.
 // Der Zustand und alle Handlungen liegen in app.js; die Ansichten in ui/ansicht-*.js.
-import { inAndroidApp } from './geraet/android-bruecke.js';     // zuerst: bildet in der Android-App navigator.bluetooth nach
+import { inAndroidApp, updateFassung } from './geraet/android-bruecke.js';     // zuerst: bildet in der Android-App navigator.bluetooth nach
 import './ergaenzungen.js';                                    // gleich danach: fehlende Funktionen älterer Browser
 import { el, fuelle, setzeText } from './ui/dom.js';
 import { zeichenSpur, symbol, stilBild } from './ui/zeichen.js';
@@ -119,6 +119,7 @@ function ansichtMehr() {
             el('ul', { class: 'schalt-liste' }, schalter('anspannung', 'mehr.anspannung', { text: t('mehr.anspannung.text') })),
             app.einstellungen.anspannung && anspannungVerlauf()),
         abschnittSichern(),
+        updateAbschnitt(),
         abschnitt(t('mehr.ueber.titel'),
             el('p', { class: 'lauf', text: t('mehr.ueber.text') }),
             el('p', { class: 'lauf', text: t('start.privat') }),
@@ -155,6 +156,16 @@ document.fonts?.ready.then(() => werte());      // Kurven noch einmal zeichnen, 
 app.starte().then(() => {
     if ('serviceWorker' in navigator && !inAndroidApp) navigator.serviceWorker.register('sw.js').catch(() => {});
 });
+
+// „Mehr“ → Nach Update suchen (nur die APK von kilforge.de, Nutzer #33 a): ein Verweis auf die Download-Seite. Die App öffnet ihn im
+// Browser des Handys (MainActivity: fremde Adressen gehen nach draußen) – sie selbst hat keine Internet-Berechtigung und fragt nichts ab.
+function updateAbschnitt() {
+    const fassung = updateFassung();
+    if (!fassung) return null;
+    return el('section', { class: 'block' }, el('h2', { class: 'unter', style: 'margin-bottom:10px', text: t('mehr.update.titel') }),
+        el('p', { class: 'lauf', text: t('mehr.update.text', { fassung }) }),
+        el('a', { class: 'knopf still', href: t('mehr.update.adresse'), target: '_blank', rel: 'noopener noreferrer', text: t('mehr.update.knopf') }));
+}
 
 // „Mehr“ → Anspannung: Verlauf über Tage (kern/anspannung.js: tagesVerlauf) – nur echte Aufzeichnungen, nicht der Übungs-Sensor.
 function anspannungVerlauf() {

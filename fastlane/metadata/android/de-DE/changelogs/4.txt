@@ -1,0 +1,1 @@
+Robusteres Beginnen und Beenden von Aufzeichnungen (zweimal getippt, Verbindung beim Beginnen verloren, Speicher voll beim Abschließen).

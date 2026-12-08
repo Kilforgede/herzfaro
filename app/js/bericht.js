@@ -21,7 +21,7 @@ import { phasenImZeitraum } from './kern/schlafphasen.js';
 import { schlafUebersicht, MINDEST_MS as SCHLAF_AB_MS, RUHE_NACHT_MG, UNTERBRECHUNG_MS } from './kern/schlaf.js';
 import { stundenUebersicht, laengsterAbstand, pulsGrenzen, STUNDEN_AB_MS, PULS_UEBER, PULS_UNTER, GRENZ_ARTEN } from './kern/stunden.js';
 
-export const FASSUNG = '0.6 (2026-12-08)';   // Datum in ISO-Schreibweise: in jeder Sprache eindeutig
+export const FASSUNG = '0.7 (2026-12-08)';   // Datum in ISO-Schreibweise: in jeder Sprache eindeutig
 
 const rund = (w) => zahl(Math.round(w));
 const mitVorzeichen = (w) => (Math.round(w) >= 0 ? '+' : '−') + zahl(Math.abs(Math.round(w)));

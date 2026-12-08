@@ -97,6 +97,8 @@ class App extends Ereignisse {
     protokoll = [];            // technisches Protokoll dieser Sitzung: { t, was, mehr }
     #takt = null;
     #gibSperreFrei = null;
+    #sperreKommt = false;      // die Sperre wird gerade genommen (_nimmSperre)
+    #endet = null;             // beendeAufzeichnung läuft (Abschließen dauert) – ein zweiter Aufruf wartet darauf
     #startet = false;          // eine Meditation oder geführte Messung wird gerade begonnen
     bekannt = null;            // Android-App: das zuletzt benutzte Gerät (getDevices) für „Mit … verbinden“
     fortsetzbar = null;        // Kopf einer eben unterbrochenen Aufzeichnung, die weiterlaufen kann (Seite neu geladen)
@@ -562,11 +564,11 @@ class App extends Ereignisse {
             await this.rekorder.setzeMarke(leiste.titel, beginn).catch(() => {});
         } else if (this.verbunden) {
             if (this.zeichnetAuf) await this.beendeAufzeichnung();    // die laufende Aufzeichnung wird gesichert, die Meditation bekommt eine eigene
-            this.#gibSperreFrei = await nimmSperre();
-            if (this.#gibSperreFrei) {
-                try { await this.rekorder.beginne(this.quelle, { art: leiste.titel, meditation: { art: welche, beginn, ende: null, vollstaendig: false } }); aufgezeichnet = true; }
+            const quelle = this.quelle;
+            if (await this._nimmSperre(quelle)) {
+                try { await this.rekorder.beginne(quelle, { art: leiste.titel, meditation: { art: welche, beginn, ende: null, vollstaendig: false } }); aufgezeichnet = await this._nochDa(quelle); }
                 catch { this.#gibSperreFrei(); this.#gibSperreFrei = null; this.hinweis('speicher-voll'); }
-            } else this.hinweis('anderes-fenster');
+            }
         }
         this.meditation = { welche, titel: leiste.titel, beginn, dauerS: leiste.dauerS, teile: leiste.teile, ton, aufgezeichnet };
         ton.addEventListener('ended', () => this.beendeMeditation({ vollstaendig: true }));
@@ -600,10 +602,11 @@ class App extends Ereignisse {
         this._oeffneTon();
         if (this.zeichnetAuf) await this.beendeAufzeichnung();              // die laufende Aufzeichnung wird gesichert, die Messung bekommt eine eigene
         const test = { art: 'stehen', variante, liegenSollMs, umstaende, liegenAb: Date.now(), stehenAb: null, aufstehenAb: null, ende: null, abgebrochen: false, abbruchGrund: '', blutdruck: [] };
-        this.#gibSperreFrei = await nimmSperre();
-        if (!this.#gibSperreFrei) { this.hinweis('anderes-fenster'); return; }
-        try { await this.rekorder.beginne(this.quelle, { art: t('test.name'), test }); }
+        const quelle = this.quelle;
+        if (!(await this._nimmSperre(quelle))) return;
+        try { await this.rekorder.beginne(quelle, { art: t('test.name'), test }); }
         catch { this.#gibSperreFrei(); this.#gibSperreFrei = null; this.hinweis('speicher-voll'); return; }
+        if (!(await this._nochDa(quelle))) return;
         this.test = { ...test, phase: 'liegen', blutdruckGemeldet: [] };
         this.#halbzeitGesagt = false;
         if (this.einstellungen.stimme) this.#stimme.sprich('test-beginn', sprache());
@@ -628,10 +631,11 @@ class App extends Ereignisse {
             this.aendereEinstellung({ ablauf: liste });
             if (this.zeichnetAuf) await this.beendeAufzeichnung();
             const beginn = Date.now(), test = { art: 'ablauf', schritte: liste, beginn, wechsel: [beginn], ende: null, abgebrochen: false };
-            this.#gibSperreFrei = await nimmSperre();
-            if (!this.#gibSperreFrei) { this.hinweis('anderes-fenster'); return; }
-            try { await this.rekorder.beginne(this.quelle, { art: t('ablauf.name'), test }); }
+            const quelle = this.quelle;
+            if (!(await this._nimmSperre(quelle))) return;
+            try { await this.rekorder.beginne(quelle, { art: t('ablauf.name'), test }); }
             catch { this.#gibSperreFrei(); this.#gibSperreFrei = null; this.hinweis('speicher-voll'); return; }
+            if (!(await this._nochDa(quelle))) return;
             // Schritt 1 beginnt erst jetzt – Sperre und Schreiben dauern (bis zu einer Sekunde), sonst liefen Atemtöne und Auswertung versetzt.
             const start = Date.now();
             this.test = { ...test, beginn: start, wechsel: [start], phase: 0 };
@@ -675,10 +679,11 @@ class App extends Ereignisse {
             this._oeffneTon();
             if (this.zeichnetAuf) await this.beendeAufzeichnung();
             const test = { art, haltung: HALTUNGEN.includes(haltung) ? haltung : 'sitzend', beginn: Date.now(), ende: null, abgebrochen: false };
-            this.#gibSperreFrei = await nimmSperre();
-            if (!this.#gibSperreFrei) { this.hinweis('anderes-fenster'); return; }
-            try { await this.rekorder.beginne(this.quelle, { art: t('kurz.' + art + '.name'), test }); }
+            const quelle = this.quelle;
+            if (!(await this._nimmSperre(quelle))) return;
+            try { await this.rekorder.beginne(quelle, { art: t('kurz.' + art + '.name'), test }); }
             catch { this.#gibSperreFrei(); this.#gibSperreFrei = null; this.hinweis('speicher-voll'); return; }
+            if (!(await this._nochDa(quelle))) return;
             this.test = { ...test, phase: art === 'ruhe' ? 'einschwingen' : 'ruhig' };
             this.melde('neu');
         } finally { this.#startet = false; }
@@ -810,14 +815,15 @@ class App extends Ereignisse {
         // (Vor dem Nehmen der Sperre prüfen – frei geben und gleich neu nehmen gelingt nicht sofort.)
         const vorher = this.fortsetzbar?.geraet?.name, jetzt = this.quelle.geraet?.name;
         if (vorher && jetzt && vorher !== jetzt) { this.fortsetzbar = null; await this.starteAufzeichnung(); return; }
-        this.#gibSperreFrei = await nimmSperre();
-        if (!this.#gibSperreFrei) { this.hinweis('anderes-fenster'); return; }
-        try { await this.rekorder.setzeFort(this.quelle, id); this.fortsetzbar = null; await this._holeJuengsteZurueck(id); }
+        const quelle = this.quelle;
+        if (!(await this._nimmSperre(quelle))) return;
+        try { await this.rekorder.setzeFort(quelle, id); this.fortsetzbar = null; await this._holeJuengsteZurueck(id); }
         catch {
             // Geht es nicht, beginnt eine neue – mit der schon gehaltenen Sperre (frei geben und neu nehmen gelingt nicht sofort).
-            try { await this.rekorder.beginne(this.quelle, {}); }
+            try { await this.rekorder.beginne(quelle, {}); }
             catch { this.#gibSperreFrei(); this.#gibSperreFrei = null; this.hinweis('speicher-voll'); }
         }
+        if (this.zeichnetAuf) await this._nochDa(quelle, { verwerfen: false });   // die fortgesetzte bleibt – sie wird nur abgeschlossen
         this._neuBeimMessen();
     }
 
@@ -835,11 +841,37 @@ class App extends Ereignisse {
     }
 
     /** Beginnt eine Aufzeichnung. art = Bezeichnung von vornherein; langzeit = { zielMs } für eine Langzeit-Aufzeichnung. */
+    /**
+     * Nimmt die Sperre für eine neue Aufzeichnung mit dieser Quelle (true = gehalten, in #gibSperreFrei). Das Nehmen dauert (bis gut
+     * 100 ms); riss in der Zeit die Verbindung ab, kam eine andere Quelle oder begann schon eine Aufzeichnung (zweiter Tipp), wird sie
+     * gleich wieder frei gegeben – sonst begänne eine Messung mit einem getrennten Gurt oder die gehaltene Sperre ginge verloren.
+     */
+    async _nimmSperre(quelle) {
+        if (this.#gibSperreFrei || this.#sperreKommt) return false;     // eine Aufzeichnung läuft oder beginnt gerade
+        this.#sperreKommt = true;
+        let frei;
+        try { frei = await nimmSperre(); } finally { this.#sperreKommt = false; }
+        if (!frei) { this.hinweis('anderes-fenster'); return false; }
+        if (this.#gibSperreFrei || this.quelle !== quelle || !quelle || quelle.zustand === 'getrennt' || this.zeichnetAuf) { frei(); return false; }
+        this.#gibSperreFrei = frei;
+        return true;
+    }
+
+    /**
+     * Nach dem Beginnen (das Schreiben dauert): Riss in der Zeit die Verbindung ab oder kam eine andere Quelle, hat niemand die eben
+     * begonnene Aufzeichnung beendet (sie lief ja noch nicht) – das geschieht hier; eine eben erst begonnene wird verworfen.
+     */
+    async _nochDa(quelle, { verwerfen = true } = {}) {
+        if (this.quelle === quelle && quelle && quelle.zustand !== 'getrennt') return true;
+        await this.beendeAufzeichnung({ verwerfen });
+        return false;
+    }
+
     async starteAufzeichnung({ art = '', langzeit = null } = {}) {
         if (!this.quelle || this.zeichnetAuf) return;
-        this.#gibSperreFrei = await nimmSperre();
-        if (!this.#gibSperreFrei) { this.hinweis('anderes-fenster'); return; }
-        try { await this.rekorder.beginne(this.quelle, { art, langzeit }); }
+        const quelle = this.quelle;
+        if (!(await this._nimmSperre(quelle))) return;
+        try { await this.rekorder.beginne(quelle, { art, langzeit }); await this._nochDa(quelle); }
         catch { this.#gibSperreFrei(); this.#gibSperreFrei = null; this.hinweis('speicher-voll'); }
         this._neuBeimMessen();
     }
@@ -851,15 +883,35 @@ class App extends Ereignisse {
     }
 
     /** Beendet die laufende Aufzeichnung. verwerfen = true löscht sie gleich wieder. Gibt den Kopf zurück (oder null). */
-    async beendeAufzeichnung({ art = '', notiz = '', schlagworte, verwerfen = false } = {}) {
-        if (!this.zeichnetAuf) return null;
+    beendeAufzeichnung(angaben = {}) {
+        // Zwei Aufrufe zugleich (Tipp auf Beenden, dann Trennen; Abriss und gescheitertes Verbinden): der zweite wartet auf den ersten.
+        // Wollte der zweite verwerfen (eben begonnen, Quelle schon weg – _nochDa), wird das Ergebnis des ersten danach gelöscht.
+        if (this.#endet) return this.#endet.then(async (kopf) => { if (angaben.verwerfen && kopf) { await this.lager.loescheAufzeichnung(kopf.id).catch(() => {}); this._neuBeimMessen(); } return null; });
+        if (!this.zeichnetAuf) return Promise.resolve(null);
+        const endet = this._beendeAufzeichnung(angaben);
+        this.#endet = endet;
+        const weg = () => { if (this.#endet === endet) this.#endet = null; };
+        endet.then(weg, weg);
+        return endet;
+    }
+
+    // Wirft nie: Scheitert das Abschließen (Speicher voll), wird die Sperre trotzdem frei – sonst ginge bis zum Neuladen keine Aufzeichnung
+    // mehr. Was schon gesichert ist, bleibt; das Abschließen holt der nächste Start nach (rekorder: „schließt nach Absturz ab“).
+    async _beendeAufzeichnung({ art = '', notiz = '', schlagworte, verwerfen = false } = {}) {
         if (art || notiz || schlagworte !== undefined) await this.rekorder.benenne({ art, notiz, ...(schlagworte !== undefined && { schlagworte: saeubereSchlagworte(schlagworte) }) }).catch(() => {});
         this.quelle?.gibNachgeholtesFrei?.();          // was nach einer Bildschirm-Pause noch zurückgehalten ist, gehört in die Aufzeichnung
-        const kopf = await this.rekorder.beende();
-        this.#gibSperreFrei?.(); this.#gibSperreFrei = null;
+        let kopf;
+        const id = this.rekorder.kopf?.id;
+        try { kopf = await this.rekorder.beende(); }
+        catch {
+            kopf = null; this.hinweis('speicher-voll');
+            // Sollte sie ohnehin weg, dann jetzt – sonst schließt der nächste Start sie ab (als beendet, nicht als unterbrochen).
+            if (verwerfen && id) await this.lager.loescheAufzeichnung(id).catch(() => {});
+        }
+        finally { this.#gibSperreFrei?.(); this.#gibSperreFrei = null; }
         // Verworfen wird auf Wunsch – und von selbst, was leer ist: unter 10 Sekunden, ohne Namen, Notiz, Marken und ohne geführte Messung.
         const leer = kopf && (kopf.zusammenfassung?.dauerS ?? 0) < 10 && !kopf.art && !kopf.notiz && !kopf.schlagworte?.length && !kopf.marken.length && !kopf.test && !kopf.meditation;
-        if (kopf && (verwerfen || leer)) { await this.lager.loescheAufzeichnung(kopf.id); this._neuBeimMessen(); return null; }
+        if (kopf && (verwerfen || leer)) { await this.lager.loescheAufzeichnung(kopf.id).catch(() => {}); this._neuBeimMessen(); return null; }
         this.merkeWort('arten', art);
         this.merkeWoerter('schlagworte', kopf?.schlagworte);
         this._neuBeimMessen();

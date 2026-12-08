@@ -186,7 +186,16 @@ export class Rekorder extends Ereignisse {
         // Scheiterte das letzte Sichern, liegt der Rest wieder im Puffer – noch zweimal versuchen, bevor abgeschlossen wird.
         for (let versuch = 0; versuch < 2 && (this.#puffer.puls.length || this.#puffer.lage.length || this.#puffer.ekg.length); versuch++) await this.sichere();
         this.#kopf = null;
-        const fertig = await schliesseAb(this.#lager, kopf.id, { ende: this.#jetzt(), unterbrochen: false });
+        const ende = this.#jetzt();
+        let fertig;
+        try { fertig = await schliesseAb(this.#lager, kopf.id, { ende, unterbrochen: false }); }
+        catch (fehler) {
+            // Abschließen gescheitert (z. B. Speicher voll): wenigstens vermerken, dass der Nutzer beendet hat – sonst gälte sie beim
+            // nächsten Start als unterbrochen und würde zum Weitermachen angeboten (Android: von selbst fortgesetzt).
+            await this.#lager.aendereAufzeichnung(kopf.id, { beendet: true, ende }).catch(() => {});
+            this.melde('stand', null);
+            throw fehler;
+        }
         this.melde('stand', null);
         return fertig;
     }
@@ -335,7 +344,8 @@ export async function schliesseOffeneAb(lager) {
         if (kopf.status !== 'laeuft') continue;
         const nachrichten = await liesNachrichten(lager, kopf.id);
         if (!nachrichten.length && !kopf.marken.length) { await lager.loescheAufzeichnung(kopf.id); continue; }
-        await schliesseAb(lager, kopf.id, { ende: nachrichten.at(-1)?.t ?? kopf.beginn, unterbrochen: true });
+        // beendet: der Nutzer hatte beendet, nur das Abschließen war gescheitert (Rekorder.beende) – das ist keine Unterbrechung.
+        await schliesseAb(lager, kopf.id, { ende: kopf.beendet ? (Number.isFinite(kopf.ende) ? kopf.ende : nachrichten.at(-1)?.t ?? kopf.beginn) : nachrichten.at(-1)?.t ?? kopf.beginn, unterbrochen: !kopf.beendet });
         anzahl++;
     }
     return anzahl;
