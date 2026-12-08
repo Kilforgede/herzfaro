@@ -151,10 +151,11 @@ export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', je
         const nichts = t('hrv.nichtAuswertbar'), mitRmssd = schlaf.some((s) => s.rmssdAbschnitte > 0);
         teile.push({ titel: t('schlaf.titel'), tabelle: {
             kopf: [t('zeitraum.spalte.nacht'), t('schlaf.zeit'), t('detail.dauer'), t('zeitraum.schlaf.aufgestanden'), t('schlaf.unruhig'), t('zeitraum.schlaf.puls'), t('zeitraum.schlaf.tiefst'), ...(mitRmssd ? [t('zeitraum.schlaf.rmssd')] : [])],
-            zeilen: schlaf.map((s) => [datumKurz(s.von), `${uhrzeit(s.von)}–${uhrzeit(s.bis)}`, dauerLang((s.bis - s.von) / 1000), s.aufgestanden.length ? `${zahl(s.aufgestanden.length)}× (${s.aufgestanden.map((u) => uhrzeit(u)).join(', ')})` : zahl(0),
-                t('schlaf.minuten', { n: zahl(s.unruhigMin) }), s.pulsMittel === null ? nichts : rund(s.pulsMittel),
+            zeilen: schlaf.map((s) => [datumKurz(s.von), `${uhrzeit(s.von)}–${uhrzeit(s.bis)}${s.imBett ? ` (${t('zeitraum.schlaf.imBett')})` : ''}`, dauerLang((s.bis - s.von) / 1000),
+                !s.aufgestanden ? strich : s.aufgestanden.length ? `${zahl(s.aufgestanden.length)}× (${s.aufgestanden.map((u) => uhrzeit(u)).join(', ')})` : zahl(0),
+                s.unruhigMin === null ? strich : t('schlaf.minuten', { n: zahl(s.unruhigMin) }), s.pulsMittel === null ? nichts : rund(s.pulsMittel),
                 s.pulsTiefstMinute === null ? nichts : `${rund(s.pulsTiefstMinute)} (${uhrzeit(s.tiefstUm)})`, ...(mitRmssd ? [s.rmssdMittel === null ? nichts : `${rund(s.rmssdMittel)} ms`] : [])]),
-        }, text: [t('schlaf.verfahren', { mg: zahl(RUHE_NACHT_MG), stunden: zahl(SCHLAF_AB_MS / 3600_000), minuten: zahl(UNTERBRECHUNG_MS / 60_000) }), t('schlaf.grenzen', { stunden: zahl(SCHLAF_AB_MS / 3600_000) }), t('zeitraum.schlaf.phasen')] });
+        }, text: [t('schlaf.verfahren', { mg: zahl(RUHE_NACHT_MG), stunden: zahl(SCHLAF_AB_MS / 3600_000), minuten: zahl(UNTERBRECHUNG_MS / 60_000) }), t('schlaf.grenzen', { stunden: zahl(SCHLAF_AB_MS / 3600_000) }), schlaf.some((s) => s.imBett) && t('zeitraum.schlaf.imBettText'), t('zeitraum.schlaf.phasen')].filter(Boolean) });
     }
 
     // Kurze geführte Messungen (kern/kurztest.js): je Messung eine Zeile – Zahlen mit Verfahren, ohne Normwert.

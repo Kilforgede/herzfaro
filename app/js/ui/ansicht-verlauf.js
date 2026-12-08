@@ -272,7 +272,7 @@ export function ansichtDetail(id) {
         const nachrichten = await liesNachrichten(app.lager, id), lage = kopf.hat?.lage ? await liesLage(app.lager, id) : [];
         if (!gilt) return;
         const lageIn = lageDerAufzeichnung(lage, kopf.beginn, kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn);
-        const schlafmodell = lageIn.length && (kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn) - kopf.beginn > 3 * 3600_000 ? await holeSchlafmodell() : null;
+        const schlafmodell = (lageIn.length || kopf.langzeit?.nacht) && (kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn) - kopf.beginn > 3 * 3600_000 ? await holeSchlafmodell() : null;
         if (!gilt) return;
         const z = kopf.zusammenfassung, haltung = haltungsAbschnitte(lageIn, nachrichten);
         // Puls nach dem Aufrichten (kern/aufrichten.js) – nicht bei „Liegen und Stehen“, das hat sein eigenes Protokoll.

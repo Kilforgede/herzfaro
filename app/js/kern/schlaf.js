@@ -110,8 +110,11 @@ const zahlOderNull = (w) => (Number.isFinite(w) ? w : null);
  * Liegezeiten mit ihren Messwerten.
  * @param {Array} nachrichten  @param {Array} lage  auf die Aufzeichnung beschnitten
  * @param {Array} abschnitte5  5-Minuten-Abschnitte der Aufzeichnung (kennzahlen.js abschnitte), [] ohne Schlagabstände
+ * @param {{von:number,bis:number}|null} bett  „Schlaf aufzeichnen“ ohne Lagesensor: die ganze Aufzeichnung (Start bis „Aufgewacht“) als
+ *   Zeit im Bett – dann ohne Aufstehen und Unruhe (unbekannt: null)
  */
-export function schlafUebersicht(nachrichten, lage, abschnitte5 = []) {
+export function schlafUebersicht(nachrichten, lage, abschnitte5 = [], bett = null) {
+    if (!lage.length && bett) return [{ von: bett.von, bis: bett.bis, aufgestanden: null, unruhigMin: null, imBett: true, ...nachtwerte(nachrichten, abschnitte5, bett.von, bett.bis) }];
     return liegezeiten(lage).map((z) => {
         const w = nachtwerte(nachrichten, abschnitte5, z.von, z.bis);
         return { von: z.von, bis: z.bis, aufgestanden: z.unterbrechungen.filter((u) => u.aufrecht).map((u) => u.von), unruhigMin: z.unruhigMin, ...w };
@@ -119,17 +122,18 @@ export function schlafUebersicht(nachrichten, lage, abschnitte5 = []) {
 }
 
 /** [von, bis, unruhige Minuten, Puls-Mittel, niedrigstes Minutenmittel, um, RMSSD-Mittel, Abschnitte, [Aufstehzeiten]] je Liegezeit. */
-export const packeSchlaf = (liste) => ({ v: SCHLAF_V, liste: liste.map((s) => [s.von, s.bis, s.unruhigMin, zahlOderNull(s.pulsMittel), zahlOderNull(s.pulsTiefstMinute),
-    zahlOderNull(s.tiefstUm), zahlOderNull(s.rmssdMittel), s.rmssdAbschnitte, [...s.aufgestanden]]) });
+export const packeSchlaf = (liste) => ({ v: SCHLAF_V, liste: liste.map((s) => [s.von, s.bis, zahlOderNull(s.unruhigMin), zahlOderNull(s.pulsMittel), zahlOderNull(s.pulsTiefstMinute),
+    zahlOderNull(s.tiefstUm), zahlOderNull(s.rmssdMittel), s.rmssdAbschnitte, s.aufgestanden ? [...s.aufgestanden] : null]) });
 
 /** Prüft die Angaben aus einer Sicherung; Unbrauchbares ergibt null – dann wird neu gerechnet. */
 export function saeubereSchlaf(roh) {
     if (roh?.v !== SCHLAF_V || !Array.isArray(roh.liste) || roh.liste.length > 500) return null;
-    const gut = (z) => Array.isArray(z) && z.length === 9 && Number.isFinite(z[0]) && Number.isFinite(z[1]) && z[1] > z[0] && Number.isFinite(z[2]) && Number.isFinite(z[7])
-        && z.slice(3, 7).every((w) => w === null || Number.isFinite(w)) && Array.isArray(z[8]) && z[8].length <= 1000 && z[8].every(Number.isFinite);
-    return roh.liste.every(gut) ? { v: SCHLAF_V, liste: roh.liste.map((z) => [...z.slice(0, 8), [...z[8]]]) } : null;
+    // z[2] und z[8] sind null bei „Schlaf aufzeichnen“ ohne Lagesensor (Zeit im Bett, Aufstehen und Unruhe unbekannt)
+    const gut = (z) => Array.isArray(z) && z.length === 9 && Number.isFinite(z[0]) && Number.isFinite(z[1]) && z[1] > z[0] && Number.isFinite(z[7])
+        && z.slice(2, 7).every((w) => w === null || Number.isFinite(w)) && (z[8] === null || (Array.isArray(z[8]) && z[8].length <= 1000 && z[8].every(Number.isFinite)));
+    return roh.liste.every(gut) ? { v: SCHLAF_V, liste: roh.liste.map((z) => [...z.slice(0, 8), z[8] === null ? null : [...z[8]]]) } : null;
 }
 
 export const entpackeSchlaf = (x) => (x?.v === SCHLAF_V && Array.isArray(x.liste) ? x.liste : []).map((z) => ({
-    von: z[0], bis: z[1], unruhigMin: z[2], pulsMittel: z[3], pulsTiefstMinute: z[4], tiefstUm: z[5], rmssdMittel: z[6], rmssdAbschnitte: z[7], aufgestanden: z[8],
+    von: z[0], bis: z[1], unruhigMin: z[2], pulsMittel: z[3], pulsTiefstMinute: z[4], tiefstUm: z[5], rmssdMittel: z[6], rmssdAbschnitte: z[7], aufgestanden: z[8], imBett: z[8] === null,
 }));

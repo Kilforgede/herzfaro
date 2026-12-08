@@ -258,7 +258,7 @@ async function schliesseAb(lager, id, { ende, unterbrochen }) {
     const ruhe = lage ? await berechneRuhe(lager, id, nachrichten, lage).catch(() => null) : null;
     const verteilung = lage ? await berechneVerteilung(lager, id, nachrichten, lage).catch(() => null) : null;
     const aufrichten = lage ? await berechneAufrichten(lager, id, nachrichten, lage).catch(() => null) : null;
-    const schlaf = lage ? await berechneSchlaf(lager, id, nachrichten, lage, { beginn, ende: ende ?? zusammenfassung.ende }).catch(() => null) : null;
+    const schlaf = lage ? await berechneSchlaf(lager, id, nachrichten, lage, { ...(await lager.liesAufzeichnung?.(id)), beginn, ende: ende ?? zusammenfassung.ende }).catch(() => null) : null;
     return lager.aendereAufzeichnung(id, { status: 'fertig', unterbrochen, ende: ende ?? zusammenfassung.ende ?? null, zusammenfassung, ...(ruhe ? { ruhe } : {}), ...(verteilung ? { verteilung } : {}), ...(aufrichten ? { aufrichten } : {}), ...(schlaf ? { schlaf } : {}) });
 }
 
@@ -289,7 +289,9 @@ export async function berechneSchlaf(lager, id, nachrichten = null, lage = null,
     const n = nachrichten ?? await liesNachrichten(lager, id);
     const l = lageDerAufzeichnung(lage ?? await liesLage(lager, id), kopf?.beginn ?? -Infinity, kopf?.ende ?? n.at(-1)?.t ?? Infinity, RAND_AUFZEICHNUNG_MS);
     const reihe = bildeSchlaege(n);
-    return packeSchlaf(schlafUebersicht(n, l, reihe.t.length ? abschnitte(reihe) : []));
+    const ende = kopf?.ende ?? n.at(-1)?.t;
+    const bett = kopf?.langzeit?.nacht && Number.isFinite(kopf.beginn) && Number.isFinite(ende) && ende - kopf.beginn > 3 * 3600_000 ? { von: kopf.beginn, bis: ende } : null;
+    return packeSchlaf(schlafUebersicht(n, l, reihe.t.length ? abschnitte(reihe) : [], bett));
 }
 
 /**

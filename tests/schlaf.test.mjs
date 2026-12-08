@@ -150,3 +150,26 @@ test('Schlaf aufzeichnen: Kennzeichen „nacht“ übersteht die Sicherung, der 
     assert.ok(/Schlaf-Aufzeichnung|Sleep recording/.test(text), 'Art im Bericht');
     assert.ok(kopf.id);
 });
+
+test('Schlaf aufzeichnen ohne Lagesensor: ganze Aufzeichnung als Zeit im Bett, ohne Aufstehen und Unruhe; übersteht Packen und Säubern', async () => {
+    const { schlafProtokoll } = await import('../app/js/bericht.js');
+    const { schlafUebersicht, packeSchlaf, saeubereSchlaf, entpackeSchlaf } = await import('../app/js/kern/schlaf.js');
+    const nachrichten = [];
+    for (let t = T0; t < T0 + 7 * STD; t += 1000) nachrichten.push({ t, puls: 58, rr: [] });
+    const kopf = { beginn: T0, ende: T0 + 7 * STD, marken: [], langzeit: { zielMs: 12 * STD, nacht: true } };
+    const p = schlafProtokoll(kopf, nachrichten, []);
+    assert.match(p.zeilen[0][0], /Zeit im Bett|Time in bed/);
+    assert.ok(!p.zeilen.some(([was]) => /aufgestanden|Unruhig|Got up|Restless/.test(was)));
+    assert.equal(p.zeilen.find(([was]) => /Puls|Heart rate/.test(was))[1].startsWith('Mittel 58') || p.zeilen.find(([was]) => /Puls|Heart rate/.test(was))[1].startsWith('mean 58'), true);
+    assert.equal(schlafProtokoll({ ...kopf, langzeit: null }, nachrichten, []).zeilen.length, 1, 'ohne Schlaf-Aufzeichnung: nur der Satz, warum');
+    const g = packeSchlaf(schlafUebersicht(nachrichten, [], [], { von: T0, bis: T0 + 7 * STD }));
+    const s = saeubereSchlaf(JSON.parse(JSON.stringify(g)));
+    assert.deepEqual(s, g);
+    const e = entpackeSchlaf(s)[0];
+    assert.equal(e.imBett, true); assert.equal(e.aufgestanden, null); assert.equal(e.unruhigMin, null);
+    const { baueZeitraumBericht } = await import('../app/js/bericht-zeitraum.js');
+    const k = { id: 'b', beginn: T0, ende: T0 + 7 * STD, status: 'fertig', marken: [], art: 'Schlaf', schlagworte: [], hat: {}, zusammenfassung: { dauerS: 7 * 3600 }, schlaf: g };
+    const b = baueZeitraumBericht([k], { von: T0 - STD, bis: T0 + 24 * STD });
+    const teil = (b.abschnitte ?? b.teile).find((x) => /^Schlaf|^Sleep/.test(x.titel));
+    assert.ok(teil.tabelle.zeilen[0].every((z) => !/undefined|NaN/.test(z)), JSON.stringify(teil.tabelle.zeilen[0]));
+});
