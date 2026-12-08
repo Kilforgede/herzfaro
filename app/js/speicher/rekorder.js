@@ -206,8 +206,16 @@ export async function legeAusDateiAn(lager, { nachrichten, beginn, art = '', dat
 
 /** Alle Nachrichten einer Aufzeichnung aus der Ablage. */
 export async function liesNachrichten(lager, id) {
-    return nachZeit((await lager.liesStuecke(id, 'puls')).flatMap(entpackePuls));        // zur Sicherheit nach Zeit (ältere Stücke)
+    const alle = nachZeit((await lager.liesStuecke(id, 'puls')).flatMap(entpackePuls));        // zur Sicherheit nach Zeit (ältere Stücke)
+    // Nachrichten mit einer Zeit weit außerhalb der Aufzeichnung (Uhr des Geräts gesprungen, verfälschte Sicherung) weglassen – wie
+    // beim EKG und der Lage (kern/ekg.js). Eine einzige Nachricht aus 1970 ließe sonst Kurven, Stunden und Bericht über Jahrzehnte
+    // laufen (am 08.12.2026 so gefunden: der Speicher lief über). Die Rohdaten in der Ablage bleiben, wie sie sind.
+    const kopf = await lager.liesAufzeichnung?.(id);
+    if (!kopf || !Number.isFinite(kopf.beginn)) return alle;
+    const von = kopf.beginn - NACHRICHT_RAND_MS, bis = (Number.isFinite(kopf.ende) ? kopf.ende : Date.now()) + NACHRICHT_RAND_MS;
+    return alle[0]?.t >= von && alle.at(-1)?.t <= bis ? alle : alle.filter((n) => n.t >= von && n.t <= bis);
 }
+const NACHRICHT_RAND_MS = 5 * 60_000;      // großzügig: nachgeholte Nachrichten nach einer Bildschirm-Pause liegen knapp am Rand
 
 /** Alle Einträge des Lagesensors einer Aufzeichnung (Blockmittel mit Bewegungsmaß); leer, wenn keiner lief. */
 export async function liesLage(lager, id) {
