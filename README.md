@@ -55,12 +55,18 @@ npm test           # nur die Tests (node --test)
 | `tests/` | Tests für `node --test` – Gerät und Browser sind Attrappen |
 | `tools/` | lokaler Server, Prüfung, Erzeugen von Farbsätzen, Symbolen und gesprochenen Ansagen; `tools/schlafmodell/`: Training und Prüfung des Schlafphasen-Modells |
 
+**So entsteht der Code:** Herzfaro wird mit KI-Hilfe geschrieben (Claude von Anthropic, als mehrere zusammenarbeitende Agenten),
+angeleitet und am eigenen Gerät geprüft vom Entwickler. Abgesichert wird es durch automatische Tests (`npm run pruef`, JUnit für den
+Android-Teil), durch eine unabhängige Prüfung durch einen zweiten Agenten vor jeder riskanten Änderung (Speichern, Android, Sicherung,
+Rechenverfahren, Bericht) und durch Gerätetests mit echtem Brustgurt.
+
 Beiträge sind willkommen. Bitte die Grundsätze oben beachten – insbesondere: keine Deutung von Messwerten, keine Netzaufrufe mit
 Messdaten, jedes neue Verfahren mit Quelle in `wissenschaft.md` und mit Tests, jeder Text in beiden Sprachen.
 
 ## Lizenz
 
-Herzfaro steht unter der **GNU General Public License, Version 3** ([`LICENSE`](LICENSE)).
+Herzfaro steht unter der **GNU General Public License, Version 3 oder (nach deiner Wahl) jeder späteren Version** (GPL-3.0-or-later,
+[`LICENSE`](LICENSE)).
 
 - Schrift **Atkinson Hyperlegible**: © 2020 Braille Institute of America, Inc., SIL Open Font License 1.1
   ([`app/schrift/OFL.txt`](app/schrift/OFL.txt)).
@@ -89,5 +95,10 @@ lying still and estimated sleep stages), shows values and signal quality and pro
 
 Run `npm start` (http://localhost:8140) and `npm run pruef`. The user interface is available in German and English.
 
-Licensed under the **GNU GPL v3**. Font: Atkinson Hyperlegible, SIL OFL 1.1. Sleep stage model trained on the
+**How the code is written:** Herzfaro is written with AI assistance (Claude by Anthropic, as several cooperating agents), directed and
+tested on real devices by the developer. It is safeguarded by automated tests (`npm run pruef`, JUnit for the Android part), an
+independent review by a second agent before every risky change (storage, Android, backup, calculation methods, report) and device
+tests with a real chest strap.
+
+Licensed under the **GNU GPL v3 or later** (GPL-3.0-or-later). Font: Atkinson Hyperlegible, SIL OFL 1.1. Sleep stage model trained on the
 [HMC Sleep Staging Database 1.1](https://doi.org/10.13026/t79q-fr32) (Alvarez-Estevez & Rijsman 2022, PhysioNet, CC BY 4.0).
