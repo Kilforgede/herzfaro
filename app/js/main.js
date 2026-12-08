@@ -144,7 +144,7 @@ app.bei('nachholen', () => {
     nachholen.hidden = !n;
     if (!n) return;
     nachholen.classList.toggle('fertig', n.fertig);
-    fuelle(nachholen, el('span', { text: n.fertig ? t('nachholen.fertig', { dauer: dauerLang(n.dauerS) }) : t(n.gerettet ? 'nachholen.gerettet' : 'nachholen.laeuft', { dauer: dauerLang(n.anzahl) }) }), !n.fertig && el('span', { class: 'nachholen-balken', 'aria-hidden': 'true' }));
+    fuelle(nachholen, el('span', { text: n.fertig ? t('nachholen.fertig', { dauer: dauerLang(n.dauerS) }) : t(n.gerettet ? 'nachholen.gerettet' : n.anzahl ? 'nachholen.laeuft' : 'nachholen.beginnt', { dauer: dauerLang(n.anzahl) }) }), !n.fertig && el('span', { class: 'nachholen-balken', 'aria-hidden': 'true' }));
 });
 document.fonts?.ready.then(() => werte());      // Kurven noch einmal zeichnen, sobald die Schrift da ist
 

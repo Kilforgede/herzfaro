@@ -258,6 +258,26 @@ export function holeAb(bruecke, empfang, { laufen = hoererLaufen, runden = 1000,
     return zusammen;
 }
 
+/**
+ * Nach einer Pause der Seite (Bildschirm aus, eingefroren) zuerst sagen, dass nachgeholt wird – Ereignis „herzfaro-aufgewacht“ –
+ * und erst nach dem nächsten Bild abholen: Sonst ist die Seite mit dem Stoß beschäftigt, bevor die Ladeansicht zu sehen ist, und
+ * wirkt eine Weile wie hängengeblieben (Gerätetest 08.12.2026, Nutzer: „so hängt die app einfach und man weiß nicht was los ist“).
+ */
+export function aufwachen(abholen, { pauseMs = 15_000, jetzt = () => Date.now(), melde = () => globalThis.dispatchEvent?.(new Event('herzfaro-aufgewacht')),
+    naechstesBild = (fn) => (globalThis.requestAnimationFrame ? requestAnimationFrame(() => setTimeout(fn, 0)) : setTimeout(fn, 0)) } = {}) {
+    let letzter = jetzt(), wartet = false;
+    return () => {
+        if (wartet) return 0;
+        const t = jetzt(), pause = t - letzter;
+        letzter = t;
+        if (pause < pauseMs) return abholen();
+        wartet = true;
+        melde();
+        naechstesBild(() => { wartet = false; letzter = jetzt(); abholen(); });
+        return 0;
+    };
+}
+
 if (nativ) {
     // Immer ersetzen, auch wenn es schon eins gibt: Ältere WebViews (z. B. 83 auf Android 8) bringen ein eigenes navigator.bluetooth
     // mit, das in einer App nicht funktioniert (requestDevice scheitert mit SecurityError).
@@ -267,7 +287,7 @@ if (nativ) {
         // Ereignisse holt die Seite selbst bei der App ab (MainActivity.sende/hole): angestoßen von der App und zur Sicherheit
         // jede Sekunde – nach einer Bildschirm-Pause kommt so alles Gesammelte mit seinen Ankunftszeiten auf einmal.
         // Je Durchlauf höchstens 2 Portionen (4000 Ereignisse, am Zweithandy mit EKG etwa 0,4 s), dann kommt die Anzeige dazwischen.
-        const abholen = () => holeAb(nativ, empfang, { runden: 2, danach: (weiter) => setTimeout(weiter, 0) });
+        const abholen = aufwachen(() => holeAb(nativ, empfang, { runden: 2, danach: (weiter) => setTimeout(weiter, 0) }));
         globalThis.__herzfaroNativ = { ...empfang, abholen };
         if (nativ.hole) setInterval(abholen, 1000);
     }

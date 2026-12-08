@@ -109,6 +109,13 @@ class App extends Ereignisse {
         // Android-App: Werte, die die App bei eingefrorener Seite gesammelt und vor ihrem Ende in eine Datei gerettet hat, kommen in die
         // Aufzeichnung, die dabei lief – vor dem Abschließen, damit deren Ende stimmt (speicher/gerettet.js).
         // Dauert nach einer langen Nacht einige Sekunden – die Zeile „nachholen“ sagt, was die App gerade tut.
+        // Android-App: die Seite war eingefroren und läuft wieder – sofort die Ladeansicht, bis klar ist, ob ein Stoß einläuft.
+        addEventListener('herzfaro-aufgewacht', () => {
+            if (!this.quelle || this.nachholen) return;
+            this.nachholen = { fertig: false, anzahl: 0, frueh: true }; this.melde('nachholen');
+            clearTimeout(this.#nachholenUhr);
+            this.#nachholenUhr = setTimeout(() => { if (this.nachholen?.frueh) { this.nachholen = null; this.melde('nachholen'); } }, 4000);
+        });
         const zeigeNachtragen = (e) => { if (e.von === null) return; this.nachholen = { fertig: false, anzahl: Math.round((e.bis - e.von) / 1000), gerettet: true }; this.melde('nachholen'); };
         const nachtragenAb = Date.now();
         const gerettet = frei ? await trageGeretteteNach(this.lager, holeGerettete, { fortschritt: zeigeNachtragen, verwerfen: verwirfGerettete, gesichert: geretteteGesichert }).catch(() => null) : null;

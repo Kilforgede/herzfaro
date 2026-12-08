@@ -2,7 +2,7 @@
 // geraet/bluetooth.js damit UNVERÄNDERT läuft (Verbinden, Puls mit Schlagabständen, Akku, Abriss).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { baueBluetooth, volleUuid, zuBase64, ausBase64, holeAb, hoererLaufen } from '../app/js/geraet/android-bruecke.js';
+import { baueBluetooth, volleUuid, zuBase64, ausBase64, holeAb, hoererLaufen, aufwachen } from '../app/js/geraet/android-bruecke.js';
 import { BluetoothGurt } from '../app/js/geraet/bluetooth.js';
 
 const HR = volleUuid('heart_rate'), HRM = volleUuid('heart_rate_measurement');
@@ -252,4 +252,20 @@ test('Android-Brücke: Verbinden von selbst beim Öffnen fragt nicht nach Blueto
     await gewaehlt.verbinden();
     assert.equal(aufrufe.filter((a) => a.art === 'verbinde').at(-1).still, undefined, 'neu gewähltes Gerät: fragen erlaubt');
     await gewaehlt.trennen();
+});
+
+test('Android-Brücke: nach einer Pause der Seite erst die Ladeansicht melden, dann abholen – ohne Pause sofort', () => {
+    const uhr = { t: 0 }, ablauf = [];
+    let bild = null;
+    const ab = aufwachen(() => { ablauf.push('hole'); return 1; }, { jetzt: () => uhr.t, melde: () => ablauf.push('melde'), naechstesBild: (fn) => { bild = fn; } });
+    uhr.t = 1000; ab();
+    assert.deepEqual(ablauf, ['hole']);
+    uhr.t = 400_000; ab();                       // Seite war eingefroren
+    assert.deepEqual(ablauf, ['hole', 'melde']);
+    uhr.t = 400_100; ab();                       // noch vor dem nächsten Bild: nichts doppelt
+    assert.deepEqual(ablauf, ['hole', 'melde']);
+    bild();
+    assert.deepEqual(ablauf, ['hole', 'melde', 'hole']);
+    uhr.t = 401_000; ab();
+    assert.deepEqual(ablauf, ['hole', 'melde', 'hole', 'hole']);
 });
