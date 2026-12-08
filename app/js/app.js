@@ -289,7 +289,9 @@ class App extends Ereignisse {
     hinweis(art, grund = '') {
         this._notiere('hinweis', art + (grund ? ': ' + grund : ''));
         this.hinweise = this.hinweise.filter((h) => h.art !== art);
+        // „Verloren“ und „wieder da“ schließen einander aus – sonst standen nach mehreren Abrissen beide da (Gerätetest 08.12.2026).
         if (art === 'verbindung-wieder-da') this.hinweise = this.hinweise.filter((h) => h.art !== 'verbindung-verloren');
+        if (art === 'verbindung-verloren') this.hinweise = this.hinweise.filter((h) => h.art !== 'verbindung-wieder-da');
         if (art.startsWith('kopplung-')) {
             this.hinweise = this.hinweise.filter((h) => !h.art.startsWith('kopplung-'));
             if (art === 'kopplung-gescheitert') { this.melde('hinweise'); return; }   // „gesperrt“ sagt dann, wie es weitergeht

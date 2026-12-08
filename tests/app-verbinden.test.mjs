@@ -80,3 +80,14 @@ test('Verbinden scheitert, nachdem schon eine geführte Messung lief: Test abgeb
     assert.equal(app.quelle, null);
     assert.equal(app.zeichnetAuf, false);
 });
+
+test('Hinweise „Verbindung verloren“ und „wieder da“ schließen einander aus', () => {
+    app.hinweise = [];
+    app.hinweis('verbindung-verloren');
+    app.hinweis('verbindung-wieder-da');
+    app.hinweis('verbindung-verloren');
+    assert.deepEqual(app.hinweise.map((h) => h.art), ['verbindung-verloren']);
+    app.hinweis('verbindung-wieder-da');
+    assert.deepEqual(app.hinweise.map((h) => h.art), ['verbindung-wieder-da']);
+    app.hinweise = [];
+});
