@@ -254,7 +254,8 @@ export function ansichtBericht(id) {
         // Schlafphasen vorab im Hintergrund (am Handy Sekunden je Nacht) – danach baut jede Neuberechnung des Berichts sie nicht neu.
         const lageFuerSchlaf = lageDerAufzeichnung(lage, kopf.beginn, kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn);
         const reihe = bildeSchlaege(nachrichten);             // einmal – jede Neuberechnung des Berichts nimmt sie mit
-        const schlafphasen = schlafmodell ? await schlafPhasen(schlafmodell, id, reihe, schlafZeiten(kopf, nachrichten, lageFuerSchlaf, reihe)) : null;
+        const schlafphasen = schlafmodell ? await schlafPhasen(schlafmodell, id, reihe, schlafZeiten(kopf, nachrichten, lageFuerSchlaf, reihe),
+            { kopf, speichere: (teil) => app.lager.aendereAufzeichnung(id, teil) }) : null;
         if (!gilt) return;
 
         const blatt = el('article', { class: 'bericht' });

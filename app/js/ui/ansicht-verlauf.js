@@ -276,7 +276,8 @@ export function ansichtDetail(id) {
         if (!gilt) return;
         // Die Schlagfolge einmal für die ganze Ansicht (am Handy über eine halbe Sekunde je 20 Stunden)
         const reihe = bildeSchlaege(nachrichten);
-        const schlafphasen = schlafmodell ? await schlafPhasen(schlafmodell, id, reihe, schlafZeiten(kopf, nachrichten, lageIn, reihe)) : null;
+        const schlafphasen = schlafmodell ? await schlafPhasen(schlafmodell, id, reihe, schlafZeiten(kopf, nachrichten, lageIn, reihe),
+            { kopf, speichere: (teil) => app.lager.aendereAufzeichnung(id, teil) }) : null;
         if (!gilt) return;
         const z = kopf.zusammenfassung, haltung = haltungsAbschnitte(lageIn, nachrichten);
         // Puls nach dem Aufrichten (kern/aufrichten.js) – nicht bei „Liegen und Stehen“, das hat sein eigenes Protokoll.
