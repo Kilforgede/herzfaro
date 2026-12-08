@@ -118,7 +118,18 @@ function pruefeAbschnitt(rr, v) {
  * @param {object} [verfahren]
  * @returns {Uint8Array}
  */
+// Gemerkt je Schlagfolge (dasselbe Feld, gleich lang, gleiche Lücken und Verfahren): Bericht, 5-Minuten-Abschnitte und Schlaf fragen
+// dieselbe Folge mehrmals – am Zweithandy kostete jede Runde bei 20 Stunden rund eine Sekunde. Das Ergebnis nicht verändern.
+const gemerkt = new WeakMap();
 export function klassifiziere(rrMs, nachLuecke = null, verfahren = VERFAHREN) {
+    const alt = rrMs && typeof rrMs === 'object' ? gemerkt.get(rrMs) : null;
+    if (alt && alt.n === rrMs.length && alt.nachLuecke === nachLuecke && alt.verfahren === verfahren) return alt.klasse;
+    const klasse = klassifiziereNeu(rrMs, nachLuecke, verfahren);
+    if (rrMs && typeof rrMs === 'object') gemerkt.set(rrMs, { n: rrMs.length, nachLuecke, verfahren, klasse });
+    return klasse;
+}
+
+function klassifiziereNeu(rrMs, nachLuecke, verfahren) {
     const n = rrMs.length, klasse = new Uint8Array(n);
     let anfang = 0;
     for (let i = 1; i <= n; i++) {

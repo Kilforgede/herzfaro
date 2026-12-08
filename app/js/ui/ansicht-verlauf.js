@@ -211,8 +211,7 @@ function abschnittProtokoll(kopf, nachrichten) {
 const mitte = (werte) => { const s = [...werte].sort((a, b) => a - b); return s.length % 2 ? s[s.length >> 1] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; };
 
 // Schwankung von Schlag zu Schlag: Messwerte mit Verfahren, ohne Einordnung. Liefert den Abschnitt und (bei langen Aufzeichnungen) eine Kurve.
-function abschnittSchwankung(nachrichten, beginn, spanne, rasterZeit) {
-    const reihe = bildeSchlaege(nachrichten);
+function abschnittSchwankung(nachrichten, beginn, spanne, rasterZeit, reihe = bildeSchlaege(nachrichten)) {
     const zeile = (was, wert, einheit) => el('li', {}, el('span', { class: 'was', text: was }), el('span', { class: 'wert' }, String(wert), einheit && el('small', { text: einheit })));
     const kopf = [el('h2', { class: 'unter', text: t('hrv.titel') }), erklaert(t('hrv.erklaerung'))];
     if (!reihe.t.length) return { knoten: el('section', { class: 'block' }, kopf, el('p', { class: 'leise', style: 'margin-top:10px', text: t('hrv.fehlt') })) };
@@ -275,7 +274,9 @@ export function ansichtDetail(id) {
         const lageIn = lageDerAufzeichnung(lage, kopf.beginn, kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn);
         const schlafmodell = (lageIn.length || kopf.langzeit?.nacht) && (kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn) - kopf.beginn > 3 * 3600_000 ? await holeSchlafmodell() : null;
         if (!gilt) return;
-        const schlafphasen = schlafmodell ? await schlafPhasen(schlafmodell, id, bildeSchlaege(nachrichten), schlafZeiten(kopf, nachrichten, lageIn)) : null;
+        // Die Schlagfolge einmal für die ganze Ansicht (am Handy über eine halbe Sekunde je 20 Stunden)
+        const reihe = bildeSchlaege(nachrichten);
+        const schlafphasen = schlafmodell ? await schlafPhasen(schlafmodell, id, reihe, schlafZeiten(kopf, nachrichten, lageIn, reihe)) : null;
         if (!gilt) return;
         const z = kopf.zusammenfassung, haltung = haltungsAbschnitte(lageIn, nachrichten);
         // Puls nach dem Aufrichten (kern/aufrichten.js) – nicht bei „Liegen und Stehen“, das hat sein eigenes Protokoll.
@@ -303,7 +304,7 @@ export function ansichtDetail(id) {
             zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}`,
         });
 
-        schwankung = kopf.hat?.abstaende || nachrichten.some((n) => n.rr.length) ? abschnittSchwankung(nachrichten, kopf.beginn, spanne, raster) : null;
+        schwankung = kopf.hat?.abstaende || nachrichten.some((n) => n.rr.length) ? abschnittSchwankung(nachrichten, kopf.beginn, spanne, raster, reihe) : null;
 
         // Ausschnitt der Kurve: ganze Aufzeichnung oder eine Uhrstunde groß (Nutzer 08.12.2026: lange Kurven sind sonst ein „Brei“).
         const fussVon = el('span', { text: uhrzeit(kopf.beginn) }), fussBis = el('span', { text: uhrzeit(kopf.beginn + spanne) });
@@ -432,7 +433,7 @@ export function ansichtDetail(id) {
                 erklaert(t('aufrichten.kurz'))),
             (() => {
                 // Schlaf, geschätzt aus Liegen und Ruhe – automatisch bei Aufzeichnungen über 3 Stunden (wie im Bericht).
-                const p = schlafProtokoll(kopf, nachrichten, lageIn, undefined, schlafmodell, schlafphasen);
+                const p = schlafProtokoll(kopf, nachrichten, lageIn, reihe, schlafmodell, schlafphasen);
                 return p && el('section', { class: 'block' },
                     el('h2', { class: 'unter', style: 'margin-bottom:8px', text: p.titel }),
                     el('ul', { class: 'zeilen' }, p.zeilen.map(([was, wert]) => el('li', {}, el('span', { class: 'was', text: was }), el('span', { class: 'wert', text: wert })))),

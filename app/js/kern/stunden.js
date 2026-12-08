@@ -11,7 +11,15 @@ const STUNDE = 3600_000, LAGE_HOECHSTENS_MS = 5000, PULS_HOECHSTENS_MS = 3000, P
 // Erst auf ganze Millisekunden abrunden: Zeitpunkte des Lagesensors haben Bruchteile (Mitte eines Blocks) – der Bruchteil blieb sonst
 // stehen, und jeder Lage-Eintrag bekam seine eigene „Stunde“ (Bericht mit Hunderten Zeilen). Abziehen statt setMinutes(0): so bleiben
 // die beiden gleich benannten Stunden bei der Zeitumstellung im Herbst getrennt.
-const stundeVon = (t) => { const ganz = Math.floor(t), d = new Date(ganz); return ganz - d.getMinutes() * 60_000 - d.getSeconds() * 1000 - d.getMilliseconds(); };
+// Gemerkt je Minute (UTC): innerhalb einer Minute sind Ortsstunde und Minute überall gleich (Zeitzonen weichen um Vielfache von
+// 15 Minuten ab) – ein Date je Wert kostete am Zweithandy bei 20 Stunden über eine halbe Sekunde.
+let merkMinute = NaN, merkStunde = 0, merkUhr = 0;
+const minuteMerken = (t) => {
+    const minute = Math.floor(t / 60_000);
+    if (minute !== merkMinute) { const d = new Date(minute * 60_000); merkMinute = minute; merkStunde = minute * 60_000 - d.getMinutes() * 60_000; merkUhr = d.getHours(); }
+};
+const stundeVon = (t) => { minuteMerken(t); return merkStunde; };
+const uhrStunde = (t) => { minuteMerken(t); return merkUhr; };
 const leer = () => ({ summe: 0, anzahl: 0, messMs: 0, min: Infinity, max: -Infinity, liegendMs: 0, aufrechtMs: 0 });
 const fertig = (von, e, mitLage) => ({ von, pulsMin: e.anzahl ? e.min : null, pulsMittel: e.anzahl ? e.summe / e.anzahl : null, pulsMax: e.anzahl ? e.max : null,
     messzeitS: Math.round(e.messMs / 1000), liegendS: mitLage ? Math.round(e.liegendMs / 1000) : null, aufrechtS: mitLage ? Math.round(e.aufrechtMs / 1000) : null });
@@ -25,7 +33,7 @@ const fertig = (von, e, mitLage) => ({ von, pulsMin: e.anzahl ? e.min : null, pu
 export function stundenUebersicht(nachrichten, lage = []) {
     const stunden = new Map(), tag = leer(), nacht = leer(), mitLage = lage.length > 0;
     const fuer = (t) => { const von = stundeVon(t); if (!stunden.has(von)) stunden.set(von, leer()); return stunden.get(von); };
-    const halb = (t) => { const h = new Date(t).getHours(); return h >= 6 && h < 22 ? tag : nacht; };
+    const halb = (t) => { const h = uhrStunde(t); return h >= 6 && h < 22 ? tag : nacht; };
     let vorige = null;
     for (const n of nachrichten) {
         if (!(n.puls > 0)) { vorige = null; continue; }

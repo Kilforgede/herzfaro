@@ -45,12 +45,12 @@ export function pulsVerlauf(nachrichten, beginn, rasterMs) {
  * @param {{name?:string, jetzt?:number, lage?:Array}} [o]  lage = Einträge des Lagesensors (liesLage), ekg = EKG-Blöcke (liesEkg) – jeweils wenn aufgezeichnet
  * @returns {{titel:string, hinweis:string, abschnitte:Array<{titel:string, zeilen?:Array<[string,string]>, tabelle?:{kopf:string[], zeilen:string[][]}, text?:string[]}>}}
  */
-export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), lage = [], ekg = [], massstab = 'ueblich', eigeneGrenze = null, schlafmodell = null, schlafphasen = null } = {}) {
+export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), lage = [], ekg = [], massstab = 'ueblich', eigeneGrenze = null, schlafmodell = null, schlafphasen = null, reihe: reiheVorher = null } = {}) {
     const z = kopf.zusammenfassung ?? fasseZusammen(nachrichten);
     const ende = kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn;
     // Lage-Einträge mit falscher Zeit weit außerhalb der Aufzeichnung (wie beim EKG) brächten sonst leere Stunden und Haltungs-Abschnitte.
     lage = lageDerAufzeichnung(lage, kopf.beginn, ende, RAND_AUFZEICHNUNG_MS);
-    const reihe = bildeSchlaege(nachrichten), klasse = klassifiziere(reihe.rrMs, reihe.nachLuecke);
+    const reihe = reiheVorher ?? bildeSchlaege(nachrichten), klasse = klassifiziere(reihe.rrMs, reihe.nachLuecke);
     const ausgenommen = klasse.reduce((s, k) => s + (k !== KLASSE.gut ? 1 : 0), 0);
     const teile = [];
 

@@ -35,9 +35,20 @@ export function t(schluessel, werte) {
     return vorlage.replace(/\{(\w+)\}/g, (_, name) => (name in alle ? String(alle[name]) : '{' + name + '}'));
 }
 
+// Formatierer gemerkt je Sprache und Art: Intl-Objekte anzulegen ist teuer – am Zweithandy (WebView 83) kosteten Uhrzeiten und Zahlen
+// im Bericht einer 20-Stunden-Aufzeichnung so über 2,5 s.
+const formatierer = new Map();
+// Höchstens eine Minute alt: ein Intl-Formatierer behält die Zeitzone von seiner Entstehung (Reise, Zeitzone am Handy geändert).
+const fmt = (art, mache) => {
+    const k = aktuell + '|' + art, jetzt = Date.now();
+    let f = formatierer.get(k);
+    if (!f || jetzt - f.um > 60_000) formatierer.set(k, (f = { wert: mache(), um: jetzt }));
+    return f.wert;
+};
+
 /** Zahl in der Schreibweise der Sprache (Komma oder Punkt). */
 export function zahl(wert, stellen = 0) {
-    return new Intl.NumberFormat(aktuell, { minimumFractionDigits: stellen, maximumFractionDigits: stellen, useGrouping: false }).format(wert);
+    return fmt('zahl' + stellen, () => new Intl.NumberFormat(aktuell, { minimumFractionDigits: stellen, maximumFractionDigits: stellen, useGrouping: false })).format(wert);
 }
 
 /** Dauer in Sekunden als kurzer Text. */
@@ -63,22 +74,22 @@ export function dauerLang(sekunden) {
 
 /** Datum und Uhrzeit in der Schreibweise der Sprache. */
 export function zeitpunkt(ms) {
-    return new Intl.DateTimeFormat(aktuell, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: stunde(), minute: '2-digit' }).format(ms);
+    return fmt('zeitpunkt', () => new Intl.DateTimeFormat(aktuell, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: stunde(), minute: '2-digit' })).format(ms);
 }
 
 // Stunde zweistellig nur bei 24-Stunden-Uhr („09:05“); bei 12 Stunden wie dort üblich „9:05 AM“, nicht „09:05 AM“.
-const stunde = () => (new Intl.DateTimeFormat(aktuell, { hour: 'numeric' }).resolvedOptions().hour12 ? 'numeric' : '2-digit');
+const stunde = () => fmt('stunde', () => (new Intl.DateTimeFormat(aktuell, { hour: 'numeric' }).resolvedOptions().hour12 ? 'numeric' : '2-digit'));
 
 export function uhrzeit(ms, mitSekunden = false) {
-    return new Intl.DateTimeFormat(aktuell, { hour: stunde(), minute: '2-digit', ...(mitSekunden ? { second: '2-digit' } : {}) }).format(ms);
+    return fmt(mitSekunden ? 'uhrzeit-s' : 'uhrzeit', () => new Intl.DateTimeFormat(aktuell, { hour: stunde(), minute: '2-digit', ...(mitSekunden ? { second: '2-digit' } : {}) })).format(ms);
 }
 
 /** Kurzes Datum für Tabellen: „5.12.2026“ (ohneJahr: „5.12.“). */
 export function datumKurz(ms, ohneJahr = false) {
-    return new Intl.DateTimeFormat(aktuell, { day: 'numeric', month: 'numeric', ...(ohneJahr ? {} : { year: 'numeric' }) }).format(ms);
+    return fmt(ohneJahr ? 'kurz-oj' : 'kurz', () => new Intl.DateTimeFormat(aktuell, { day: 'numeric', month: 'numeric', ...(ohneJahr ? {} : { year: 'numeric' }) })).format(ms);
 }
 
 /** Datum als Tages-Überschrift: „Samstag, 5. Dezember 2026“. */
 export function datum(ms) {
-    return new Intl.DateTimeFormat(aktuell, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(ms);
+    return fmt('datum', () => new Intl.DateTimeFormat(aktuell, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })).format(ms);
 }

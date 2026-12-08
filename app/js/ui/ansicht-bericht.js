@@ -253,7 +253,8 @@ export function ansichtBericht(id) {
         if (!gilt) return;
         // Schlafphasen vorab im Hintergrund (am Handy Sekunden je Nacht) – danach baut jede Neuberechnung des Berichts sie nicht neu.
         const lageFuerSchlaf = lageDerAufzeichnung(lage, kopf.beginn, kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn);
-        const schlafphasen = schlafmodell ? await schlafPhasen(schlafmodell, id, bildeSchlaege(nachrichten), schlafZeiten(kopf, nachrichten, lageFuerSchlaf)) : null;
+        const reihe = bildeSchlaege(nachrichten);             // einmal – jede Neuberechnung des Berichts nimmt sie mit
+        const schlafphasen = schlafmodell ? await schlafPhasen(schlafmodell, id, reihe, schlafZeiten(kopf, nachrichten, lageFuerSchlaf, reihe)) : null;
         if (!gilt) return;
 
         const blatt = el('article', { class: 'bericht' });
@@ -349,7 +350,7 @@ export function ansichtBericht(id) {
                         el('button', { type: 'button', text: t(wert ? 'bericht.ganz.an' : 'bericht.ganz.aus'), 'aria-pressed': String(wert === (app.einstellungen.berichtGanz === true)), beiClick: () => { app.aendereEinstellung({ berichtGanz: wert }); zeichne(); } }))),
                     el('p', { class: 'leise klein', text: t('bericht.ganz.text', { n: zahl(seiten.length) }) })));
             zeichneGanz(quer);
-            bericht = baueBericht(kopf, nachrichten, { name: nameFeld.value.trim(), lage, ekg, massstab, eigeneGrenze: app.einstellungen.berichtGrenze, schlafmodell, schlafphasen });
+            bericht = baueBericht(kopf, nachrichten, { name: nameFeld.value.trim(), lage, ekg, massstab, eigeneGrenze: app.einstellungen.berichtGrenze, schlafmodell, schlafphasen, reihe });
             const punkte = nachrichten.filter((n) => n.puls > 0).map((n) => ({ t: n.t, w: n.puls }));
             const ende = kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn, spanne = Math.max(60_000, ende - kopf.beginn), raster = zeitRaster(spanne);
             const streifen = el('div', { class: 'streifen verlauf' });
@@ -391,13 +392,18 @@ export function ansichtBericht(id) {
             if (bereich) spuren.push(...zeichneUmMarken(blatt, () => punkte, (von, bis) => kopf.marken.map((m, i) => ({ ...m, nr: i + 1 })).filter((m) => m.t >= von && m.t <= bis), bereich));
             else for (const platz of blatt.querySelectorAll('.marke-kurve')) platz.closest('.marke-kurve-teil').hidden = true;
             if (stunden.length) {
+                // Punkte sind nach Zeit geordnet: Stunde per Halbierungssuche statt alle Punkte je Stunde durchgehen; die Breite einmal
+                // lesen – jedes Lesen nach dem Zeichnen der vorigen Stunde zwang den Browser zum Neu-Layout (Zweithandy, 20 Stunden).
+                const ab = (z) => { let a = 0, b = punkte.length; while (a < b) { const c = (a + b) >> 1; if (punkte[c].t < z) a = c + 1; else b = c; } return a; };
+                let spalten = null;
                 for (const s of stunden) {
                     const spur = new Spur(s.knoten, { zeitText: (z, sek) => uhrzeit(z, sek), fensterMs: 3600_000, zeitFein: 5 * 60_000, zeitKraeftig: 15 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich, markenOben: 22,
                         lueckeMs: Infinity, endpunkt: false, randLinks: 36, name: t('bericht.kurve.stunde', { von: uhrzeit(s.von), bis: uhrzeit(s.bis) }),
                         achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
-                    const teil = punkte.filter((p) => p.t >= s.von - STILLE_MS && p.t <= s.bis);
+                    const teil = punkte.slice(ab(s.von - STILLE_MS), ab(s.bis + 1));
+                    if (spalten === null) spalten = Math.max(200, spur.breite - 36);
                     // Alle Stunden-Zeilen mit derselben Abschnittslänge (aus einer vollen Stunde) – sonst wäre eine angebrochene Zeile roh, die anderen gemittelt.
-                    const dicht = glaette(teil, { von: s.von, bis: s.bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS, eimerMs: eimerFuer(3600_000, Math.max(200, spur.breite - 36)) });
+                    const dicht = glaette(teil, { von: s.von, bis: s.bis, spalten, lueckeMs: STILLE_MS, eimerMs: eimerFuer(3600_000, spalten) });
                     spur.setze(dicht.punkte, s.bis, { luecken: dicht.luecken, marken: kopf.marken.map((m, i) => ({ ...m, nr: i + 1 })).filter((m) => m.t >= s.von && m.t < s.bis) });
                     const unter = blatt.querySelector('.stunden-glatt');
                     if (unter && !unter.dataset.fertig) { unter.dataset.fertig = '1'; setzeText(unter, `${t('bericht.kurve.stunden.text')} ${(dicht.eimerMs ? t('kurve.glatt', { eimer: dauerLang(dicht.eimerMs / 1000) }) : t('kurve.roh'))}`); }
