@@ -51,7 +51,7 @@ export function ekgBetrachter(kopf) {
                 while (j + 1 < teil.length && teil[j + 1].stueck === teil[i].stueck) j++;
                 if (i > 0) knoten.push(el('p', { class: 'ekg-luecke leise klein', text: t('ekgSicht.ohne', { von: uhrzeit(stuecke[teil[i - 1].stueck].bis, true), bis: uhrzeit(teil[i].von, true), dauer: dauerLang((teil[i].von - stuecke[teil[i - 1].stueck].bis) / 1000) }) }));
                 // höchstens bis zum Ende des Stücks – sonst zeigte die letzte, angebrochene Zeile schon den Anfang des nächsten Stücks
-                knoten.push(ekgStreifen(bloecke, teil[i].von, Math.min(teil[i].von + (j - i + 1) * zeileMs, stuecke[teil[i].stueck].bis), { name: t('ekgSicht.titel'), zeitText: (ms) => uhrzeit(ms, true), zeileMs, eichzacke: i === 0 }));
+                knoten.push(ekgStreifen(bloecke, teil[i].von, Math.min(teil[i].von + (j - i + 1) * zeileMs, stuecke[teil[i].stueck].bis), { name: t('ekgSicht.titel'), zeitText: (ms) => uhrzeit(ms, true), zeileMs, eichzacke: i === 0, marken: (kopf.marken ?? []).map((m, k) => ({ t: m.t, nr: k + 1 })) }));
                 i = j + 1;
             }
             // Schieber und Knöpfe stehen ÜBER dem EKG: ändert sich die Höhe der Zeilen, springt nichts unter dem Finger weg. (Früher hielt

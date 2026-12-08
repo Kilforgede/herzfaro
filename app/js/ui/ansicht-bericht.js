@@ -69,14 +69,15 @@ function zeichneUmMarken(blatt, punkteFuer, markenFuer, bereich = null) {
             lueckeMs: Infinity, endpunkt: false, randLinks: 36, name: platz.dataset.name, achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
         // Um die Marke jeder Pulswert, ungeglättet (Nutzer 08.12.2026: „die alte Linie … keinen Durchschnitt“).
         const dicht = verdichte(teil, { von, bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });
-        spur.setze(dicht.punkte, bis, { luecken: dicht.luecken, marken: markenFuer(von, bis, platz) });
+        const ekgVon = Number(platz.dataset.ekgVon), ekgBis = Number(platz.dataset.ekgBis);
+        spur.setze(dicht.punkte, bis, { luecken: dicht.luecken, marken: markenFuer(von, bis, platz), hinterlegt: platz.dataset.ekgVon ? [{ von: ekgVon, bis: ekgBis }] : [] });
         neu.push(spur);
     }
     return neu;
 }
 
 // Ein Abschnitt des Berichts als Knoten: Zeilen, Tabelle, EKG-Streifen, Absätze.
-function abschnittKnoten(a, ekg = [], quer = false, mass = MASSSTAEBE.ueblich) {
+function abschnittKnoten(a, ekg = [], quer = false, mass = MASSSTAEBE.ueblich, marken = []) {
     return el('section', a.streifen?.some((s) => !s.ohneEkg) ? { class: 'bricht mit-streifen' } : a.streifen ? { class: 'bricht' } : a.verfahren ? { class: 'bricht verfahren' } : a.tabelle?.zeilen.length > 12 ? { class: 'bricht' } : {},
         el('h2', { class: 'unter', text: a.titel }),
         a.zeilen?.length && el('dl', {}, a.zeilen.map(([was, wert]) => [el('dt', { text: was }), el('dd', { text: wert })])),
@@ -91,9 +92,9 @@ function abschnittKnoten(a, ekg = [], quer = false, mass = MASSSTAEBE.ueblich) {
         a.streifen?.map((st) => el('figure', { class: st.kurve ? 'ekg-bild um-marke' : 'ekg-bild' }, el('figcaption', { class: 'klein', text: st.titel }),
             // Pulskurve um die Marke: Platzhalter, die Kurve zeichnet zeichne() hinein, sobald der Platz feststeht.
             st.kurve && el('div', { class: 'marke-kurve-teil' }, el('div', { class: 'marke-kurve-name klein', text: st.kurve.titel }),
-                el('div', { class: 'streifen stunde marke-kurve', 'data-von': String(st.kurve.von), 'data-bis': String(st.kurve.bis), 'data-name': st.kurve.titel, 'data-quelle': st.quelle ?? '', 'data-nr': String(st.nr ?? '') }),
+                el('div', { class: 'streifen stunde marke-kurve', 'data-von': String(st.kurve.von), 'data-bis': String(st.kurve.bis), 'data-name': st.kurve.titel, 'data-quelle': st.quelle ?? '', 'data-nr': String(st.nr ?? ''), 'data-ekg-von': st.ohneEkg ? '' : String(st.von), 'data-ekg-bis': st.ohneEkg ? '' : String(st.bis) }),
                 haltungBand(st.kurve.haltung ?? [], st.kurve.von, st.kurve.bis)),
-            !st.ohneEkg && el('div', { class: 'ekg-zeilen' }, ekgStreifen(ekg, st.von, st.bis, { name: st.titel, zeitText: (ms) => uhrzeit(ms, true), zeileMs: quer ? mass.zeileQuerMs : mass.zeileMs, mmJeS: mass.mmJeS, mmJeMv: mass.mmJeMv })))),
+            !st.ohneEkg && el('div', { class: 'ekg-zeilen' }, ekgStreifen(ekg, st.von, st.bis, { name: st.titel, zeitText: (ms) => uhrzeit(ms, true), zeileMs: quer ? mass.zeileQuerMs : mass.zeileMs, mmJeS: mass.mmJeS, mmJeMv: mass.mmJeMv, marken })))),
         a.verfahren ? el('div', { class: 'verfahren-text' }, (a.text ?? []).map((absatz) => el('p', { class: 'lauf klein', text: absatz })))
             : a.text?.map((absatz) => el('p', { class: 'lauf klein', text: absatz })));
 }
@@ -333,7 +334,7 @@ export function ansichtBericht(id) {
                 el('h1', { class: 'titel', text: bericht.titel }),
                 el('p', { class: 'lauf klein', style: 'margin-top:6px', text: bericht.hinweis }),
                 bericht.abschnitte.map((a) => [
-                    abschnittKnoten(a, ekg, quer, mass),
+                    abschnittKnoten(a, ekg, quer, mass, kopf.marken.map((m, i) => ({ t: m.t, nr: i + 1 }))),
                     // Die Kurve steht nach dem Überblick (bericht.js: kurveNach).
                     a.kurveNach && punkte.length > 1 && el('section', {}, el('h2', { class: 'unter', text: t('bericht.kurve') }), streifen,
                         el('div', { class: 'streifen-fuss', style: 'padding-left:44px' }, el('span', { text: uhrzeit(kopf.beginn) }), el('span', { text: uhrzeit(kopf.beginn + spanne) })),

@@ -10,7 +10,7 @@ import { el } from './dom.js';
 
 export class Spur {
     #o; #behaelter; #leinwand; #bild; #zeiger; #beobachter;
-    #punkte = []; #jetzt = 0; #luecken = []; #marken = []; #bereich = null; #zeigerX = null;
+    #punkte = []; #jetzt = 0; #luecken = []; #marken = []; #hinterlegt = []; #bereich = null; #zeigerX = null;
 
     /**
      * @param {HTMLElement} behaelter  bekommt Leinwand und Zeiger
@@ -57,8 +57,8 @@ export class Spur {
      * @param {number} jetzt rechter Rand in ms
      * @param {{luecken?:Array<{von:number,bis:number}>, marken?:Array<{t:number}>}} [beiwerk]
      */
-    setze(punkte, jetzt, { luecken = [], marken = [] } = {}) {
-        this.#punkte = punkte; this.#jetzt = jetzt; this.#luecken = luecken; this.#marken = marken;
+    setze(punkte, jetzt, { luecken = [], marken = [], hinterlegt = [] } = {}) {
+        this.#punkte = punkte; this.#jetzt = jetzt; this.#luecken = luecken; this.#marken = marken; this.#hinterlegt = hinterlegt;
         this._zeichne();
     }
 
@@ -110,6 +110,12 @@ export class Spur {
         for (const l of this.#luecken) {
             const x1 = Math.max(0, x(l.von)), x2 = Math.min(breite, x(l.bis));
             if (x2 > 0 && x1 < breite) b.fillRect(x1, 0, Math.max(2, x2 - x1), hoehe);
+        }
+        // Hinterlegte Zeiträume (z. B. der EKG-Streifen unter einer Kurve an einer Marke) in der zweiten Kurvenfarbe, blass.
+        if (this.#hinterlegt.length) {
+            b.fillStyle = farbe('--spur-2'); b.globalAlpha = 0.25;
+            for (const h of this.#hinterlegt) { const x1 = Math.max(0, x(h.von)), x2 = Math.min(breite, x(h.bis)); if (x2 > 0 && x1 < breite) b.fillRect(x1, 0, Math.max(2, x2 - x1), hoehe); }
+            b.globalAlpha = 1;
         }
 
         // Raster: feine Linien, dann kräftige.

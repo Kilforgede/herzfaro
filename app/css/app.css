@@ -343,6 +343,11 @@ textarea.code { font: 400 14px/1.4 ui-monospace, monospace; color: var(--tinte);
 .ekg-spur { fill: none; stroke: var(--tinte); stroke-width: 0.28; stroke-linejoin: round; stroke-linecap: round; }
 .ekg-eich { fill: none; stroke: var(--tinte-2); stroke-width: 0.28; }
 .ekg-zeit { font-size: 2px; fill: var(--tinte-2); font-family: inherit; }
+.ekg-sekunde { fill: none; stroke: var(--tinte-2); stroke-width: 0.2; }
+.ekg-sekunde-text { font-size: 1.7px; fill: var(--tinte-2); font-family: inherit; font-variant-numeric: tabular-nums; }
+.ekg-marke { fill: none; stroke: var(--tinte); stroke-width: 0.3; stroke-dasharray: 1 0.8; }
+.ekg-marke-feld { fill: var(--tinte); }
+.ekg-marke-nr { font-size: 2.1px; font-weight: 700; fill: var(--papier); font-family: inherit; }
 @media print { .ekg-zeilen { overflow: visible; } .ekg-streifen { width: var(--breite-mm); max-width: 100%; } .ekg-bild { margin-top: 2mm; } .ekg-bild figcaption { font-size: 8.5pt; margin-bottom: 0.5mm; } }
 
 /* ── Dunkler Ruhe-Bildschirm: fast nur Schwarz ───────────── */
