@@ -152,7 +152,13 @@ public final class MainActivity extends Activity {
 
         // Was ein früherer Lauf nicht mehr an die Seite geben konnte (App beendet, Akku leer): die Seite trägt es beim Start nach.
         warteDatei = new WarteDatei(getFilesDir());
-        gerettet = warteDatei.retteInDatei(HOECHSTENS_WARTEND, WarteDatei.RUECKBLICK);
+        // Im Hintergrund: Nach einer Nacht mit EKG sind es zig MB – auf dem Haupt-Faden hielte das den Start so lange auf, dass Android
+        // „App reagiert nicht“ meldet. Die Seite wartet in gerettete()/verwirfGerettete(), bis es fertig ist (gemessen am Zweithandy:
+        // 30 000 Zeilen kosteten auf dem Haupt-Faden 2–3 s).
+        new Thread(() -> {
+            try { gerettet = warteDatei.retteInDatei(HOECHSTENS_WARTEND, WarteDatei.RUECKBLICK); }
+            finally { gerettetBereit.countDown(); }
+        }, "HerzfaroRetten").start();
         wartend = new Warteschlange(warteDatei, IM_SPEICHER, HOECHSTENS_WARTEND);
 
         // Immer frisch laden: Die App ist eine Seite, alles Wichtige liegt in ihrer Ablage (IndexedDB).
@@ -270,6 +276,13 @@ public final class MainActivity extends Activity {
     // Dieselben wartenden Ereignisse in einer Datei (WarteDatei) – und was ein früherer Lauf darin zurückließ, für die Seite.
     private WarteDatei warteDatei;
     private volatile WarteDatei.Gerettet gerettet;
+    private final java.util.concurrent.CountDownLatch gerettetBereit = new java.util.concurrent.CountDownLatch(1);
+
+    /** Das Gerettete, sobald retteInDatei fertig ist (höchstens 2 min warten – danach ohne). Läuft auf dem Faden der Brücke, nicht dem Haupt-Faden. */
+    private WarteDatei.Gerettet gerettetFertig() {
+        try { gerettetBereit.await(2, java.util.concurrent.TimeUnit.MINUTES); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        return gerettet;
+    }
 
     /** Für das Protokoll: „wartend N, abgeholt M“ – und setzt den Zähler der abgeholten zurück. */
     static String uebergabe() { String text = "wartend " + wartendJetzt + ", abgeholt " + abgeholtSeither; abgeholtSeither = 0; return text; }
@@ -300,11 +313,11 @@ public final class MainActivity extends Activity {
     private final class Bruecke {
         /** Nach dem Start: was ein früherer Lauf nicht mehr abgeben konnte, portionsweise als JSON-Liste – „[]“, wenn nichts mehr da ist. */
         @JavascriptInterface
-        public String gerettete() { WarteDatei.Gerettet g = gerettet; return g == null ? "[]" : g.portion(2000); }
+        public String gerettete() { WarteDatei.Gerettet g = gerettetFertig(); return g == null ? "[]" : g.portion(2000); }
 
         /** Gerettetes ungelesen verwerfen – die Seite ruft das, wenn keine Aufzeichnung lief (spart nach langer Nacht Sekunden beim Start). */
         @JavascriptInterface
-        public void verwirfGerettete() { WarteDatei.Gerettet g = gerettet; if (g != null) g.verwirf(); }
+        public void verwirfGerettete() { WarteDatei.Gerettet g = gerettetFertig(); if (g != null) g.verwirf(); }
 
         /** Gibt alle wartenden Ereignisse als JSON-Liste zurück und leert die Warteschlange. */
         @JavascriptInterface
