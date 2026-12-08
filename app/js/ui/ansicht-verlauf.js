@@ -281,7 +281,7 @@ export function ansichtDetail(id) {
 
         const streifen = el('div', { class: 'streifen verlauf' });
         if (!punkte.length) streifen.append(el('div', { class: 'streifen-leer', text: t('detail.kurveLeer') }));
-        spur = new Spur(streifen, {
+        spur = new Spur(streifen, { zeitText: (z) => uhrzeit(z),
             fensterMs: spanne, zeitFein: raster.fein, zeitKraeftig: raster.kraeftig, wertFein: 5, wertKraeftig: 10, mindestSpanne: 40, lueckeMs: Infinity,
             endpunkt: false, randLinks: 44, name: t('detail.kurveName'), achsenText: (w) => zahl(w),
             zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}`,
@@ -337,7 +337,7 @@ export function ansichtDetail(id) {
                 h.length > 0 && el('p', { class: 'leise klein', style: 'margin-top:6px', text: t('marken.haltung', { liste: h.map((x) => `${t('lage.' + x.haltung)} ${uhrzeit(Math.max(x.von, von))}–${uhrzeit(Math.min(x.bis, bis))}`).join(' · ') }) }),
                 betrachter && el('button', { class: 'knopf still', type: 'button', style: 'margin-top:10px', text: t('marken.ekgZeigen'), beiClick: () => betrachter.zeige(m.t) }));
             if (!(teil.length > 1 && markenBereich)) return;
-            const spur = new Spur(platz, { fensterMs: bis - von, zeitFein: 60_000, zeitKraeftig: 5 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich: markenBereich,
+            const spur = new Spur(platz, { zeitText: (z) => uhrzeit(z), fensterMs: bis - von, zeitFein: 60_000, zeitKraeftig: 5 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich: markenBereich,
                 lueckeMs: Infinity, endpunkt: false, randLinks: 36, name: t('bericht.marken.kurve', { von: uhrzeit(von), bis: uhrzeit(bis) }), achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
             const dicht = verdichte(teil, { von, bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });       // ungeglättet (Nutzer 08.12.2026)
             spur.setze(dicht.punkte, bis, { luecken: dicht.luecken, marken: kopf.marken.map((x, j) => ({ ...x, nr: j + 1 })).filter((x) => x.t >= von && x.t <= bis) });

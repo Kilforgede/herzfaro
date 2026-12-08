@@ -66,7 +66,7 @@ function zeichneUmMarken(blatt, punkteFuer, markenFuer, bereich = null) {
     const neu = [];
     for (const { platz, von, bis, teil } of plaetze) {
         if (teil.length < 2 || !bereich) { platz.closest('.marke-kurve-teil').hidden = true; continue; }       // Titel, Kurve und Haltung zusammen
-        const spur = new Spur(platz, { fensterMs: bis - von, zeitFein: 60_000, zeitKraeftig: 5 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich, markenOben: 22,
+        const spur = new Spur(platz, { zeitText: (z) => uhrzeit(z), fensterMs: bis - von, zeitFein: 60_000, zeitKraeftig: 5 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich, markenOben: 22,
             lueckeMs: Infinity, endpunkt: false, randLinks: 36, name: platz.dataset.name, achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
         // Um die Marke jeder Pulswert, ungeglättet (Nutzer 08.12.2026: „die alte Linie … keinen Durchschnitt“).
         const dicht = verdichte(teil, { von, bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });
@@ -348,7 +348,7 @@ export function ansichtBericht(id) {
                         stunden.map((s) => el('div', { class: 'stunde-zeile' }, el('div', { class: 'stunde-name klein', text: `${uhrzeit(s.von)}–${uhrzeit(s.bis)}` }), s.knoten, haltungBand(haltungen, s.von, s.bis)))),
                 ]));
             if (punkte.length > 1) {
-                const spur = new Spur(streifen, { fensterMs: spanne, zeitFein: raster.fein, zeitKraeftig: raster.kraeftig, wertFein: 5, wertKraeftig: 10, mindestSpanne: 40, lueckeMs: Infinity,
+                const spur = new Spur(streifen, { zeitText: (z) => uhrzeit(z), fensterMs: spanne, zeitFein: raster.fein, zeitKraeftig: raster.kraeftig, wertFein: 5, wertKraeftig: 10, mindestSpanne: 40, lueckeMs: Infinity,
                     endpunkt: false, randLinks: 44, name: t('detail.kurveName'), achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
                 const dicht = glaette(punkte, { von: kopf.beginn, bis: kopf.beginn + spanne, spalten: Math.max(200, spur.breite - 44), lueckeMs: STILLE_MS });
                 spur.setze(dicht.punkte, kopf.beginn + spanne, { luecken: dicht.luecken, marken: kopf.marken });
@@ -364,7 +364,7 @@ export function ansichtBericht(id) {
             else for (const platz of blatt.querySelectorAll('.marke-kurve')) platz.closest('.marke-kurve-teil').hidden = true;
             if (stunden.length) {
                 for (const s of stunden) {
-                    const spur = new Spur(s.knoten, { fensterMs: 3600_000, zeitFein: 5 * 60_000, zeitKraeftig: 15 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich, markenOben: 22,
+                    const spur = new Spur(s.knoten, { zeitText: (z) => uhrzeit(z), fensterMs: 3600_000, zeitFein: 5 * 60_000, zeitKraeftig: 15 * 60_000, wertFein: 10, wertKraeftig: 20, mindestSpanne: 40, bereich, markenOben: 22,
                         lueckeMs: Infinity, endpunkt: false, randLinks: 36, name: t('bericht.kurve.stunde', { von: uhrzeit(s.von), bis: uhrzeit(s.bis) }),
                         achsenText: (w) => zahl(w), zeigerText: (p) => `${zahl(p.w)} – ${uhrzeit(p.t, true)}` });
                     const teil = punkte.filter((p) => p.t >= s.von - STILLE_MS && p.t <= s.bis);

@@ -28,6 +28,7 @@ export class Spur {
      * @param {string} o.name            Beschreibung für Vorlese-Programme
      * @param {boolean} [o.endpunkt]     letzten Punkt als Marke zeichnen (live)
      * @param {number} [o.randLinks]     freier Rand links in Bildpunkten, damit die Kurve nicht durch die Achsenzahlen läuft (ganze Aufzeichnung)
+     * @param {(t:number)=>string} [o.zeitText]  Uhrzeit an den kräftigen Zeitlinien (Streifen unten)
      * @param {number} [o.markenOben]  feste Höhe des Streifens für Marken-Nummern oben (gleiche Skala über mehrere Kurven)
      * @param {{von:number,bis:number}} [o.bereich]  fester Wertebereich (mehrere Streifen mit gleicher Skala, z. B. je Stunde im Bericht)
      */
@@ -103,7 +104,9 @@ export class Spur {
             return { ...k, text, tb, kx, reihe };
         });
         const oben = o.markenOben ?? (markenLage.length ? enden.length * REIHE + 4 : 0);
-        const y = (w) => hoehe - ((w - wVon) / (wBis - wVon)) * (hoehe - oben);
+        // o.zeitText: Uhrzeiten an den kräftigen Zeitlinien in einem Streifen unten (Nutzer 08.12.2026: Stellen genau zuordnen können).
+        const unten = o.zeitText ? 17 : 0;
+        const y = (w) => hoehe - unten - ((w - wVon) / (wBis - wVon)) * (hoehe - oben - unten);
         const linie = (x1, y1, x2, y2) => { b.beginPath(); b.moveTo(x1, y1); b.lineTo(x2, y2); b.stroke(); };
         const papier = farbe('--papier'), tinte3 = farbe('--tinte-3');
 
@@ -192,6 +195,20 @@ export class Spur {
             vorher = p;
         }
         b.stroke();
+
+        if (unten) {
+            b.fillStyle = papier; b.fillRect(0, hoehe - unten, breite, unten);
+            b.strokeStyle = farbe('--raster'); b.lineWidth = 1; linie(0, hoehe - unten + 0.5, breite, hoehe - unten + 0.5);
+            b.font = '400 12px "Atkinson Hyperlegible", system-ui, sans-serif'; b.textAlign = 'center'; b.textBaseline = 'bottom'; b.fillStyle = tinte3;
+            let frei = o.randLinks;
+            for (const t of rasterlinien(von, this.#jetzt, o.zeitKraeftig)) {
+                const text = o.zeitText(t), tb = b.measureText(text).width, px = x(t);
+                if (px - tb / 2 < frei + 6 || px + tb / 2 > breite - 2) continue;      // kein Gedränge, nichts abgeschnitten
+                linie(Math.round(px) + 0.5, hoehe - unten, Math.round(px) + 0.5, hoehe - unten + 3);
+                b.fillText(text, px, hoehe - 1); frei = px + tb / 2;
+            }
+            b.font = '400 14px "Atkinson Hyperlegible", system-ui, sans-serif';
+        }
 
         const punktMarke = (p, radius) => {
             b.fillStyle = papier; b.beginPath(); b.arc(x(p.t), y(p.w), radius + 2, 0, Math.PI * 2); b.fill();
