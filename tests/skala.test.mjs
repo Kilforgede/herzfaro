@@ -26,3 +26,13 @@ test('glaette: Punkte liegen nie außerhalb von…bis (Ende der Aufzeichnung mit
     assert.equal(g.punkte[0].t, T);
     assert.equal(g.punkte.at(-1).t, bis);
 });
+
+test('glaette: wenige Werte bleiben roh (eimerMs 0), Lücken werden trotzdem markiert', async () => {
+    const { glaette } = await import('../app/js/kern/skala.js');
+    const punkte = [0, 1, 2, 30, 31].map((s) => ({ t: 1_000_000 + s * 1000, w: 60 + s }));
+    const g = glaette(punkte, { von: 1_000_000, bis: 1_040_000, spalten: 300, lueckeMs: 15_000 });
+    assert.equal(g.eimerMs, 0);
+    assert.deepEqual(g.punkte.map((p) => p.w), [60, 61, 62, 90, 91]);
+    assert.equal(g.luecken.length, 1);
+    assert.ok(g.punkte[3].bruch && !g.punkte[1].bruch);
+});

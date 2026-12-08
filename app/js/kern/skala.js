@@ -90,6 +90,19 @@ const PX_JE_EIMER = 3;
  * @returns {{punkte:Array<{t:number,w:number,min:number,max:number,n:number,bruch?:boolean}>, luecken:Array<{von:number,bis:number}>, eimerMs:number}}
  */
 export function glaette(punkte, { von, bis, spalten, lueckeMs, eimerMs = null }) {
+    // Passen alle Werte nebeneinander (höchstens einer je Bildpunkt-Spalte), bleibt die Kurve roh: jeder Wert des Geräts, eimerMs 0.
+    if (eimerMs === null) {
+        const drin = punkte.filter((p) => p.t >= von && p.t <= bis);
+        if (drin.length <= Math.max(1, spalten)) {
+            const luecken = [], roh = [];
+            drin.forEach((p, i) => {
+                const bruch = i === 0 || p.t - drin[i - 1].t > lueckeMs;
+                if (i > 0 && bruch) luecken.push({ von: drin[i - 1].t, bis: p.t });
+                roh.push(bruch ? { t: p.t, w: p.w, bruch: true } : { t: p.t, w: p.w });
+            });
+            return { punkte: roh, luecken, eimerMs: 0 };
+        }
+    }
     const ms = eimerMs ?? EIMER_MS.find((e) => ((bis - von) / e) * PX_JE_EIMER <= Math.max(1, spalten)) ?? EIMER_MS.at(-1);
     const luecken = [], aus = [];
     let eimer = null, vorher = null, bruch = true;

@@ -300,7 +300,7 @@ export function ansichtDetail(id) {
             setzeText(fussVon, uhrzeit(von)); setzeText(fussBis, uhrzeit(bis));
             fuelle(bandPlatz, haltungBand(haltungKurve, von, bis, 44));
             const unterschrift = rumpf.querySelector('.kaestchen-text');
-            if (unterschrift) setzeText(unterschrift, `${t('detail.kaestchen', { zeit: dauerLang(r.fein / 1000), wert: zahl(5) })} ${t('kurve.glatt', { eimer: dauerLang(dicht.eimerMs / 1000) })}`);
+            if (unterschrift) setzeText(unterschrift, `${t('detail.kaestchen', { zeit: dauerLang(r.fein / 1000), wert: zahl(5) })} ${(dicht.eimerMs ? t('kurve.glatt', { eimer: dauerLang(dicht.eimerMs / 1000) }) : t('kurve.roh'))}`);
         };
         const stundenWahl = [];
         if (spanne > 90 * 60_000 && punkte.length > 1) {

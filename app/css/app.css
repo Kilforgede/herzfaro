@@ -120,7 +120,7 @@ button { font: inherit; color: inherit; }
 .streifen canvas { display: block; width: 100%; height: 100%; }
 .streifen.puls { height: clamp(190px, 34vh, 300px); }
 .streifen.ekg { height: 150px; }
-.streifen-leer { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: grid; place-items: center; color: var(--tinte-3); padding: 0 var(--rand); text-align: center; pointer-events: none; }
+.streifen-leer { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: grid; place-items: center; color: var(--tinte-3); padding: 0 var(--rand); text-align: center; pointer-events: none; z-index: 1; background: var(--papier); }      /* deckt leeres Raster und Achse ab */
 .zeiger { position: absolute; top: 8px; transform: translateX(-50%); pointer-events: none; white-space: nowrap;
     background: var(--tinte); color: var(--papier); padding: 4px 10px; border-radius: 8px; font-size: 15px; }
 .zeiger b { font-weight: 700; }

@@ -353,7 +353,7 @@ export function ansichtBericht(id) {
                 const dicht = glaette(punkte, { von: kopf.beginn, bis: kopf.beginn + spanne, spalten: Math.max(200, spur.breite - 44), lueckeMs: STILLE_MS });
                 spur.setze(dicht.punkte, kopf.beginn + spanne, { luecken: dicht.luecken, marken: kopf.marken });
                 const unter = blatt.querySelector('.kurve-glatt');
-                if (unter) setzeText(unter, t('kurve.glatt', { eimer: dauerLang(dicht.eimerMs / 1000) }));
+                if (unter) setzeText(unter, (dicht.eimerMs ? t('kurve.glatt', { eimer: dauerLang(dicht.eimerMs / 1000) }) : t('kurve.roh')));
                 spuren.push(spur);
             }
             let min = Infinity, max = -Infinity;
@@ -371,7 +371,7 @@ export function ansichtBericht(id) {
                     const dicht = glaette(teil, { von: s.von, bis: s.bis, spalten: Math.max(200, spur.breite - 36), lueckeMs: STILLE_MS });
                     spur.setze(dicht.punkte, s.bis, { luecken: dicht.luecken, marken: kopf.marken.map((m, i) => ({ ...m, nr: i + 1 })).filter((m) => m.t >= s.von && m.t < s.bis) });
                     const unter = blatt.querySelector('.stunden-glatt');
-                    if (unter && !unter.dataset.fertig) { unter.dataset.fertig = '1'; setzeText(unter, `${t('bericht.kurve.stunden.text')} ${t('kurve.glatt', { eimer: dauerLang(dicht.eimerMs / 1000) })}`); }
+                    if (unter && !unter.dataset.fertig) { unter.dataset.fertig = '1'; setzeText(unter, `${t('bericht.kurve.stunden.text')} ${(dicht.eimerMs ? t('kurve.glatt', { eimer: dauerLang(dicht.eimerMs / 1000) }) : t('kurve.roh'))}`); }
                     spuren.push(spur);
                 }
             }

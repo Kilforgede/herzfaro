@@ -164,6 +164,7 @@ export default {
     'einheit.jeMinute': 'je Minute',
     'aufz.letzteMarke': 'Letzte Marke: {text} um {zeit}',
     'aufz.gesetzt': 'Marke gesetzt: {text}',
+    'kurve.roh': 'Linie: jeder Wert des Geräts.',
     'kurve.glatt': 'Linie: Mittel je {eimer}; blasse Fläche: niedrigster bis höchster Wert darin.',
     'detail.ausschnitt': 'Ausschnitt der Kurve',
     'detail.ausschnitt.alles': 'Alles',
