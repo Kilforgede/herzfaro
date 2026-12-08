@@ -256,11 +256,15 @@ test('Android-Brücke: Verbinden von selbst beim Öffnen fragt nicht nach Blueto
 
 test('Android-Brücke: nach einer Pause der Seite erst die Ladeansicht melden, dann abholen – ohne Pause sofort', () => {
     const uhr = { t: 0 }, ablauf = [];
-    let bild = null;
-    const ab = aufwachen(() => { ablauf.push('hole'); return 1; }, { jetzt: () => uhr.t, melde: () => ablauf.push('melde'), naechstesBild: (fn) => { bild = fn; } });
+    let bild = null, laeuft = true;
+    const ab = aufwachen(() => { ablauf.push('hole'); return 1; }, { jetzt: () => uhr.t, laufen: () => laeuft, melde: () => ablauf.push('melde'), naechstesBild: (fn) => { bild = fn; } });
     uhr.t = 1000; ab();
     assert.deepEqual(ablauf, ['hole']);
-    uhr.t = 400_000; ab();                       // Seite war eingefroren
+    laeuft = false;                              // eingefroren: die App ruft weiter jede Sekunde, die Hörer laufen nicht
+    for (let s = 2; s < 400; s++) { uhr.t = s * 1000; ab(); }
+    assert.deepEqual(ablauf, ['hole']);
+    laeuft = true;
+    uhr.t = 400_000; ab();                       // Seite läuft wieder
     assert.deepEqual(ablauf, ['hole', 'melde']);
     uhr.t = 400_100; ab();                       // noch vor dem nächsten Bild: nichts doppelt
     assert.deepEqual(ablauf, ['hole', 'melde']);

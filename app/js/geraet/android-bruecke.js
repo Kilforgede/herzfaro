@@ -262,12 +262,14 @@ export function holeAb(bruecke, empfang, { laufen = hoererLaufen, runden = 1000,
  * Nach einer Pause der Seite (Bildschirm aus, eingefroren) zuerst sagen, dass nachgeholt wird – Ereignis „herzfaro-aufgewacht“ –
  * und erst nach dem nächsten Bild abholen: Sonst ist die Seite mit dem Stoß beschäftigt, bevor die Ladeansicht zu sehen ist, und
  * wirkt eine Weile wie hängengeblieben (Gerätetest 08.12.2026, Nutzer: „so hängt die app einfach und man weiß nicht was los ist“).
+ * Pause = seit dem letzten Aufruf, bei dem die Hörer der Seite liefen: Eingefroren ruft die App die Seite weiter jede Sekunde auf,
+ * nur Ereignisse kommen nicht an (hoererLaufen) – am Gerät gemessen 08.12.2026.
  */
-export function aufwachen(abholen, { pauseMs = 15_000, jetzt = () => Date.now(), melde = () => globalThis.dispatchEvent?.(new Event('herzfaro-aufgewacht')),
+export function aufwachen(abholen, { pauseMs = 15_000, jetzt = () => Date.now(), laufen = hoererLaufen, melde = () => globalThis.dispatchEvent?.(new Event('herzfaro-aufgewacht')),
     naechstesBild = (fn) => (globalThis.requestAnimationFrame ? requestAnimationFrame(() => setTimeout(fn, 0)) : setTimeout(fn, 0)) } = {}) {
     let letzter = jetzt(), wartet = false;
     return () => {
-        if (wartet) return 0;
+        if (wartet || !laufen()) return 0;
         const t = jetzt(), pause = t - letzter;
         letzter = t;
         if (pause < pauseMs) return abholen();
