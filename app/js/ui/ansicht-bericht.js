@@ -85,8 +85,8 @@ function abschnittKnoten(a, ekg = [], quer = false, mass = MASSSTAEBE.ueblich, m
         a.tabelle && (a.nurText
             ? el('p', { class: 'leise klein', text: t('bericht.verlauf.imText') })
             : [breit(a.tabelle) && el('ol', { class: 'tabelle-liste' }, a.tabelle.zeilen.slice(0, a.tabelle.kurzBis ?? Infinity).map((z) => el('li', {},
-                el('span', { class: 'kopf', text: z.slice(0, a.tabelle.kopfSpalten ?? 2).filter((w) => w !== '').join(' · ') }),
-                el('span', { class: 'rest', text: z.slice(a.tabelle.kopfSpalten ?? 2).map((w, i) => `${a.tabelle.kopf[i + (a.tabelle.kopfSpalten ?? 2)]}: ${w}`).join(' · ') })))),
+                el('span', { class: 'liste-kopf', text: z.slice(0, a.tabelle.kopfSpalten ?? 1).filter((w) => w !== '').join(' · ') }),
+                el('span', { class: 'rest', text: z.slice(a.tabelle.kopfSpalten ?? 1).map((w, i) => `${a.tabelle.kopf[i + (a.tabelle.kopfSpalten ?? 1)]}: ${w}`).join(' · ') })))),
             el('div', { class: breit(a.tabelle) ? 'tabelle-rahmen breit' : 'tabelle-rahmen' }, el('table', {}, el('thead', {}, el('tr', {}, a.tabelle.kopf.map((k) => el('th', { class: String(k).length > 22 ? 'lang' : null, text: k })))),
                 el('tbody', {}, a.tabelle.zeilen.slice(0, a.tabelle.kurzBis ?? Infinity).map((z) => el('tr', {}, z.map((w) => el('td', { ...(String(w).length > 24 ? { class: 'lang' } : {}), text: w }))))))),
                 a.tabelle.zeilen.length > (a.tabelle.kurzBis ?? Infinity) && el('p', { class: 'leise klein', text: t('bericht.mehrImText', { n: zahl(a.tabelle.zeilen.length - a.tabelle.kurzBis) }) })]),

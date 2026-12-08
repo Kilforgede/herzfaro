@@ -145,7 +145,7 @@ export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', je
     const atmen = koepfe.filter((k) => k.test?.art === 'atmen' && nachrichten.has(k.id));
     if (atmen.length) {
         const nichts = t('hrv.nichtAuswertbar');
-        teile.push({ titel: t('zeitraum.atmen'), tabelle: {
+        teile.push({ titel: t('zeitraum.atmen'), tabelle: { kopfSpalten: 2,
             kopf: [t('detail.beginn'), t('kurz.haltung'), t('kurz.atmen.ruhepuls'), t('kurz.atmen.unterschied'), t('kurz.atmen.ei'), t('kurz.atmen.gewertet')],
             zeilen: atmen.map((k) => {
                 const e = werteAtmenAus(nachrichten.get(k.id), k.test), mit = e.ausSchlagabstaenden && e.gewertet;
@@ -158,7 +158,7 @@ export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', je
     const ablaeufe = koepfe.filter((k) => k.test?.art === 'ablauf' && nachrichten.has(k.id));
     if (ablaeufe.length) {
         const nichts = t('hrv.nichtAuswertbar'), vz = (w) => (Math.round(w) >= 0 ? '+' : '−') + zahl(Math.abs(Math.round(w)));
-        teile.push({ titel: t('zeitraum.ablauf'), tabelle: {
+        teile.push({ titel: t('zeitraum.ablauf'), tabelle: { kopfSpalten: 2,
             kopf: [t('detail.beginn'), t('ablauf.spalte.schritt'), t('detail.dauer'), t('bericht.spalte.puls'), t('zeitraum.ablauf.wechsel')],
             zeilen: ablaeufe.flatMap((k) => werteAblaufAus(nachrichten.get(k.id), k.test).abschnitte.map((a, i) => {
                 const m = a.wechsel && [...a.wechsel.minuten].reverse().find((x) => [10, 5, 3, 1].includes(x.minute) && x.puls !== null);
@@ -170,7 +170,7 @@ export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', je
     const ruhemessungen = koepfe.filter((k) => k.test?.art === 'ruhe' && nachrichten.has(k.id));
     if (ruhemessungen.length) {
         const nichts = t('hrv.nichtAuswertbar');
-        teile.push({ titel: t('zeitraum.ruhe'), tabelle: {
+        teile.push({ titel: t('zeitraum.ruhe'), tabelle: { kopfSpalten: 2,
             kopf: [t('detail.beginn'), t('kurz.haltung'), t('bericht.spalte.puls'), t('kurz.ruhe.rmssd')],
             zeilen: ruhemessungen.map((k) => {
                 const e = werteRuheAus(nachrichten.get(k.id), k.test);
@@ -194,7 +194,7 @@ export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', je
         kurve: { von: m.t - MARKE_KURVE_MS, bis: m.t + MARKE_KURVE_MS, titel: t('bericht.marken.kurve', { von: uhrzeit(m.t - MARKE_KURVE_MS), bis: uhrzeit(m.t + MARKE_KURVE_MS) }) } })),
     text: marken.length > MARKEN_KURVEN ? [t('zeitraum.marken.kurven', { n: zahl(MARKEN_KURVEN) })] : undefined });
 
-    teile.push({ titel: t('zeitraum.liste'), tabelle: {
+    teile.push({ titel: t('zeitraum.liste'), tabelle: { kopfSpalten: 2,
         kopf: [t('detail.beginn'), t('bericht.bezeichnung'), t('detail.dauer'), t('bericht.spalte.min'), t('bericht.spalte.mittel'), t('bericht.spalte.max')],
         zeilen: koepfe.map((k) => { const z = k.zusammenfassung;
             return [zeitpunkt(k.beginn), (k.art || t('verlauf.ohneNamen')) + (k.schlagworte?.length ? ` – ${k.schlagworte.join(', ')}` : '') + (k.unterbrochen ? ` (${t('verlauf.unterbrochen')})` : ''), dauerLang(z?.dauerS ?? 0),

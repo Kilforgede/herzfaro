@@ -165,7 +165,7 @@ export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), 
             zeilen: [[t('haltung.liegend'), dauerLang(summe('liegend'))], [t('haltung.aufrecht'), dauerLang(summe('aufrecht'))], [t('haltung.wechsel'), zahl(haltung.length - 1)],
                 pulsIn('liegend') !== null && [t('haltung.pulsLiegend'), `${rund(pulsIn('liegend'))} ${t('einheit.jeMinute')}`],
                 pulsIn('aufrecht') !== null && [t('haltung.pulsAufrecht'), `${rund(pulsIn('aufrecht'))} ${t('einheit.jeMinute')}`]].filter(Boolean),
-            tabelle: { kopf: [t('haltung.spalte.von'), t('haltung.spalte.haltung'), t('haltung.spalte.dauer'), t('haltung.spalte.neigung'), t('bericht.spalte.mittel')], kurzBis: 12,
+            tabelle: { kopfSpalten: 2, kopf: [t('haltung.spalte.von'), t('haltung.spalte.haltung'), t('haltung.spalte.dauer'), t('haltung.spalte.neigung'), t('bericht.spalte.mittel')], kurzBis: 12,
                 zeilen: haltung.map((h) => [uhrzeit(h.von, true), t('lage.' + h.haltung), dauerLang((h.bis - h.von) / 1000), `${rund(h.neigungGrad)}°`, h.puls === null ? '–' : rund(h.puls)]) },
             text: [t('haltung.verfahren', { grenze: zahl(GRENZWINKEL_GRAD), verweil: zahl(VERWEIL_MS / 1000) }), t('haltung.verfahren.puls')] });
     }
@@ -311,7 +311,7 @@ export function ablaufProtokoll(kopf, nachrichten) {
     const teile = [{ titel: t('ablauf.protokoll'),
         zeilen: [test.abgebrochen && [t('bericht.hinweis'), t('kurz.abgebrochen')], e.ohneEnde && [t('bericht.hinweis'), t('ablauf.ohneEnde')],
             [t('ablauf.geplant'), test.schritte.map((s) => s.art === 'atmen' ? name(s.art) : `${name(s.art)} ${t('ablauf.minuten', { n: zahl(s.min) })}`).join(' → ')]].filter(Boolean),
-        tabelle: { kopf: [t('ablauf.spalte.nr'), t('ablauf.spalte.schritt'), t('ablauf.spalte.ab'), t('detail.dauer'), t('bericht.spalte.puls'), ...(e.ausSchlagabstaenden ? [t('meditation.spalte.rmssd')] : [])],
+        tabelle: { kopfSpalten: 2, kopf: [t('ablauf.spalte.nr'), t('ablauf.spalte.schritt'), t('ablauf.spalte.ab'), t('detail.dauer'), t('bericht.spalte.puls'), ...(e.ausSchlagabstaenden ? [t('meditation.spalte.rmssd')] : [])],
             zeilen: e.abschnitte.map((a) => [zahl(a.nr), name(a.art), uhrzeit(a.von, true), dauerLang(a.dauerS) + (a.vollstaendig ? '' : ' ' + t('ablauf.vorzeitig')),
                 a.puls === null ? nichts : rund(a.puls), ...(e.ausSchlagabstaenden ? [a.rmssd === null ? nichts : rund(a.rmssd)] : [])]) },
         text: [t('ablauf.verfahren'), !e.ausSchlagabstaenden && t('kurz.ohneAbstaende')].filter(Boolean) }];
@@ -319,7 +319,7 @@ export function ablaufProtokoll(kopf, nachrichten) {
     if (wechsel.length) {
         const zelle = (a, minute) => { const m = a.wechsel.minuten.find((x) => x.minute === minute); return !m ? '–' : m.puls === null ? nichts : m.aenderung === null ? rund(m.puls) : `${rund(m.puls)} (${mitVorzeichen(m.aenderung)})`; };
         teile.push({ titel: t('ablauf.wechsel.titel'),
-            tabelle: { kopf: [t('ablauf.spalte.nr'), t('ablauf.spalte.wechsel'), t('ablauf.spalte.vorher'), ...MINUTEN_ZEIGEN.map((m) => t('aufrichten.spalte.minute', { n: zahl(m) }))],
+            tabelle: { kopfSpalten: 2, kopf: [t('ablauf.spalte.nr'), t('ablauf.spalte.wechsel'), t('ablauf.spalte.vorher'), ...MINUTEN_ZEIGEN.map((m) => t('aufrichten.spalte.minute', { n: zahl(m) }))],
                 zeilen: wechsel.map((a) => [zahl(a.nr), `${name(e.abschnitte[a.nr - 2]?.art ?? '')} → ${name(a.art)}`,
                     a.wechsel.vorherPuls === null ? nichts : rund(a.wechsel.vorherPuls), ...MINUTEN_ZEIGEN.map((m) => zelle(a, m))]) },
             text: [t('ablauf.wechsel.verfahren')] });

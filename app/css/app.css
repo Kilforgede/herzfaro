@@ -247,6 +247,10 @@ details.erklaert > p { margin-top: 6px; }
 /* Marke mit EKG: die ganze Zeile ist ein Knopf zum EKG an dieser Stelle */
 .marken-liste > li > .marke-knopf { grid-column: 2 / 4; display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: baseline; min-height: var(--ziel); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .marken-liste > li > .marke-auf { grid-column: 1 / 4; }
+/* Zeichen rechts: die Marke lässt sich aufklappen (Kurve um die Marke) – nach unten zeigend, aufgeklappt nach oben */
+.marken-liste > li > .marke-knopf { grid-template-columns: auto 1fr 20px; }
+.marken-liste > li > .marke-knopf::after { content: ""; width: 9px; height: 9px; border-right: 2px solid var(--tinte-2); border-bottom: 2px solid var(--tinte-2); transform: translateY(-3px) rotate(45deg); align-self: center; justify-self: center; }
+.marken-liste > li > .marke-knopf[aria-expanded="true"]::after { transform: translateY(3px) rotate(-135deg); }
 .marke-auf .streifen.stunde { margin-left: calc(-1 * var(--rand)); margin-right: calc(-1 * var(--rand)); }
 .marken-liste .text .dazu { display: block; color: var(--tinte-3); font-size: 15px; margin-top: 2px; }
 .marken-liste.ohne-nummer > li::before { content: none; display: none; }
@@ -290,7 +294,7 @@ textarea.code { font: 400 14px/1.4 ui-monospace, monospace; color: var(--tinte);
 /* Kurve je Uhrstunde: gleiche Skala und gleiches Raster in jeder Zeile, eine Zeile bricht nie über zwei Seiten */
 .tabelle-liste { display: none; margin: 10px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--raster); }
 .tabelle-liste > li { padding: 10px 0; border-bottom: 1px solid var(--raster); }
-.tabelle-liste .kopf { display: block; font-weight: 700; }
+.tabelle-liste .liste-kopf { display: block; font-weight: 700; }
 .tabelle-liste .rest { display: block; color: var(--tinte-2); font-size: 15px; margin-top: 2px; }
 @media screen and (max-width: 640px) { .tabelle-liste { display: block; } .tabelle-rahmen.breit { display: none; } }
 .stunde-zeile { margin-top: 10px; break-inside: avoid; }
