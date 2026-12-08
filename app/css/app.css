@@ -304,6 +304,12 @@ textarea.code { font: 400 14px/1.4 ui-monospace, monospace; color: var(--tinte);
 .stunde-name { color: var(--tinte-2); }
 .streifen.stunde { height: 130px; margin-top: 2px; }
 /* Papierfarben fürs Drucken, auch aus der dunklen Ansicht (die Kurven lesen sie beim Neuzeichnen) – wie im Druck-Block unten */
+/* Vor dem Drucken bekommen die Kurven (canvas) genau ihre Papiermaße und werden neu gezeichnet – sonst würde das am Handy schmal
+   gezeichnete Bild auf die Papierbreite gezogen und Zahlen und Marken verzerrt (Nutzer-Screenshot 08.12.2026). */
+.bericht.papier .streifen { width: var(--druckbreite, 186mm); margin-left: 0; margin-right: 0; }
+.bericht.papier .streifen.verlauf { height: 60mm; }
+.bericht.papier .streifen.stunde { height: 30mm; }
+.bericht.papier .haltung-band { width: var(--druckbreite, 186mm); margin-left: 0; margin-right: 0; }
 .bericht.papier { --papier: #fff; --papier-tief: #eee; --raster: #bbb; --raster-fein: #ddd; --tinte: #000; --tinte-2: #333; --tinte-3: #444; --spur: #3a2a9c; --spur-2: #B86200; background: var(--papier); color: var(--tinte); }
 .um-marke { margin-top: 18px; }
 .marke-kurve-name { color: var(--tinte-3); margin-top: 6px; }

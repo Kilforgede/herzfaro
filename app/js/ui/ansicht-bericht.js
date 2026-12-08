@@ -32,7 +32,8 @@ function setzePapier(quer, gemischt = false) {
     let regel = document.getElementById('druck-seite');
     if (quer === null) { regel?.remove(); return; }
     if (!regel) { regel = el('style', { id: 'druck-seite' }); document.head.append(regel); }
-    regel.textContent = `@media print { @page { size: ${quer ? 'landscape' : 'portrait'}; margin: ${quer ? '9mm' : '12mm'}; } }`
+    // --druckbreite: Breite des bedruckbaren Bereichs der Seiten mit Kurven (A4 hoch 210−2×12 mm, quer 297−2×9 mm) – siehe .bericht.papier
+    regel.textContent = `:root { --druckbreite: ${quer && !gemischt ? '279mm' : '186mm'}; } @media print { @page { size: ${quer ? 'landscape' : 'portrait'}; margin: ${quer ? '9mm' : '12mm'}; } }`
         + (gemischt ? ' @media print { @page text { size: portrait; margin: 12mm; } .bericht > :not(.mit-streifen) { page: text; } }' : '');
 }
 // wahl: 'hoch' | 'quer' | 'gemischt' (nur angeboten, wenn der Bericht EKG hat)
