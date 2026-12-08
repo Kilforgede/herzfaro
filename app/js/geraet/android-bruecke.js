@@ -89,7 +89,8 @@ export function baueBluetooth(bruecke) {
             // Was noch in der App wartet, gehört zur alten Verbindung: Werte weitergeben, eine späte Abriss-Meldung aber verwerfen –
             // sie würde sonst die Merkmale der neuen Verbindung löschen, und deren Werte gingen ins Leere.
             holeAb(bruecke, { ereignis: (e) => { if (e?.art !== 'getrennt') empfang.ereignis(e); } });
-            await rufe('verbinde', { geraet: this.device.id });
+            // still: Verbinden von selbst beim Öffnen – ist Bluetooth aus oder fehlt eine Erlaubnis, nicht danach fragen, nur scheitern.
+            await rufe('verbinde', { geraet: this.device.id, ...(this.device.still ? { still: true } : {}) });
             // Erst nach gelungenem Verbinden neue Merkmale, wie im Browser. Scheitert es, bleiben die alten: Verbindet die App danach selbst
             // neu, kommen ihre Werte so weiter an. Bis die Seite ihre Merkmale neu angefordert hat, gehen Werte an die bisherigen.
             alteMerkmale = merkmale;

@@ -7,7 +7,7 @@ const SCHLUESSEL = 'herzspur.einstellungen';
 /** Wählbare Stile der Oberfläche: 'papier' ist der Standard (app.css), die übrigen stehen in css/stile.css (tools/stile.py). */
 export const STILE = Object.freeze(['papier', 'koralle', 'meer', 'flieder', 'zitrone', 'monitor']);
 
-const STANDARD = Object.freeze({ sprache: null, thema: 'auto', stil: 'papier', wach: true, sofort: true, lageAuto: true, ekgAuto: true, anspannung: true, hintergrund: false, stimme: true, marken: [], arten: [], schlagworte: [],
+const STANDARD = Object.freeze({ sprache: null, thema: 'auto', stil: 'papier', wach: true, sofort: true, lageAuto: true, ekgAuto: true, anspannung: true, hintergrund: false, stimme: true, autoVerbinden: true, marken: [], arten: [], schlagworte: [],
     berichtName: '',                                // Name auf dem Bericht – bleibt auf diesem Gerät
     berichtMass: 'ueblich',                         // Maßstab der EKG-Streifen im Bericht: 'ueblich' | 'sparsam' (kern/ekg.js: MASSSTAEBE)
     berichtPapier: '',                              // 'hoch' | 'quer' | '' = selbst wählen lassen (mit EKG: Text hoch, EKG quer; sonst hoch)
@@ -31,6 +31,7 @@ export function ladeEinstellungen(speicher = globalThis.localStorage) {
     e.anspannung = e.anspannung !== false;
     e.hintergrund = e.hintergrund === true;
     e.stimme = e.stimme !== false;
+    e.autoVerbinden = e.autoVerbinden !== false;      // Android-App: beim Öffnen mit dem zuletzt benutzten Gerät verbinden
     e.berichtName = typeof e.berichtName === 'string' ? e.berichtName.slice(0, 80) : '';
     e.berichtPapier = ['hoch', 'quer', 'gemischt'].includes(e.berichtPapier) ? e.berichtPapier : '';     // '' = hoch (ansicht-bericht.js)
     e.berichtMass = e.berichtMass === 'sparsam' ? 'sparsam' : 'ueblich';

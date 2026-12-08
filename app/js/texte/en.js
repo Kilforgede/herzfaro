@@ -683,6 +683,8 @@ export default {
     'mehr.gruppe.darstellung': 'Appearance',
     'mehr.gruppe.messen': 'While measuring',
     'mehr.gruppe.anzeige': 'Announcements and display',
+    'mehr.autoVerbinden.kurz': 'Connect automatically',
+    'mehr.autoVerbinden.dazu': 'when opening, to the device used last, if it is in range',
     'mehr.sofort.kurz': 'Record right away',
     'mehr.sofort.dazu': 'as soon as the device is connected',
     'mehr.lageAuto.kurz': 'Switch on the position sensor',

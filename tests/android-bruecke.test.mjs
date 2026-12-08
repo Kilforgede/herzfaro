@@ -239,3 +239,17 @@ test('Android-Brücke: großer Rückstau kommt in Etappen, vollständig und in d
     assert.deepEqual(gesehen, Array.from({ length: 23 }, (_, i) => 'x' + i));
     assert.equal(spaeter.length, 0, 'leer – keine weitere Etappe');
 });
+
+test('Android-Brücke: Verbinden von selbst beim Öffnen fragt nicht nach Bluetooth (still); per Auswahl gewählt wie bisher', async () => {
+    const { bluetooth, aufrufe } = attrappe();
+    const [bekannt] = await bluetooth.getDevices();
+    bekannt.still = true;
+    const gurt = new BluetoothGurt({ bluetooth, bekannt });
+    await gurt.verbinden();
+    assert.equal(aufrufe.filter((a) => a.art === 'verbinde').at(-1).still, true);
+    await gurt.trennen();
+    const gewaehlt = new BluetoothGurt({ bluetooth });
+    await gewaehlt.verbinden();
+    assert.equal(aufrufe.filter((a) => a.art === 'verbinde').at(-1).still, undefined, 'neu gewähltes Gerät: fragen erlaubt');
+    await gewaehlt.trennen();
+});

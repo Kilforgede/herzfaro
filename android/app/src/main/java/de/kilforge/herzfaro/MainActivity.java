@@ -492,10 +492,14 @@ public final class MainActivity extends Activity {
                 break;
             case "verbinde": {
                 String geraet = a.getString("geraet");
-                mitBluetooth(() -> funk.verbinde(geraet, (fehler, w) -> {
+                Runnable verbinde = () -> funk.verbinde(geraet, (fehler, w) -> {
                     if (fehler == null) MessDienst.starte(this);
                     antworte(id, fehler, null);
-                }), () -> antworte(id, "NetworkError", null));
+                });
+                // still = von selbst beim Öffnen: nicht nach Erlaubnis oder Einschalten fragen – darum hat niemand gebeten.
+                // Auch nicht über mitBluetooth: das fragte ab Android 13 nach der Erlaubnis für Benachrichtigungen (Prüfung 08.12.2026).
+                if (a.optBoolean("still")) { if (bluetoothBereit()) verbinde.run(); else antworte(id, "NetworkError", null); }
+                else mitBluetooth(verbinde, () -> antworte(id, "NetworkError", null));
                 break;
             }
             case "trenne":
@@ -522,6 +526,16 @@ public final class MainActivity extends Activity {
     }
 
     // ───────────────────────── Berechtigungen und Bluetooth einschalten ─────────────────────────
+
+    /** Alle Erlaubnisse da und Bluetooth eingeschaltet – ohne zu fragen. */
+    private boolean bluetoothBereit() {
+        String[] noetig = Build.VERSION.SDK_INT >= 31
+                ? new String[] { Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT }
+                : new String[] { Manifest.permission.ACCESS_FINE_LOCATION };
+        for (String r : noetig) if (checkSelfPermission(r) != PackageManager.PERMISSION_GRANTED) return false;
+        BluetoothAdapter ad = funk.adapter();
+        try { return ad != null && ad.isEnabled(); } catch (SecurityException e) { return false; }
+    }
 
     private void mitBluetooth(Runnable dann, Runnable sonst) {
         List<String> fehlt = new ArrayList<>();

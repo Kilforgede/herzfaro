@@ -21,7 +21,7 @@ import { Stimme } from './stimme.js';
 import { oeffneLager } from './speicher/lager.js';
 import { Rekorder, schliesseOffeneAb, ergaenzeRuhe, liesNachrichten } from './speicher/rekorder.js';
 import { trageGeretteteNach } from './speicher/gerettet.js';
-import { holeGerettete, verwirfGerettete, geretteteGesichert, gezaehltNativ, meldeGesichert } from './geraet/android-bruecke.js';
+import { holeGerettete, verwirfGerettete, geretteteGesichert, gezaehltNativ, meldeGesichert, inAndroidApp } from './geraet/android-bruecke.js';
 import { ladeEinstellungen, speichereEinstellungen } from './ui/einstellungen.js';
 
 export const PULS_FENSTER_MS = 120_000;
@@ -74,6 +74,8 @@ class App extends Ereignisse {
     #stimme = new Stimme(); #halbzeitGesagt = false;
     #letzteMessungT = null;
     #kontaktWeggetippt = false;    // Zeit der letzten Nachricht bei stehender Verbindung – für den Hinweis auf stille Lücken
+    #still = null;             // Quelle des stillen Verbindens beim Öffnen, solange es noch nicht steht
+    #abgebrochen = new WeakSet();   // schon getrennte stille Versuche – nicht noch einmal trennen (die App hat nur eine Verbindung)
     #atemToene = [];           // vorausgeplante Töne des Atemtakts – beim Abbrechen anhalten
     #ton = null; #signalUm = 0; #signalRest = 0; #anspannung = null;
     detailId = null;
@@ -158,14 +160,19 @@ class App extends Ereignisse {
     // Eben unterbrochen und das Gerät ist schon bekannt (Android-App; im Browser nur, wo getDevices freigeschaltet ist):
     // ohne Auswahlliste mit demselben Gerät verbinden und weiter aufzeichnen. Klappt es nicht (Gurt nicht in Reichweite),
     // bleibt still das Angebot auf der Startseite – kein Fehlerhinweis für etwas, worum niemand gebeten hat.
+    // Sonst in der Android-App (Nutzer 08.12.2026, #26): beim Öffnen mit dem zuletzt benutzten Gerät verbinden, wenn es in Reichweite
+    // ist – abschaltbar in „Mehr“. Ob dann gleich aufgezeichnet wird, sagt wie beim Tippen „Sofort aufzeichnen“. Im Browser verlangt
+    // Chrome für jede neue Verbindung einen Tipp.
     async _verbindeVonSelbst() {
         const kopf = this.fortsetzbarJetzt;
-        if (!kopf || this.quelle || !globalThis.navigator?.bluetooth?.getDevices) return;
+        const immer = inAndroidApp && this.einstellungen.autoVerbinden;
+        if ((!kopf && !immer) || this.quelle || !globalThis.navigator?.bluetooth?.getDevices) return;
         let geraete = [];
         try { geraete = await navigator.bluetooth.getDevices(); } catch { return; }
-        const bekannt = geraete.find((g) => g.name && g.name === kopf.geraet?.name);
+        const bekannt = kopf ? geraete.find((g) => g.name && g.name === kopf.geraet?.name) : geraete[0];
         if (!bekannt || this.quelle) return;
-        await this.verbinde(new BluetoothGurt({ bekannt }), { fortsetzen: kopf.id, leise: true });
+        if (!kopf) bekannt.still = true;           // nur beim Öffnen: nicht nach Bluetooth-Einschalten fragen
+        await this.verbinde(new BluetoothGurt({ bekannt }), kopf ? { fortsetzen: kopf.id, leise: true } : { still: true });
     }
 
     // Die Mess-Ansicht wird neu gebaut; andere Ansichten (Verlauf, Formulare) bleiben stehen und bekommen nur neue Werte.
@@ -242,7 +249,7 @@ class App extends Ereignisse {
     /** Schwankung von Schlag zu Schlag über die letzte Minute (kern/kennzahlen.js): Kennzahlen samt Güte. */
     schwankungJetzt(jetzt = Date.now()) { return letztesFenster(bildeSchlaege(this.juengste), jetzt); }
 
-    get verbunden() { return !!this.quelle && this.quelle.zustand !== 'getrennt'; }
+    get verbunden() { return !!this.quelle && this.quelle.zustand !== 'getrennt' && this.quelle !== this.#still; }
 
     zeige(ansicht, detailId = null) { this.ansicht = ansicht; this.detailId = detailId; this.melde('neu'); }
 
@@ -301,10 +308,10 @@ class App extends Ereignisse {
 
     // ───────────────────────── Datenquelle ─────────────────────────
 
-    _haengeAn(quelle) {
+    _haengeAn(quelle, { hinweiseBehalten = false } = {}) {
         this.quelle = quelle;
         this.pulsPunkte = []; this.letzterPuls = null; this.letzterAbstandMs = null; this.juengste = []; this.ekgPunkte = []; this.lage = null; this.lageJuengste = [];
-        this.hinweise = this.hinweise.filter((h) => h.art.startsWith('speicher'));
+        if (!hinweiseBehalten) this.hinweise = this.hinweise.filter((h) => h.art.startsWith('speicher'));
         // Ereignisse einer Quelle, die nicht mehr die aktuelle ist (gescheitertes Verbinden, getrennt), zählen nicht – sonst kämen
         // Werte doppelt in Anzeige und Aufzeichnung, wenn eine alte Quelle von sich aus wieder verbindet.
         const meine = (fn) => (x) => { if (quelle === this.quelle) fn(x); };
@@ -359,7 +366,8 @@ class App extends Ereignisse {
             while (this.lageJuengste.length && this.lageJuengste[0].t < block.t - JUENGSTE_MS) this.lageJuengste.shift();
             this.melde('werte');
         }));
-        quelle.bei('hinweis', meine((h) => this.hinweis(h.art, h.text)));
+        // Solange das stille Verbinden nicht steht, keine Hinweise der Quelle („Verbindung verloren“ beim Aufbau) – es scheitert still.
+        quelle.bei('hinweis', meine((h) => { if (quelle !== this.#still) this.hinweis(h.art, h.text); }));
         quelle.bei('technik', meine((x) => this._notiere('zeit', x.text)));
         quelle.bei('nachgeliefert', meine((n) => {
             this._notiere('nachgeliefert', `${n.anzahl} Nachrichten über ${Math.round((n.bis - n.von) / 1000)} s`);
@@ -369,24 +377,43 @@ class App extends Ereignisse {
         quelle.bei('nachholen', meine((n) => { if (n) { clearTimeout(this.#nachholenUhr); this.nachholen = { fertig: false, anzahl: n.anzahl }; this.melde('nachholen'); } else if (this.nachholen && !this.nachholen.fertig) { this.nachholen = null; this.melde('nachholen'); } }));
     }
 
-    async verbinde(quelle, { fortsetzen = null, leise = false } = {}) {
-        this._haengeAn(quelle);
+    // still = Verbinden von selbst beim Öffnen (Nutzer 08.12.2026, #26): Bis es steht, bleibt die Startseite (verbunden ist falsch),
+    // die Hinweise des Starts bleiben, und aufgezeichnet wird nicht von selbst – das startet der Nutzer. Tippt er solange auf
+    // Verbinden oder Übung, wird der stille Versuch abgebrochen (Prüfung 08.12.2026).
+    async verbinde(quelle, { fortsetzen = null, leise = false, still = false } = {}) {
+        if (this.#still && this.quelle === this.#still) {
+            const alt = this.quelle;
+            this.#still = null; this.quelle = null;
+            this.#abgebrochen.add(alt);
+            await alt.trennen?.()?.catch?.(() => {});
+        }
+        this.#still = still ? quelle : null;
+        this._haengeAn(quelle, { hinweiseBehalten: still });
         try {
             await quelle.verbinden();
         } catch (fehler) {
-            if (this.zeichnetAuf) await this.beendeAufzeichnung();
-            this.quelle = null;
             // Die Quelle selbst ausdrücklich beenden: Sonst verbindet sie nach einem Abriss mitten im Aufbau von sich aus wieder.
-            await quelle.trennen?.()?.catch?.(() => {});
+            // Ist sie nicht mehr die aktuelle (abgebrochen, inzwischen eine andere), nichts an der neuen ändern.
+            const aktuell = this.quelle === quelle;
+            if (aktuell) {
+                if (this.zeichnetAuf) await this.beendeAufzeichnung();
+                this.quelle = null;
+            }
+            if (this.#still === quelle) this.#still = null;
+            if (!this.#abgebrochen.has(quelle)) await quelle.trennen?.()?.catch?.(() => {});
+            if (!aktuell) return;
             this._regleTakt();
             this.melde('neu');
-            if (leise) return;
+            if (leise || still) return;
             if (fehler?.name === 'KeinPuls') this.hinweis('kein-puls');                   // das gewählte Gerät sendet keinen Puls
             else if (fehler?.name !== 'NotFoundError') this.hinweis('verbinden-fehler');   // NotFoundError = Liste ohne Auswahl geschlossen
             return;
         }
+        if (this.quelle !== quelle) { if (!this.#abgebrochen.has(quelle)) await quelle.trennen?.()?.catch?.(() => {}); return; }   // inzwischen abgebrochen
+        // Jetzt erst zählt es als verbunden: Takt (Uhr, geführte Messungen) und Ansicht nachziehen – der Zustandswechsel kam davor.
+        if (this.#still === quelle) { this.#still = null; this._regleTakt(); this.melde('neu'); }
         if (fortsetzen) await this._setzeFort(fortsetzen);
-        else {
+        else if (!still) {
             if (quelle.art === 'bluetooth') this.fortsetzbar = null;   // mit dem Gurt neu begonnen: das Angebot verfällt
             if (this.einstellungen.sofort) await this.starteAufzeichnung();
         }

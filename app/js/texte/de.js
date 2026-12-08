@@ -683,6 +683,8 @@ export default {
     'mehr.gruppe.darstellung': 'Darstellung',
     'mehr.gruppe.messen': 'Beim Messen',
     'mehr.gruppe.anzeige': 'Ansagen und Anzeige',
+    'mehr.autoVerbinden.kurz': 'Von selbst verbinden',
+    'mehr.autoVerbinden.dazu': 'beim Öffnen mit dem zuletzt benutzten Gerät, wenn es in Reichweite ist',
     'mehr.sofort.kurz': 'Sofort aufzeichnen',
     'mehr.sofort.dazu': 'sobald das Gerät verbunden ist',
     'mehr.lageAuto.kurz': 'Lagesensor einschalten',

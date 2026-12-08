@@ -108,6 +108,7 @@ function ansichtMehr() {
                     stilBild(name), el('span', { text: t('mehr.stil.' + name) })))))),
         el('section', { class: 'teil' }, el('h2', { class: 'unter block', style: 'margin-bottom:10px', text: t('mehr.gruppe.messen') }),
             el('ul', { class: 'schalt-liste' },
+                inAndroidApp && schalter('autoVerbinden', 'mehr.autoVerbinden'),
                 schalter('sofort', 'mehr.sofort'),
                 schalter('lageAuto', 'mehr.lageAuto'),
                 schalter('ekgAuto', 'mehr.ekgAuto'),
