@@ -32,6 +32,8 @@ self.addEventListener('fetch', (ereignis) => {
     const anfrage = ereignis.request;
     // Nur eigene Dateien, nur Abrufe. Alles andere geht unberührt durch.
     if (anfrage.method !== 'GET' || new URL(anfrage.url).origin !== self.location.origin || !anfrage.url.startsWith(self.registration.scope)) return;
+    // Die Android-App zum Herunterladen (download/, ~20 MB) nie in den Vorrat – sie gehört nicht zur Seite.
+    if (new URL(anfrage.url).pathname.startsWith(new URL(self.registration.scope).pathname + 'download/')) return;
     ereignis.respondWith((async () => {
         const vorrat = await caches.open(VORRAT);
         const gemerkt = await vorrat.match(anfrage, { ignoreSearch: true });

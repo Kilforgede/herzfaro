@@ -1,0 +1,1 @@
+Connects to the last used strap by itself when opened (can be switched off); recording starts only when you tap; “Connect to …” on the start page without the device list. After the screen was off, a loading view while the readings are fetched. Period report: days are right after travelling or restoring a backup from another time zone.

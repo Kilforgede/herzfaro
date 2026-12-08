@@ -1,0 +1,1 @@
+Verbindet sich beim Öffnen von selbst mit dem zuletzt benutzten Gurt (abschaltbar), aufgezeichnet wird erst auf Tipp; auf der Startseite „Mit … verbinden“ ohne Auswahlliste. Nach ausgeschaltetem Bildschirm eine Ladeansicht, solange die Messwerte nachgeholt werden. Bericht über einen Zeitraum: Tage stimmen auch nach Reise oder Sicherung aus anderer Zeitzone.
