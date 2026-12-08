@@ -9,7 +9,7 @@ import { fasseZusammen, bildeSchlaege } from '../kern/schlagreihe.js';
 import { abschnitte } from '../kern/kennzahlen.js';
 import { schlafUebersicht, packeSchlaf, SCHLAF_V } from '../kern/schlaf.js';
 import { ruheFenster, packeRuhe, VERFAHREN_NR } from '../kern/anspannung.js';
-import { pulsVerteilung, VERTEILUNG_V } from '../kern/stunden.js';
+import { pulsVerteilung, VERTEILUNG_V, zeitzone, andereZone } from '../kern/stunden.js';
 import { aufrichtenAusLage, packeAufrichten, AUFRICHTEN_V } from '../kern/aufrichten.js';
 import { lageDerAufzeichnung } from '../kern/lage.js';
 import { RAND_AUFZEICHNUNG_MS } from '../kern/ekg.js';
@@ -306,10 +306,10 @@ export async function berechneSchlaf(lager, id, nachrichten = null, lage = null,
  * @returns {Promise<Array>} alle Köpfe, auf dem neuesten Stand
  */
 export async function ergaenzeRuhe(lager) {
-    const koepfe = await lager.listeAufzeichnungen();
+    const koepfe = await lager.listeAufzeichnungen(), hierZone = zeitzone();
     for (let i = 0; i < koepfe.length; i++) {
         const kopf = koepfe[i];
-        const ohneRuhe = kopf.ruhe?.v !== VERFAHREN_NR, ohneVerteilung = kopf.verteilung?.v !== VERTEILUNG_V, ohneAufrichten = kopf.aufrichten?.v !== AUFRICHTEN_V, ohneSchlaf = kopf.schlaf?.v !== SCHLAF_V;
+        const ohneRuhe = kopf.ruhe?.v !== VERFAHREN_NR, ohneVerteilung = kopf.verteilung?.v !== VERTEILUNG_V || andereZone(kopf.verteilung, kopf.beginn, kopf.ende ?? kopf.beginn, hierZone), ohneAufrichten = kopf.aufrichten?.v !== AUFRICHTEN_V, ohneSchlaf = kopf.schlaf?.v !== SCHLAF_V;
         if (kopf.status !== 'fertig' || (!ohneRuhe && !ohneVerteilung && !ohneAufrichten && !ohneSchlaf)) continue;
         try {
             const nachrichten = await liesNachrichten(lager, kopf.id), lage = await liesLage(lager, kopf.id);

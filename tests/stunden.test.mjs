@@ -139,3 +139,35 @@ test('Stunden: Lage-Zeitpunkte mit Bruchteilen von Millisekunden ergeben keine z
     assert.equal(s.stunden.length, 5);                       // 10, 11, 12, 13, 14 Uhr – 10:56 bis 14:26
     assert.ok(s.stunden.every((h) => h.pulsMittel === 70));
 });
+
+test('Pulsverteilung: trägt die Zeitzone; aus einer anderen Zeitzone wird sie neu gerechnet, ältere ohne Zeitzone bleiben', async () => {
+    const { zeitzone } = await import('../app/js/kern/stunden.js');
+    const { SpeicherLager } = await import('../app/js/speicher/lager.js');
+    const { Rekorder, ergaenzeRuhe } = await import('../app/js/speicher/rekorder.js');
+    const { UebungsSensor } = await import('../app/js/geraet/simulator.js');
+    const uhr = { t: Date.UTC(2026, 5, 20, 10) };
+    const lager = await new SpeicherLager().oeffne();
+    const sensor = new UebungsSensor({ taktMs: 0, jetzt: () => uhr.t, saat: 4 });
+    await sensor.verbinden(); await sensor.starteLage();
+    const rekorder = new Rekorder({ lager, jetzt: () => uhr.t, stueckMs: 0 });
+    await rekorder.beginne(sensor, {});
+    for (let i = 0; i < 120; i++) { uhr.t += 1000; sensor.schritt(); }
+    const kopf = await rekorder.beende();
+    assert.equal(kopf.verteilung.tz, zeitzone());
+    assert.deepEqual(saeubereVerteilung(kopf.verteilung), kopf.verteilung, 'tz bleibt beim Säubern');
+    // wie aus einer Sicherung eines Geräts in Tokio: falscher Tag als Schlüssel
+    const fremd = zeitzone() === 'Asia/Tokyo' ? 'Europe/Berlin' : 'Asia/Tokyo', omFremd = kopf.verteilung.om.map((m) => m + 540);
+    // gleicher Abstand unter anderem Namen: nichts zu tun
+    const gleich = { ...kopf.verteilung, tz: 'Etc/Anders-Benannt' };
+    await lager.aendereAufzeichnung(kopf.id, { verteilung: gleich });
+    await ergaenzeRuhe(lager);
+    assert.deepEqual((await lager.liesAufzeichnung(kopf.id)).verteilung, gleich);
+    await lager.aendereAufzeichnung(kopf.id, { verteilung: { ...kopf.verteilung, tz: fremd, om: omFremd, tage: { '2026-06-21': kopf.verteilung.tage[Object.keys(kopf.verteilung.tage)[0]] } } });
+    await ergaenzeRuhe(lager);
+    assert.deepEqual((await lager.liesAufzeichnung(kopf.id)).verteilung, kopf.verteilung);
+    // ohne tz (ältere Fassung): bleibt, wie es ist
+    const alt = { v: kopf.verteilung.v, tage: { '2026-06-21': {} } };
+    await lager.aendereAufzeichnung(kopf.id, { verteilung: alt });
+    await ergaenzeRuhe(lager);
+    assert.deepEqual((await lager.liesAufzeichnung(kopf.id)).verteilung, alt);
+});

@@ -112,10 +112,24 @@ export function pulsGrenzen(nachrichten, lage = [], { ueber = PULS_UEBER, unter 
 // Für den Bericht über einen Zeitraum: Zeit über/unter einer Grenze je Tag, ohne alle Rohdaten zu laden – und für jede Grenze,
 // auch eine später geänderte eigene. Je Tag (Ortszeit) und Art die Sekunden je ganzem Puls (Schläge je Minute).
 export const VERTEILUNG_V = 1;
+// Die Tage sind Kalendertage der Zeitzone, in der gerechnet wurde – sie steht dabei (tz). Wird eine Sicherung in einer anderen Zeitzone
+// eingelesen (oder das Gerät reist), rechnet speicher/rekorder.js ergaenzeRuhe neu (Prüfung 08.12.2026). Ältere ohne tz bleiben.
+export const zeitzone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { return ''; } };
+// Neu gerechnet wird nur, wenn sich die Tage wirklich verschieben: Abstand zur Weltzeit am Anfang und am Ende der Aufzeichnung (om)
+// – gleiche Abstände unter anderem Namen (Asia/Calcutta/Asia/Kolkata, Nachbarland gleicher Zeit) kosten nichts (Prüfung 08.12.2026).
+export const abstaende = (von, bis) => [new Date(von).getTimezoneOffset(), new Date(bis).getTimezoneOffset()];
+/** Muss die Verteilung neu gerechnet werden, weil sie in einer anderen Zeitzone entstand? Ältere ohne Angabe: nein. */
+export function andereZone(verteilung, von, bis, hier = zeitzone()) {
+    if (!verteilung?.tz || verteilung.tz === hier) return false;
+    if (!Array.isArray(verteilung.om)) return true;
+    const jetzt = abstaende(von, bis);
+    return jetzt[0] !== verteilung.om[0] || jetzt[1] !== verteilung.om[1];
+}
 const tagDer = (t) => { const d = new Date(t), zwei = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}`; };
 
 /** @returns {{v:number, tage:Object<string, Object<string, Array<[number, number]>>>}}  [Puls, Sekunden], aufsteigend nach Puls */
 export function pulsVerteilung(nachrichten, lage = []) {
+    const von = nachrichten.length ? nachrichten[0].t : 0, bis = nachrichten.length ? nachrichten[nachrichten.length - 1].t : 0;
     const tage = new Map();
     jePulswert(nachrichten, lage, (n, mess, art) => {
         const tag = tagDer(n.t);
@@ -130,7 +144,7 @@ export function pulsVerteilung(nachrichten, lage = []) {
         aus[tag] = {};
         for (const [art, eimer] of arten) aus[tag][art] = [...eimer.entries()].sort(([a], [b]) => a - b).map(([puls, ms]) => [puls, Math.round(ms / 1000)]).filter(([, sek]) => sek > 0);
     }
-    return { v: VERTEILUNG_V, tage: aus };
+    return { v: VERTEILUNG_V, tz: zeitzone(), om: abstaende(von, bis), tage: aus };
 }
 
 /**
@@ -170,5 +184,6 @@ export function saeubereVerteilung(roh) {
             tage[tag][art] = paare.map(([puls, sek]) => [puls, sek]);
         }
     }
-    return { v: VERTEILUNG_V, tage };
+    const om = Array.isArray(roh.om) && roh.om.length === 2 && roh.om.every((m) => Number.isInteger(m) && Math.abs(m) <= 1440) ? { om: [roh.om[0], roh.om[1]] } : {};
+    return { v: VERTEILUNG_V, ...(typeof roh.tz === 'string' && roh.tz.length <= 64 ? { tz: roh.tz } : {}), ...om, tage };
 }
