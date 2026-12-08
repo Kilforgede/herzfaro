@@ -70,5 +70,87 @@
             ["The body journey is coming to an end. Take one slightly deeper breath in, and out again.", 8],
             ["Move your fingers and toes. Stretch if you like. Open your eyes. Stay a moment longer, and only stand up once you feel awake and steady.", 3]
         ] }
+    },
+    "astralreise": {
+        "de": { "titel": "Astralreise", "teile": [
+            ["Willkommen zur Astralreise, einer Reise in deiner Vorstellung. Sie dauert etwa zehn Minuten. Leg dich bequem hin, am besten auf den Rücken.", 4],
+            ["Schließ die Augen, wenn du magst. Lass die Arme neben dem Körper liegen.", 6],
+            ["Atme ein paarmal ruhig ein und aus. Mit jedem Ausatmen sinkst du ein wenig tiefer in die Unterlage.", 15],
+            ["Spür, wie schwer deine Beine werden. Dein Becken. Dein Rücken. Deine Arme. Dein Kopf liegt schwer und ruhig.", 30],
+            ["Dein Körper darf hier liegen bleiben. Er ist sicher und gut gehalten.", 22],
+            ["Stell dir nun vor, dass ein leichter Teil von dir, deine Aufmerksamkeit, ganz sanft nach oben schwebt. Langsam. Ein kleines Stück über deinen Körper.", 30],
+            ["Von hier oben siehst du den Raum, in dem du liegst. Das Licht. Die Wände. Und dich selbst, ruhig atmend.", 30],
+            ["Du schwebst weiter nach oben, ganz leicht, wie eine Feder im warmen Aufwind. Durch die Decke hindurch, ohne Widerstand.", 30],
+            ["Unter dir liegt nun das Haus. Die Straßen. Die Lichter der Umgebung. Alles wird kleiner und stiller.", 35],
+            ["Über dir öffnet sich der Himmel. Die Luft ist klar und kühl. Du schwebst über den Wolken, und sie liegen unter dir wie ein weiches, weißes Meer.", 35],
+            ["Hier oben ist es weit und ruhig. Nichts musst du tun. Du darfst einfach schweben und schauen.", 40],
+            ["Über dir leuchtet der Mond. Sein Licht ist sanft und silbern. Lass dich eine Weile davon umhüllen.", 40],
+            ["Alles, was dich gerade beschäftigt, ist weit unten und ganz klein. Für diesen Moment darf es dort bleiben.", 40],
+            ["Langsam ist es Zeit, zurückzukehren. Du sinkst sanft wieder hinunter. Durch die Wolken. Über die Lichter der Straßen.", 30],
+            ["Durch die Decke zurück in den Raum. Du siehst deinen Körper, ruhig atmend, und gleitest langsam wieder in ihn hinein.", 25],
+            ["Spür die Schwere zurückkehren. Den Rücken auf der Unterlage. Die Hände. Die Füße. Du bist ganz da.", 12],
+            ["Atme ein paarmal tiefer ein. Beweg Finger und Zehen. Streck dich, wenn du magst.", 8],
+            ["Öffne die Augen, wenn du so weit bist. Bleib erst einen Moment sitzen, bevor du aufstehst, und steh erst auf, wenn du dich wach und sicher fühlst.", 3]
+        ] },
+        "en": { "titel": "Astral journey", "teile": [
+            ["Welcome to the astral journey, a journey in your imagination. It takes about ten minutes. Lie down comfortably, ideally on your back.", 4],
+            ["Close your eyes if you like. Let your arms rest beside your body.", 6],
+            ["Breathe in and out calmly a few times. With every out-breath you sink a little deeper into the surface beneath you.", 15],
+            ["Feel your legs becoming heavy. Your hips. Your back. Your arms. Your head rests heavy and still.", 30],
+            ["Your body may stay right here. It is safe and well held.", 22],
+            ["Now imagine that a light part of you, your attention, gently floats upwards. Slowly. A little way above your body.", 30],
+            ["From up here you see the room you are lying in. The light. The walls. And yourself, breathing calmly.", 30],
+            ["You float further up, very lightly, like a feather on a warm breeze. Through the ceiling, without any resistance.", 30],
+            ["Below you now lies the house. The streets. The lights all around. Everything grows smaller and quieter.", 35],
+            ["Above you the sky opens. The air is clear and cool. You float above the clouds, and they lie beneath you like a soft white sea.", 35],
+            ["Up here it is wide and quiet. There is nothing you need to do. You may simply float and look.", 40],
+            ["Above you the moon is shining. Its light is soft and silver. Let it surround you for a while.", 40],
+            ["Everything that is on your mind right now is far below and very small. For this moment it may stay there.", 40],
+            ["Slowly it is time to return. You gently sink back down. Through the clouds. Over the lights of the streets.", 30],
+            ["Through the ceiling, back into the room. You see your body, breathing calmly, and slowly glide back into it.", 25],
+            ["Feel the heaviness returning. Your back on the surface. Your hands. Your feet. You are fully here.", 12],
+            ["Take a few deeper breaths. Move your fingers and toes. Stretch if you like.", 8],
+            ["Open your eyes when you are ready. Sit for a moment before you stand up, and only stand up when you feel awake and steady.", 3]
+        ] }
+    },
+    "universum": {
+        "de": { "titel": "Universum", "teile": [
+            ["Willkommen. Diese Reise führt dich in Gedanken hinaus ins Universum. Sie dauert etwa zehn Minuten. Leg dich bequem hin oder setz dich angelehnt hin.", 4],
+            ["Schließ die Augen, wenn du magst. Atme ruhig ein und aus.", 8],
+            ["Stell dir vor, du liegst in einer klaren Nacht draußen auf einer warmen Wiese. Über dir der dunkle Himmel.", 20],
+            ["Nach und nach erscheinen die Sterne. Erst ein paar helle. Dann immer mehr. Bis der ganze Himmel voller Lichtpunkte ist.", 35],
+            ["Quer über den Himmel zieht sich ein heller Schleier: die Milchstraße. Hunderte Milliarden Sterne, so weit weg, dass ihr Licht zusammenfließt.", 35],
+            ["Mit jedem Einatmen wird der Himmel ein wenig weiter. Mit jedem Ausatmen wirst du ein wenig ruhiger.", 30],
+            ["Stell dir vor, du steigst langsam auf. Die Wiese wird kleiner. Die Erde wird zu einer blauen Kugel, still im Dunkel.", 35],
+            ["Du gleitest am Mond vorbei, grau und still. Weiter hinaus. Die Sonne leuchtet, und um sie kreisen ihre Planeten, ganz ohne Eile.", 35],
+            ["Weiter draußen wird es still. Nur Sterne in alle Richtungen. Manche sind jung, manche uralt. Alles bewegt sich, langsam und gleichmäßig.", 40],
+            ["Vieles, woraus du gemacht bist, ist einmal in Sternen entstanden. Der Kohlenstoff, der Sauerstoff, das Eisen in deinem Blut. Ein Stück dieser Weite trägst du in dir.", 40],
+            ["Hier draußen ist alles weit. Deine Gedanken dürfen kommen und wieder weiterziehen, wie Lichter in der Ferne.", 40],
+            ["Bleib noch einen Moment in dieser Stille. Atme. Schau.", 40],
+            ["Langsam kehrst du zurück. Vorbei an den Planeten. Die Erde kommt näher, blau und weiß.", 30],
+            ["Du findest deine Wiese, deinen Ort. Und deinen Körper, der hier liegt und ruhig atmet.", 25],
+            ["Spür die Unterlage unter dir. Die Schwere deines Körpers. Den Atem, der kommt und geht.", 22],
+            ["Beweg Finger und Zehen. Atme ein paarmal tiefer ein. Streck dich, wenn du magst.", 8],
+            ["Öffne die Augen, wenn du so weit bist. Bleib erst einen Moment sitzen, bevor du aufstehst, und steh erst auf, wenn du dich wach und sicher fühlst.", 3]
+        ] },
+        "en": { "titel": "Universe", "teile": [
+            ["Welcome. This journey takes you, in your thoughts, out into the universe. It takes about ten minutes. Lie down comfortably or sit leaning back.", 4],
+            ["Close your eyes if you like. Breathe calmly in and out.", 8],
+            ["Imagine you are lying outside on a warm meadow on a clear night. Above you the dark sky.", 20],
+            ["One by one the stars appear. First a few bright ones. Then more and more. Until the whole sky is full of points of light.", 35],
+            ["Across the sky stretches a bright veil: the Milky Way. Hundreds of billions of stars, so far away that their light flows together.", 35],
+            ["With every in-breath the sky grows a little wider. With every out-breath you grow a little calmer.", 30],
+            ["Imagine you slowly rise. The meadow grows smaller. The Earth becomes a blue sphere, quiet in the dark.", 35],
+            ["You glide past the moon, grey and still. Further out. The sun is shining, and its planets circle around it, without any hurry.", 35],
+            ["Further out it becomes quiet. Only stars in every direction. Some are young, some ancient. Everything moves, slowly and evenly.", 40],
+            ["Much of what you are made of was once formed in stars. The carbon, the oxygen, the iron in your blood. You carry a piece of this vastness within you.", 40],
+            ["Out here everything is wide. Your thoughts may come and drift on again, like lights in the distance.", 40],
+            ["Stay a moment longer in this stillness. Breathe. Look.", 40],
+            ["Slowly you return. Past the planets. The Earth comes closer, blue and white.", 30],
+            ["You find your meadow, your place. And your body, lying here and breathing calmly.", 25],
+            ["Feel the surface beneath you. The weight of your body. The breath that comes and goes.", 22],
+            ["Move your fingers and toes. Take a few deeper breaths. Stretch if you like.", 8],
+            ["Open your eyes when you are ready. Sit for a moment before you stand up, and only stand up when you feel awake and steady.", 3]
+        ] }
     }
 }

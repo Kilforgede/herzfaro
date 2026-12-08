@@ -6,7 +6,7 @@
 import { bildeSchlaege } from './schlagreihe.js';
 import { klassifiziere, zeitfenster } from './kennzahlen.js';
 
-export const MEDITATIONEN = Object.freeze(['atem', 'koerper']);
+export const MEDITATIONEN = Object.freeze(['atem', 'koerper', 'astralreise', 'universum']);
 const HOECHSTENS_MS = 6 * 3600_000;      // länger dauert keine Meditation – schützt vor unsinnigen Angaben aus einer eingelesenen Sicherung
 export const RAND_MS = 120_000;
 
