@@ -72,6 +72,8 @@ public final class MainActivity extends Activity {
     private Funk funk;
     private ValueCallback<Uri[]> dateiWahl;
     private byte[] zuSpeichern;
+    private java.io.File speicherTeile() { return new java.io.File(getCacheDir(), "speichern.tmp"); }
+    private boolean zuSpeichernInDatei;      // speichereTeil/speichereFertig: der Inhalt liegt in speicherTeile(), nicht im Arbeitsspeicher
     private Runnable nachRechten, nachBtEin;
     private Runnable ohneRechte;
 
@@ -158,7 +160,7 @@ public final class MainActivity extends Activity {
         // Erst beiseitelegen (nur Umbenennen), dann die Warteschlange: so zählt sie keine Zeile, die schon beiseite liegt.
         warteDatei.verschiebe(WarteDatei.RUECKBLICK);
         new Thread(() -> {
-            try { gerettet = warteDatei.gerettete(HOECHSTENS_WARTEND); }
+            try { gerettet = warteDatei.gerettete(HOECHSTENS_GERETTET); }
             finally { gerettetBereit.countDown(); }
         }, "HerzfaroRetten").start();
         wartend = new Warteschlange(warteDatei, IM_SPEICHER, HOECHSTENS_WARTEND);
@@ -267,6 +269,9 @@ public final class MainActivity extends Activity {
     // dann direkt schickt, kamen nie an – 9 Minuten Messwerte fehlten. Die Warteschlange hält alles, bis die Seite wieder läuft;
     // jeder Wert trägt seine Ankunftszeit, die Seite ordnet ihn richtig ein. Obergrenze: rund 2 Tage bei einem Wert je Sekunde.
     private static final int HOECHSTENS_WARTEND = 200_000;
+    // Gerettetes wird Stück für Stück aus der Datei gelesen (nicht im Arbeitsspeicher) – die Grenze ist nur eine Sicherung gegen
+    // Unsinn: 48 Stunden mit EKG und Lage sind gut 600 000 Zeilen.
+    private static final int HOECHSTENS_GERETTET = 1_000_000;
     // Im Arbeitsspeicher höchstens so viele (rund 10 MB) – mehr bleibt nur in der WarteDatei und wird beim Abholen von dort gelesen.
     // Grund: Mit EKG sind es gut 12 000 Ereignisse je Stunde; 200 000 Zeichenketten sprengten die 128 MB, die Android 8 der App gibt.
     private static final int IM_SPEICHER = 20_000;
@@ -367,9 +372,31 @@ public final class MainActivity extends Activity {
             });
         }
 
+        /**
+         * Große Dateien (Sicherung mit vielen Nächten EKG) in Stücken: erst in eine Datei im Cache, dann der Speichern-Dialog. Als ein
+         * Text über die Brücke plus Bytes im Arbeitsspeicher sprengte das die 128 MB von Android 8 – und mit der App eine laufende Aufzeichnung.
+         */
+        @JavascriptInterface
+        public boolean speichereTeil(String inhaltB64, boolean erster) {
+            try (java.io.FileOutputStream aus = new java.io.FileOutputStream(speicherTeile(), !erster)) { aus.write(Base64.decode(inhaltB64, Base64.DEFAULT)); return true; }
+            catch (IOException | IllegalArgumentException e) { return false; }
+        }
+
+        @JavascriptInterface
+        public void speichereFertig(String name, String art) {
+            runOnUiThread(() -> {
+                zuSpeichern = null; zuSpeichernInDatei = true;
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType(art == null || art.isEmpty() ? "application/octet-stream" : art).putExtra(Intent.EXTRA_TITLE, name);
+                try { startActivityForResult(i, REQ_SPEICHERN); }
+                catch (ActivityNotFoundException e) { zuSpeichernInDatei = false; speicherTeile().delete(); Toast.makeText(MainActivity.this, R.string.keine_app, Toast.LENGTH_SHORT).show(); }
+            });
+        }
+
         @JavascriptInterface
         public void speichere(String name, String art, String inhaltB64) {
             runOnUiThread(() -> {
+                zuSpeichernInDatei = false;
                 zuSpeichern = Base64.decode(inhaltB64, Base64.DEFAULT);
                 Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                         .setType(art == null || art.isEmpty() ? "application/octet-stream" : art).putExtra(Intent.EXTRA_TITLE, name);
@@ -513,6 +540,24 @@ public final class MainActivity extends Activity {
             dateiWahl = null;
         } else if (nr == REQ_SPEICHERN) {
             byte[] inhalt = zuSpeichern; zuSpeichern = null;
+            if (zuSpeichernInDatei) {
+                zuSpeichernInDatei = false;
+                final android.net.Uri ziel = ergebnis == RESULT_OK && daten != null ? daten.getData() : null;
+                // Umkopieren im Hintergrund (viele MB), danach die Zwischendatei löschen – auch, wenn abgebrochen wurde.
+                new Thread(() -> {
+                    String fehler = null;
+                    if (ziel != null) {
+                        try (InputStream ein = new java.io.FileInputStream(speicherTeile()); OutputStream aus = getContentResolver().openOutputStream(ziel)) {
+                            if (aus != null) { byte[] puffer = new byte[64 * 1024]; int n; while ((n = ein.read(puffer)) > 0) aus.write(puffer, 0, n); }
+                        } catch (IOException e) { fehler = e.getMessage(); }
+                    }
+                    //noinspection ResultOfMethodCallIgnored
+                    speicherTeile().delete();
+                    final String f = fehler;
+                    if (f != null) runOnUiThread(() -> Toast.makeText(this, f, Toast.LENGTH_LONG).show());
+                }, "HerzfaroSpeichern").start();
+                return;
+            }
             if (ergebnis == RESULT_OK && daten != null && daten.getData() != null && inhalt != null) {
                 try (OutputStream aus = getContentResolver().openOutputStream(daten.getData())) {
                     if (aus != null) aus.write(inhalt);

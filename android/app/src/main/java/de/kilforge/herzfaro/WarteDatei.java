@@ -186,8 +186,8 @@ class WarteDatei {
                     }
                     String z;
                     while ((z = leser.readLine()) != null) {
+                        if (ueberspringenNoch > 0) { ueberspringenNoch--; continue; }      // gezählt wurden alle Zeilen – so auch hier
                         if (!(z.contains(PULS) || z.contains(ZUSATZ)) || !brauchbar(z)) continue;
-                        if (ueberspringenNoch > 0) { ueberspringenNoch--; continue; }
                         return z;
                     }
                 } catch (IOException e) { /* Rest dieser Datei unlesbar */ }

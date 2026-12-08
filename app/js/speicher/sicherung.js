@@ -1,5 +1,6 @@
 // Sicherung der Ablage: alles in einen Code (kern/tausch.js) und aus einem Code zurück in die Ablage.
-// Eingelesen wird nur, was fehlt: Aufzeichnungen, die es auf diesem Gerät schon gibt (gleiche Kennung), bleiben unberührt.
+// Eingelesen wird nur, was fehlt: Aufzeichnungen, die es auf diesem Gerät schon gibt (gleiche Kennung), bleiben unberührt – bis auf
+// EKG und Lage, wenn sie hier fehlen und in der Sicherung stehen (erst der Text-Code ohne EKG, dann die Datei mit allem).
 // Ein fremder Code ist fremde Eingabe: Jeder Kopf wird Feld für Feld geprüft und zurechtgestutzt, Unbekanntes fällt weg.
 import { packe, entpacke, alsText, ausText, istTextCode, SicherungsFehler, FORMAT_SICHERUNG } from '../kern/tausch.js';
 import { FORMAT } from './lager.js';
@@ -12,6 +13,7 @@ import { saeubereSchlaf } from '../kern/schlaf.js';
 import { saeubereAblauf } from '../kern/ablauf.js';
 import { saeubereMeditation } from '../kern/meditation.js';
 import { saeubereSchlagworte } from '../kern/schlagworte.js';
+import { saeubereSchlafphasen } from '../kern/schlafphasen.js';
 
 const ARTEN = ['puls', 'lage', 'ekg'];
 const STUECK_FELDER = {
@@ -62,6 +64,7 @@ export function saeubereKopf(roh) {
         ...(saeubereVerteilung(roh.verteilung) ? { verteilung: saeubereVerteilung(roh.verteilung) } : {}),
         ...(saeubereAufrichten(roh.aufrichten) ? { aufrichten: saeubereAufrichten(roh.aufrichten) } : {}),
         ...(saeubereSchlaf(roh.schlaf) ? { schlaf: saeubereSchlaf(roh.schlaf) } : {}),
+        ...(saeubereSchlafphasen(roh.schlafphasen) ? { schlafphasen: saeubereSchlafphasen(roh.schlafphasen) } : {}),
         zusammenfassung: z ? {
             beginn: zahlOderNull(z, 'beginn'), ende: zahlOderNull(z, 'ende'), dauerS: zahlOderNull(z, 'dauerS') ?? 0, messzeitS: zahlOderNull(z, 'messzeitS') ?? 0,
             pulsMin: zahlOderNull(z, 'pulsMin'), pulsMax: zahlOderNull(z, 'pulsMax'), pulsMittel: zahlOderNull(z, 'pulsMittel'),
@@ -110,7 +113,8 @@ export async function sichere(lager, { ids = null, ohneEkg = false, woerter = {}
 
 /**
  * Liest eine Sicherung ein (Bytes einer Datei oder Text-Code).
- * @returns {Promise<{neu:number, vorhanden:number, unlesbar:number, woerter:object}>}
+ * @returns {Promise<{neu:number, vorhanden:number, ergaenzt:number, unlesbar:number, woerter:object}>}  ergaenzt: vorhandene, zu denen EKG
+ *   oder Lage dazukam. Scheitert das Schreiben (Speicher voll), trägt der Fehler .teil = was bis dahin eingelesen war.
  */
 export async function liesEin(lager, eingabe) {
     let bytes = typeof eingabe === 'string' ? ausText(eingabe) : eingabe;
@@ -118,11 +122,18 @@ export async function liesEin(lager, eingabe) {
     const inhalt = await entpacke(bytes);
     if (!inhalt || inhalt.app !== 'herzspur' || !Array.isArray(inhalt.aufzeichnungen)) throw new SicherungsFehler('kein-code');
 
-    let neu = 0, vorhanden = 0, unlesbar = 0;
+    let neu = 0, vorhanden = 0, ergaenzt = 0, unlesbar = 0;
+    const woerter = { marken: liste(inhalt.woerter?.marken), arten: liste(inhalt.woerter?.arten), schlagworte: liste(inhalt.woerter?.schlagworte) };
     for (const eintrag of inhalt.aufzeichnungen) {
         const kopf = saeubereKopf(eintrag?.kopf);
         if (!kopf) { unlesbar++; continue; }
-        if (await lager.liesAufzeichnung(kopf.id)) { vorhanden++; continue; }
+        const hier = await lager.liesAufzeichnung(kopf.id);
+        if (hier) {
+            vorhanden++;
+            try { if (await ergaenze(lager, hier, kopf, eintrag)) ergaenzt++; }
+            catch (fehler) { fehler.teil = { neu, vorhanden, ergaenzt, unlesbar, woerter }; throw fehler; }
+            continue;
+        }
         const stuecke = {};
         let heil = true;
         for (const art of ARTEN) {
@@ -131,13 +142,41 @@ export async function liesEin(lager, eingabe) {
             if (stuecke[art].includes(null)) heil = false;
         }
         if (!heil) { unlesbar++; continue; }
-        // Erst die Stücke, dann der Kopf: bricht das Einlesen ab, bleibt keine Aufzeichnung ohne Daten sichtbar zurück.
-        for (const art of ARTEN) for (let nr = 0; nr < stuecke[art].length; nr++) await lager.schreibeStueck(kopf.id, art, nr, stuecke[art][nr]);
-        await lager.neueAufzeichnung(kopf);
+        // Erst die Stücke, dann der Kopf: bricht das Einlesen ab, bleibt keine Aufzeichnung ohne Daten sichtbar zurück – und was von ihr
+        // schon geschrieben war, wird wieder entfernt (sonst läge es unsichtbar und unlöschbar in der Ablage, gerade wenn sie voll ist).
+        try {
+            for (const art of ARTEN) for (let nr = 0; nr < stuecke[art].length; nr++) await lager.schreibeStueck(kopf.id, art, nr, stuecke[art][nr]);
+            await lager.neueAufzeichnung(kopf);
+        } catch (fehler) {
+            await lager.loescheAufzeichnung(kopf.id).catch(() => {});
+            fehler.teil = { neu, vorhanden, ergaenzt, unlesbar, woerter };
+            throw fehler;
+        }
         neu++;
     }
-    const liste = (w) => (Array.isArray(w) ? w.filter((x) => typeof x === 'string').slice(0, 12).map((x) => x.slice(0, 200)) : []);
-    return { neu, vorhanden, unlesbar, woerter: { marken: liste(inhalt.woerter?.marken), arten: liste(inhalt.woerter?.arten), schlagworte: liste(inhalt.woerter?.schlagworte) } };
+    return { neu, vorhanden, ergaenzt, unlesbar, woerter };
+}
+
+const liste = (w) => (Array.isArray(w) ? w.filter((x) => typeof x === 'string').slice(0, 12).map((x) => x.slice(0, 200)) : []);
+
+/**
+ * EKG und Lage zu einer vorhandenen Aufzeichnung, wenn sie hier fehlen (hat.… nicht gesetzt) und in der Sicherung stehen. Puls und Kopf
+ * bleiben, wie sie hier sind. Das Merkmal hat.… kommt erst nach allen Stücken – scheitert es vorher, versucht es das nächste Einlesen
+ * noch einmal (gleiche Nummern, nichts doppelt).
+ */
+async function ergaenze(lager, hier, kopf, eintrag) {
+    const dazu = {};
+    for (const art of ['lage', 'ekg']) {
+        if (hier.hat?.[art]) continue;
+        const roh = Array.isArray(eintrag.stuecke?.[art]) ? eintrag.stuecke[art] : [];
+        const stuecke = roh.map((s) => saeubereStueck(art, s));
+        if (!stuecke.length || stuecke.includes(null)) continue;
+        for (let nr = 0; nr < stuecke.length; nr++) await lager.schreibeStueck(kopf.id, art, nr, stuecke[nr]);
+        dazu[art] = true;
+    }
+    if (!Object.keys(dazu).length) return false;
+    await lager.aendereAufzeichnung(kopf.id, { hat: { ...hier.hat, ...dazu } });
+    return true;
 }
 
 export { alsText, SicherungsFehler };

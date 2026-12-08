@@ -50,12 +50,15 @@ export function abschnittSichern() {
         try {
             let { bytes, anzahl } = await sichere(app.lager, { woerter: woerter() });
             if (!anzahl) return melde(t('sichern.leer'));
-            let code = alsText(bytes), ohneEkg = false;
-            if (code.length > TEXT_HOECHSTENS) {
+            // Länge vorher ausrechnen (Base64: 4 Zeichen je 3 Bytes) – den Text eines großen Codes erst zu bauen, kostete Hunderte MB.
+            const laenge = (b) => Math.ceil(b.length / 3) * 4 + 40;
+            let ohneEkg = false;
+            if (laenge(bytes) > TEXT_HOECHSTENS) {
                 ({ bytes, anzahl } = await sichere(app.lager, { woerter: woerter(), ohneEkg: true }));
-                code = alsText(bytes); ohneEkg = true;
+                ohneEkg = true;
             }
-            if (code.length > TEXT_HOECHSTENS) return melde(t('sichern.zuLang', { groesse: groesse(code.length) }));
+            if (laenge(bytes) > TEXT_HOECHSTENS) return melde(t('sichern.zuLang', { groesse: groesse(laenge(bytes)) }));
+            const code = alsText(bytes);
             try {
                 await navigator.clipboard.writeText(code);
                 melde(t(ohneEkg ? 'sichern.kopiert.ohneEkg' : 'sichern.kopiert', { n: zahl(anzahl), groesse: groesse(code.length) }));
@@ -66,18 +69,25 @@ export function abschnittSichern() {
         } catch (fehler) { melde(t('sichern.fehler', { grund: String(fehler?.message || fehler) })); }
     });
 
+    const uebernimm = (ergebnis) => {
+        app.nachAenderung();
+        for (const wort of [...ergebnis.woerter.marken].reverse()) app.merkeWort('marken', wort);
+        for (const wort of [...ergebnis.woerter.arten].reverse()) app.merkeWort('arten', wort);
+        app.merkeWoerter('schlagworte', ergebnis.woerter.schlagworte);
+    };
     const liesEinUndMelde = (eingabe) => beschaeftigt(async () => {
         try {
             const ergebnis = await liesEin(app.lager, eingabe);
-            app.nachAenderung();
-            for (const wort of [...ergebnis.woerter.marken].reverse()) app.merkeWort('marken', wort);
-            for (const wort of [...ergebnis.woerter.arten].reverse()) app.merkeWort('arten', wort);
-            app.merkeWoerter('schlagworte', ergebnis.woerter.schlagworte);
+            uebernimm(ergebnis);
             melde(t('einlesen.fertig', { neu: zahl(ergebnis.neu), vorhanden: zahl(ergebnis.vorhanden) })
+                + (ergebnis.ergaenzt ? ' ' + t('einlesen.ergaenzt', { n: zahl(ergebnis.ergaenzt) }) : '')
                 + (ergebnis.unlesbar ? ' ' + t('einlesen.unlesbar', { n: zahl(ergebnis.unlesbar) }) : ''));
         } catch (fehler) {
             const art = fehler?.art;
-            melde(['kein-code', 'beschaedigt', 'zu-neu', 'zu-gross'].includes(art) ? t('einlesen.fehler.' + art) : t('einlesen.fehler.sonst', { grund: String(fehler?.message || fehler) }));
+            // Was vor dem Fehler schon eingelesen war, ist da – zeigen und sagen (z. B. Speicher voll mitten im Einlesen).
+            if (fehler?.teil) uebernimm(fehler.teil);
+            melde((['kein-code', 'beschaedigt', 'zu-neu', 'zu-gross'].includes(art) ? t('einlesen.fehler.' + art) : t('einlesen.fehler.sonst', { grund: String(fehler?.message || fehler) }))
+                + (fehler?.teil?.neu || fehler?.teil?.ergaenzt ? ' ' + t('einlesen.teilweise', { neu: zahl(fehler.teil.neu), ergaenzt: zahl(fehler.teil.ergaenzt) }) : ''));
         }
     });
 

@@ -192,10 +192,19 @@ export const oeffneAkku = () => nativ?.oeffneAkku?.();
 
 /** Speichert eine Datei über die App (die WebView kann keine Downloads). @returns {boolean} true, wenn die App es übernommen hat */
 export function speichereNativ(bytes, name, art = 'application/octet-stream') {
+    if (nativ?.speichereTeil && nativ.speichereFertig) {
+        // In Stücken von 1 MB (MainActivity.speichereTeil): eine große Sicherung als ein Text sprengte den Arbeitsspeicher der App.
+        for (let i = 0; i < bytes.length || i === 0; i += STUECK_BYTES) {
+            if (!nativ.speichereTeil(zuBase64(bytes.subarray(i, i + STUECK_BYTES)), i === 0)) throw new Error('speichern');
+        }
+        nativ.speichereFertig(name, art);
+        return true;
+    }
     if (!nativ?.speichere) return false;
     nativ.speichere(name, art, zuBase64(bytes));
     return true;
 }
+const STUECK_BYTES = 1 << 20;
 
 /**
  * Laufen Ereignis-Hörer (addEventListener) gerade? Gerätetest 08.12.2026 (Android 8, WebView 83): Etwa 4–5 Minuten nach dem Ausschalten

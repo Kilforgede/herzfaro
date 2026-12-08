@@ -191,3 +191,11 @@ export function gespeichertePhasen(kopf, kennung, von, bis) {
     const z = a.liste.find((x) => Array.isArray(x) && x[0] === von && x[1] === bis && typeof x[3] === 'string');
     try { return z ? phasenAusAblage(z) : null; } catch { return null; }
 }
+
+/** Prüft kopf.schlafphasen aus einer Sicherung (speicher/sicherung.js); Unbrauchbares ergibt null – dann wird beim Öffnen neu gerechnet. */
+export function saeubereSchlafphasen(roh) {
+    if (!roh || typeof roh !== 'object' || typeof roh.v !== 'string' || roh.v.length > 300 || !Number.isInteger(roh.n) || roh.n < 0 || !Array.isArray(roh.liste) || roh.liste.length > 500) return null;
+    const gut = (z) => Array.isArray(z) && z.length === 4 && Number.isFinite(z[0]) && Number.isFinite(z[1]) && z[1] > z[0] && Number.isFinite(z[2]) && z[2] >= 0 && z[2] <= 1
+        && typeof z[3] === 'string' && z[3].length <= 20_000 && /^[A-Za-z0-9+/]*={0,2}$/.test(z[3]);
+    return roh.liste.every(gut) ? { v: roh.v, n: roh.n, liste: roh.liste.map((z) => [z[0], z[1], z[2], z[3]]) } : null;
+}

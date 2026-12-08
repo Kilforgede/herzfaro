@@ -22,6 +22,7 @@ async function lagerMitAufzeichnungen(anzahl = 2) {
         await rekorder.benenne({ art: 'Nacht ' + k, notiz: 'Zeile 1\nZeile 2', schlagworte: ['wenig geschlafen', 'Hitze ' + k] });
         await rekorder.beende();
         await lager.schreibeStueck(kopf.id, 'ekg', 0, packeEkg([{ t: uhr.t, schrittMs: 7.69, luecke: false, werte: Int32Array.from([1, -2, 3000, -20000]) }]));
+        await lager.aendereAufzeichnung(kopf.id, { hat: { ...(await lager.liesAufzeichnung(kopf.id)).hat, ekg: true } });   // wie der Rekorder
         uhr.t += 3600_000;
     }
     return lager;
@@ -49,7 +50,7 @@ test('Sicherung als Datei: hin und zurück ergibt dieselben Aufzeichnungen', asy
     const { bytes, anzahl } = await sichere(lager);
     assert.equal(anzahl, 2);
     const neu = await new SpeicherLager().oeffne();
-    assert.deepEqual(await liesEin(neu, bytes), { neu: 2, vorhanden: 0, unlesbar: 0, woerter: { marken: [], arten: [], schlagworte: [] } });
+    assert.deepEqual(await liesEin(neu, bytes), { neu: 2, vorhanden: 0, ergaenzt: 0, unlesbar: 0, woerter: { marken: [], arten: [], schlagworte: [] } });
     assert.deepEqual(await allesAus(neu), await allesAus(lager));
 });
 
@@ -75,7 +76,7 @@ test('Einlesen: was es schon gibt, bleibt unberührt; ein zweites Einlesen ände
     const { bytes } = await sichere(lager);
     const [erste] = await lager.listeAufzeichnungen();
     await lager.aendereAufzeichnung(erste.id, { art: 'hier umbenannt' });
-    assert.deepEqual(await liesEin(lager, bytes), { neu: 0, vorhanden: 2, unlesbar: 0, woerter: { marken: [], arten: [], schlagworte: [] } });
+    assert.deepEqual(await liesEin(lager, bytes), { neu: 0, vorhanden: 2, ergaenzt: 0, unlesbar: 0, woerter: { marken: [], arten: [], schlagworte: [] } });
     assert.equal((await lager.liesAufzeichnung(erste.id)).art, 'hier umbenannt');
 });
 
@@ -163,4 +164,46 @@ test('saeubereKopf: Ende wird auf Beginn … Beginn + 31 Tage begrenzt (sonst li
     assert.equal(saeubereKopf({ id: 'abcdef', beginn: 1, ende: b }).ende, 1 + 31 * 86_400_000);       // begrenzt, nicht verworfen
     assert.equal(saeubereKopf({ id: 'abcdef', beginn: b, ende: Date.UTC(2100, 0, 1) }).ende, b + 31 * 86_400_000);
     assert.equal(saeubereKopf({ id: 'abcdef', beginn: b, ende: b - 1000 }).ende, b);
+});
+
+test('Sicherung: gespeicherte Schlafphasen kommen hin und zurück mit; Unbrauchbares fällt weg', async () => {
+    const lager = await lagerMitAufzeichnungen(1);
+    const [kopf] = await lager.listeAufzeichnungen();
+    const phasen = { v: '1|0.52|3|7|0.1', n: 120, liste: [[kopf.beginn, kopf.beginn + 3600_000, 0.97, 'AQEBAwMA']] };
+    await lager.aendereAufzeichnung(kopf.id, { schlafphasen: phasen });
+    const ziel = await new SpeicherLager().oeffne();
+    await liesEin(ziel, (await sichere(lager)).bytes);
+    assert.deepEqual((await ziel.liesAufzeichnung(kopf.id)).schlafphasen, phasen);
+    assert.equal(saeubereKopf({ ...kopf, schlafphasen: { ...phasen, liste: [[1, 0, 2, '<b>']] } }).schlafphasen, undefined);
+});
+
+test('Einlesen: erst der Text-Code ohne EKG, dann die Datei – das EKG kommt dazu, sonst bleibt alles', async () => {
+    const quelle = await lagerMitAufzeichnungen(2);
+    const ziel = await new SpeicherLager().oeffne();
+    const ohne = await liesEin(ziel, alsText((await sichere(quelle, { ohneEkg: true })).bytes));
+    assert.equal(ohne.neu, 2);
+    for (const k of await ziel.listeAufzeichnungen()) { assert.equal(k.hat.ekg, false); assert.equal((await ziel.liesStuecke(k.id, 'ekg')).length, 0); }
+    const mit = await liesEin(ziel, (await sichere(quelle)).bytes);
+    assert.deepEqual([mit.neu, mit.vorhanden, mit.ergaenzt], [0, 2, 2]);
+    assert.deepEqual(await allesAus(ziel), await allesAus(quelle));
+    const nochmal = await liesEin(ziel, (await sichere(quelle)).bytes);
+    assert.deepEqual([nochmal.neu, nochmal.vorhanden, nochmal.ergaenzt], [0, 2, 0]);
+});
+
+test('Einlesen: Speicher voll mitten im Einlesen – keine halben Reste, der Fehler sagt, was schon da ist', async () => {
+    const quelle = await lagerMitAufzeichnungen(3);
+    const ziel = await new SpeicherLager().oeffne(), echt = ziel.schreibeStueck.bind(ziel);
+    let erlaubt = 0;
+    const { bytes } = await sichere(quelle);
+    // so viele Stücke, wie die erste Aufzeichnung braucht, plus eins
+    const erste = (await allesAus(quelle))[0];
+    erlaubt = erste.stuecke.puls.length + erste.stuecke.lage.length + erste.stuecke.ekg.length + 1;
+    ziel.schreibeStueck = async (...a) => { if (erlaubt-- <= 0) throw new Error('QuotaExceededError'); return echt(...a); };
+    const fehler = await liesEin(ziel, bytes).catch((f) => f);
+    assert.equal(fehler.message, 'QuotaExceededError');
+    assert.equal(fehler.teil.neu, 1);
+    const ids = (await ziel.listeAufzeichnungen()).map((k) => k.id);
+    assert.equal(ids.length, 1);
+    // nichts ohne Kopf zurückgeblieben
+    for (const e of await allesAus(quelle)) if (!ids.includes(e.kopf.id)) for (const art of ['puls', 'lage', 'ekg']) assert.equal((await ziel.liesStuecke(e.kopf.id, art)).length, 0);
 });

@@ -239,4 +239,13 @@ public class WarteDateiTest {
         assertFalse("Nullbytes", WarteDatei.brauchbar("{\"a\":\"\u0000\u0000\"}"));
         assertFalse(WarteDatei.brauchbar("{\"a\":\"}"));
     }
+
+    @Test
+    public void dieObergrenzeZaehltAlleZeilenGleich() {
+        // gezählt werden alle Zeilen (auch Abriss, Akku) – übersprungen wurde früher nur unter Messwerten, also mehr als nötig
+        WarteDatei d = new WarteDatei(ordner);
+        d.verschiebe(0);
+        for (int i = 0; i < 10; i++) { d.schreibe(puls(i), i); d.schreibe("{\"art\":\"getrennt\",\"id\":\"AA\"}", i); }
+        assertEquals("die jüngsten 6 Zeilen: 3 Messwerte", "[" + puls(7) + "," + puls(8) + "," + puls(9) + "]", text(new WarteDatei(ordner).rette(6, 0)));
+    }
 }
