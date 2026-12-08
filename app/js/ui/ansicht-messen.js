@@ -20,6 +20,7 @@ export function ansichtMessen() { return app.verbunden ? live() : start(); }
 function start() {
     const kann = bluetoothVorhanden();
     const fort = kann ? app.fortsetzbarJetzt : null;
+    const bekannt = kann && inAndroidApp ? app.bekannt : null;
     return { knoten: [
         herzspurBild(),
         // Eben unterbrochen (Seite neu geladen): Weitermachen ist dann die Hauptaktion.
@@ -29,8 +30,12 @@ function start() {
         // Die Hauptaktion steht gleich unter der Überschrift – auch auf kleinen Handys ohne Scrollen erreichbar (Gerätetest 07.12.2026).
         el('section', { class: 'block' },
             el('h1', { class: 'titel', text: t(kann ? 'start.titel' : 'start.ohneBluetooth.titel') }),
-            kann && el('button', { class: fort ? 'knopf still' : 'knopf', type: 'button', style: 'margin-top:16px', text: t('start.verbinden'), beiClick: () => app.verbinde(new BluetoothGurt()) }),
-            el('p', { class: 'lauf leise', style: 'margin-top:14px', text: t(kann ? (inAndroidApp ? 'start.text.app' : 'start.text') : 'start.ohneBluetooth.text') })),
+            // Android-App mit zuletzt benutztem Gerät: das ohne Auswahlliste, die Liste als zweiter Knopf (Nutzer 08.12.2026).
+            kann && (bekannt
+                ? [el('button', { class: fort ? 'knopf still' : 'knopf', type: 'button', style: 'margin-top:16px', text: t('start.verbinden.mit', { name: bekannt.name }), beiClick: () => { bekannt.still = false; app.verbinde(new BluetoothGurt({ bekannt })); } }),
+                    el('button', { class: 'knopf still', type: 'button', style: 'margin-top:10px', text: t('start.verbinden.anderes'), beiClick: () => app.verbinde(new BluetoothGurt()) })]
+                : el('button', { class: fort ? 'knopf still' : 'knopf', type: 'button', style: 'margin-top:16px', text: t('start.verbinden'), beiClick: () => app.verbinde(new BluetoothGurt()) })),
+            el('p', { class: 'lauf leise', style: 'margin-top:14px', text: t(kann ? (bekannt ? (app.einstellungen.autoVerbinden ? 'start.text.bekannt' : 'start.text.bekannt.aus') : inAndroidApp ? 'start.text.app' : 'start.text') : 'start.ohneBluetooth.text') })),
         // Ohne Bluetooth ist das Einlesen der Datei einer anderen App die Hauptaktion (iPhone, Firefox, Safari).
         !kann && el('section', { class: 'block' }, abschnittFremdimport({ hauptknopf: true })),
         el('section', { class: 'block knopfreihe' },

@@ -98,6 +98,7 @@ class App extends Ereignisse {
     #takt = null;
     #gibSperreFrei = null;
     #startet = false;          // eine Meditation oder geführte Messung wird gerade begonnen
+    bekannt = null;            // Android-App: das zuletzt benutzte Gerät (getDevices) für „Mit … verbinden“
     fortsetzbar = null;        // Kopf einer eben unterbrochenen Aufzeichnung, die weiterlaufen kann (Seite neu geladen)
     #bereicheLauf = null; #bereicheNochmal = false;
 
@@ -161,14 +162,16 @@ class App extends Ereignisse {
     // ohne Auswahlliste mit demselben Gerät verbinden und weiter aufzeichnen. Klappt es nicht (Gurt nicht in Reichweite),
     // bleibt still das Angebot auf der Startseite – kein Fehlerhinweis für etwas, worum niemand gebeten hat.
     // Sonst in der Android-App (Nutzer 08.12.2026, #26): beim Öffnen mit dem zuletzt benutzten Gerät verbinden, wenn es in Reichweite
-    // ist – abschaltbar in „Mehr“. Ob dann gleich aufgezeichnet wird, sagt wie beim Tippen „Sofort aufzeichnen“. Im Browser verlangt
-    // Chrome für jede neue Verbindung einen Tipp.
+    // ist – abschaltbar in „Mehr“; aufgezeichnet wird erst auf Tipp. Im Browser verlangt Chrome für jede neue Verbindung einen Tipp.
+    // Das zuletzt benutzte Gerät merkt sich die App auch für die Startseite (this.bekannt): „Mit … verbinden“ ohne Auswahlliste.
     async _verbindeVonSelbst() {
         const kopf = this.fortsetzbarJetzt;
         const immer = inAndroidApp && this.einstellungen.autoVerbinden;
-        if ((!kopf && !immer) || this.quelle || !globalThis.navigator?.bluetooth?.getDevices) return;
+        if ((!kopf && !inAndroidApp) || this.quelle || !globalThis.navigator?.bluetooth?.getDevices) return;
         let geraete = [];
         try { geraete = await navigator.bluetooth.getDevices(); } catch { return; }
+        if (inAndroidApp && geraete[0]?.name && !this.quelle) { this.bekannt = geraete[0]; this.melde('neu'); }
+        if (!kopf && !immer) return;
         const bekannt = kopf ? geraete.find((g) => g.name && g.name === kopf.geraet?.name) : geraete[0];
         if (!bekannt || this.quelle) return;
         if (!kopf) bekannt.still = true;           // nur beim Öffnen: nicht nach Bluetooth-Einschalten fragen
@@ -416,6 +419,8 @@ class App extends Ereignisse {
         if (this.quelle !== quelle) { if (!this.#abgebrochen.has(quelle)) await quelle.trennen?.()?.catch?.(() => {}); return; }   // inzwischen abgebrochen
         // Jetzt erst zählt es als verbunden: Takt (Uhr, geführte Messungen) und Ansicht nachziehen – der Zustandswechsel kam davor.
         if (this.#still === quelle) { this.#still = null; this._regleTakt(); this.melde('neu'); }
+        // Android-App: das eben verbundene Gerät ist jetzt das zuletzt benutzte – für „Mit … verbinden“ auf der Startseite.
+        if (inAndroidApp && quelle.art === 'bluetooth') navigator.bluetooth.getDevices().then((g) => { if (g[0]?.name) this.bekannt = g[0]; }).catch(() => {});
         if (fortsetzen) await this._setzeFort(fortsetzen);
         else if (!still) {
             if (quelle.art === 'bluetooth') this.fortsetzbar = null;   // mit dem Gurt neu begonnen: das Angebot verfällt
