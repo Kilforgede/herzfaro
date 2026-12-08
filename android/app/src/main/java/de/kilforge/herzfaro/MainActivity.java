@@ -256,11 +256,18 @@ public final class MainActivity extends Activity {
     private final java.util.ArrayDeque<String> wartend = new java.util.ArrayDeque<>();
     private int verworfen;
     private boolean angestossen;
+    // Für das Minutenprotokoll des MessDienstes (nur Anzahlen): wie viele Ereignisse gerade auf die Seite warten und wie viele sie seit
+    // dem letzten Protokoll abgeholt hat. Zeigt bei Lücken, ob die Seite nicht mehr abholt oder die Werte schon vorher fehlten.
+    private static volatile int wartendJetzt, abgeholtSeither;
+
+    /** Für das Protokoll: „wartend N, abgeholt M“ – und setzt den Zähler der abgeholten zurück. */
+    static String uebergabe() { String text = "wartend " + wartendJetzt + ", abgeholt " + abgeholtSeither; abgeholtSeither = 0; return text; }
 
     private void sende(String ereignisJson) {
         synchronized (wartend) {
             if (wartend.size() >= HOECHSTENS_WARTEND) { wartend.poll(); verworfen++; }
             wartend.add(ereignisJson);
+            wartendJetzt = wartend.size();
         }
         // Die Seite anstoßen, damit sie gleich abholt – geht der Anstoß verloren, holt sie beim nächsten Mal alles auf einmal.
         runOnUiThread(() -> {
@@ -291,7 +298,9 @@ public final class MainActivity extends Activity {
                 boolean erstes = true;
                 int anzahl = 0;
                 // Höchstens 2000 je Aufruf (die Seite holt weiter, bis nichts mehr wartet): nach langer Pause kein riesiger Text auf einmal.
-                while (!wartend.isEmpty() && anzahl++ < 2000) { if (!erstes) b.append(','); b.append(wartend.poll()); erstes = false; }
+                while (!wartend.isEmpty() && anzahl < 2000) { if (!erstes) b.append(','); b.append(wartend.poll()); erstes = false; anzahl++; }
+                abgeholtSeither += anzahl;
+                wartendJetzt = wartend.size();
                 if (verworfen > 0) { android.util.Log.w("HerzfaroFunk", "Warteschlange voll, verworfen: " + verworfen); verworfen = 0; }
             }
             return b.append(']').toString();

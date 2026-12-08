@@ -31,10 +31,11 @@ public final class MessDienst extends Service {
     private PowerManager.WakeLock sperre;
     private final android.os.Handler uhr = new android.os.Handler(android.os.Looper.getMainLooper());
     // Je Minute ins Systemprotokoll, wie viele Nachrichten des Geräts ankamen – nur die Anzahl, keine Messwerte. Zeigt bei Lücken,
-    // ob schon Android nichts mehr lieferte oder erst die Seite.
+    // ob schon Android nichts mehr lieferte oder erst die Seite (dazu: wie viel auf die Seite wartet und wie viel sie abholte).
     private final Runnable zaehle = new Runnable() {
         @Override public void run() {
-            android.util.Log.i("HerzfaroFunk", "Nachrichten in der letzten Minute: " + Funk.von(MessDienst.this).zaehleNachrichten());
+            android.util.Log.i("HerzfaroFunk", "Nachrichten in der letzten Minute: " + Funk.von(MessDienst.this).zaehleNachrichten()
+                    + "; Seite: " + MainActivity.uebergabe());
             uhr.postDelayed(this, 60_000);
         }
     };

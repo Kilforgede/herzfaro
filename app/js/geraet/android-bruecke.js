@@ -167,10 +167,27 @@ export function speichereNativ(bytes, name, art = 'application/octet-stream') {
 }
 
 /**
+ * Laufen Ereignis-Hörer (addEventListener) gerade? Gerätetest 08.12.2026 (Android 8, WebView 83): Etwa 4–5 Minuten nach dem Ausschalten
+ * des Bildschirms friert Android die Seite ein. Code, den die App über evaluateJavascript anstößt, läuft dann zwar weiter – Hörer aber
+ * nicht mehr: dispatchEvent kehrt zurück, ohne einen aufzurufen. Holte die Seite in diesem Zustand ab, wäre die Warteschlange der App
+ * leer und die Werte gingen ins Leere (am Gerät fehlten so bis zum Einschalten alle Werte). Geprüft wird mit einem eigenen Ereignis.
+ */
+export function hoererLaufen() {
+    if (typeof EventTarget !== 'function' || typeof Event !== 'function') return true;
+    const probe = new EventTarget();
+    let lief = false;
+    probe.addEventListener('probe', () => { lief = true; });
+    probe.dispatchEvent(new Event('probe'));
+    return lief;
+}
+
+/**
  * Holt die Ereignisse ab, die in der App warten (MainActivity.hole: JSON-Liste, danach leer), und gibt sie der Reihe nach weiter.
+ * Ist die Seite eingefroren (hoererLaufen), bleibt alles in der App, bis sie wieder läuft – dann kommt es mit Ankunftszeiten nach.
  * @returns {number} wie viele es waren
  */
-export function holeAb(bruecke, empfang) {
+export function holeAb(bruecke, empfang, { laufen = hoererLaufen } = {}) {
+    if (!laufen()) return 0;
     let zusammen = 0;
     // Die App gibt höchstens eine Portion je Aufruf heraus (MainActivity.hole) – so lange holen, bis nichts mehr wartet.
     for (let runde = 0; runde < 1000; runde++) {

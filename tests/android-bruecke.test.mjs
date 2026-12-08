@@ -2,7 +2,7 @@
 // geraet/bluetooth.js damit UNVERÄNDERT läuft (Verbinden, Puls mit Schlagabständen, Akku, Abriss).
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { baueBluetooth, volleUuid, zuBase64, ausBase64, holeAb } from '../app/js/geraet/android-bruecke.js';
+import { baueBluetooth, volleUuid, zuBase64, ausBase64, holeAb, hoererLaufen } from '../app/js/geraet/android-bruecke.js';
 import { BluetoothGurt } from '../app/js/geraet/bluetooth.js';
 
 const HR = volleUuid('heart_rate'), HRM = volleUuid('heart_rate_measurement');
@@ -209,4 +209,20 @@ test('Android-Brücke: scheitert ein Neuverbinden der Seite, kommen Werte der se
     // Dasselbe Gerät aus getDevices bleibt dasselbe Objekt – Abriss-Meldungen erreichen die, die daran horchen
     const [nochmal] = await bluetooth.getDevices();
     assert.equal(nochmal, geraet);
+});
+
+test('Android-Brücke: eingefrorene Seite holt nicht ab – die Werte bleiben in der App, bis die Hörer wieder laufen', () => {
+    assert.equal(hoererLaufen(), true, 'in Node laufen Hörer');
+    const wartend = [{ art: 'x' }, { art: 'x' }];
+    let gefragt = 0;
+    const bruecke = { hole: () => { gefragt++; return JSON.stringify(wartend.splice(0)); } };
+    const gesehen = [];
+    const empfang = { ereignis: (e) => gesehen.push(e) };
+    // Gerätetest 08.12.2026: eingefroren läuft der Anstoß der App, aber kein Hörer – dann nichts abholen
+    assert.equal(holeAb(bruecke, empfang, { laufen: () => false }), 0);
+    assert.equal(gefragt, 0, 'die App wird gar nicht erst gefragt');
+    assert.equal(wartend.length, 2, 'nichts geht verloren');
+    // wieder wach: alles kommt nach
+    assert.equal(holeAb(bruecke, empfang, { laufen: () => true }), 2);
+    assert.equal(gesehen.length, 2);
 });

@@ -158,6 +158,9 @@ export class BluetoothGurt extends Quelle {
                 throw Object.assign(new Error('kein-puls'), { name: 'KeinPuls' });
             }
             const messung = await dienst.getCharacteristic('heart_rate_measurement');
+            // Was noch zurückgehalten wird (nachgeliefert vor dem Neuverbinden), erst weitergeben – sonst ginge es beim Zurücksetzen verloren.
+            clearTimeout(this.#ordnerUhr);
+            this._gibWeiter(this.#ordner.leere());
             this.#ordner.setzeZurueck();                 // nach (Wieder-)Verbinden beginnt die Zählung neu
             // ankunft: Zeitpunkt, zu dem die Nachricht am Gerät ankam, wenn die Umgebung ihn kennt (Android-App, geraet/android-bruecke.js) –
             // dann stimmt die Zeit auch, wenn die Seite kurz eingefroren war. Im Browser fehlt er; dann gilt die eigene Uhr.
