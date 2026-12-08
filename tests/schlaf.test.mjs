@@ -173,3 +173,24 @@ test('Schlaf aufzeichnen ohne Lagesensor: ganze Aufzeichnung als Zeit im Bett, o
     const teil = (b.abschnitte ?? b.teile).find((x) => /^Schlaf|^Sleep/.test(x.titel));
     assert.ok(teil.tabelle.zeilen[0].every((z) => !/undefined|NaN/.test(z)), JSON.stringify(teil.tabelle.zeilen[0]));
 });
+
+test('Schlaf: vorberechnete Phasen (Oberfläche, Hintergrund-Faden) ergeben dasselbe Protokoll; schlafZeiten nennt dieselben Liegezeiten', async () => {
+    const { schlafZeiten, schlafProtokoll } = await import('../app/js/bericht.js');
+    const { ladeModell, phasenImZeitraum } = await import('../app/js/kern/schlafphasen.js');
+    const { readFileSync } = await import('node:fs');
+    const modell = ladeModell(JSON.parse(readFileSync(new URL('../app/daten/schlafmodell.json', import.meta.url))));
+    const beginn = new Date(2026, 11, 7, 22, 0).getTime(), bis = beginn + 5 * 3600_000;
+    const kopf = { beginn, ende: bis, langzeit: { nacht: true }, hat: { abstaende: true } };
+    const nachrichten = [];
+    for (let t = beginn, k = 0; t < bis; k++) { const rr = Math.round(950 + 60 * Math.sin(k / 9)); nachrichten.push({ t, puls: Math.round(60000 / rr), rr: [rr] }); t += rr; }
+    const { bildeSchlaege } = await import('../app/js/kern/schlagreihe.js');
+    const reihe = bildeSchlaege(nachrichten);
+    const zeiten = schlafZeiten(kopf, nachrichten, []);
+    assert.equal(zeiten.length, 1);
+    const vorher = new Map(zeiten.map((z) => [`${z.von}|${z.bis}`, phasenImZeitraum(modell, reihe, z.von, z.bis)]));
+    const direkt = schlafProtokoll(kopf, nachrichten, [], reihe, modell);
+    const mit = schlafProtokoll(kopf, nachrichten, [], reihe, modell, vorher);
+    assert.deepEqual(mit.zeilen, direkt.zeilen);
+    assert.equal(mit.bilder.length, 1);
+    assert.equal(mit.bilder[0].phasen, vorher.get(`${zeiten[0].von}|${zeiten[0].bis}`), 'die vorberechneten werden genommen');
+});

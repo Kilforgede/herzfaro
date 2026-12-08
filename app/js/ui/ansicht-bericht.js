@@ -14,12 +14,12 @@ import { haltungsVerlauf, lageDerAufzeichnung } from '../kern/lage.js';
 import { haltungBand } from './haltung-band.js';
 import { schlafBild } from './schlaf-bild.js';
 import { SCHLAF_V } from '../kern/schlaf.js';
-import { holeSchlafmodell } from './schlafmodell.js';
+import { holeSchlafmodell, schlafPhasen } from './schlafmodell.js';
 import { zeichneGanzSeite, ganzMass, ganzBildGroesse } from './ekg-ganz.js';
-import { baueBericht, berichtAlsText } from '../bericht.js';
+import { baueBericht, berichtAlsText, schlafZeiten } from '../bericht.js';
 import { baueZeitraumBericht, imZeitraum, zeitraumBeginn, eigenerZeitraum, tagText, hineinreichend } from '../bericht-zeitraum.js';
 import { glaette, verdichte, zeitRaster, wertebereich, eimerFuer } from '../kern/skala.js';
-import { STILLE_MS } from '../kern/schlagreihe.js';
+import { STILLE_MS, bildeSchlaege } from '../kern/schlagreihe.js';
 import { woerterDerAufzeichnungen, passtZuWort } from '../kern/schlagworte.js';
 import { tagesUebersicht, tagesSaeulen } from '../kern/tage.js';
 import { pulsJeTagBild } from './tage-bild.js';
@@ -251,6 +251,10 @@ export function ansichtBericht(id) {
         const ekg = kopf.hat?.ekg ? await liesEkg(app.lager, id) : [];
         const schlafmodell = kopf.ende - kopf.beginn > 3 * 3600_000 || !kopf.ende ? await holeSchlafmodell() : null;
         if (!gilt) return;
+        // Schlafphasen vorab im Hintergrund (am Handy Sekunden je Nacht) – danach baut jede Neuberechnung des Berichts sie nicht neu.
+        const lageFuerSchlaf = lageDerAufzeichnung(lage, kopf.beginn, kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn);
+        const schlafphasen = schlafmodell ? await schlafPhasen(schlafmodell, id, bildeSchlaege(nachrichten), schlafZeiten(kopf, nachrichten, lageFuerSchlaf)) : null;
+        if (!gilt) return;
 
         const blatt = el('article', { class: 'bericht' });
         // Drucken: die Kurven sind Bilder (canvas) und behalten ihre Farben – in der dunklen Ansicht wären Raster und Felder schwarz
@@ -345,7 +349,7 @@ export function ansichtBericht(id) {
                         el('button', { type: 'button', text: t(wert ? 'bericht.ganz.an' : 'bericht.ganz.aus'), 'aria-pressed': String(wert === (app.einstellungen.berichtGanz === true)), beiClick: () => { app.aendereEinstellung({ berichtGanz: wert }); zeichne(); } }))),
                     el('p', { class: 'leise klein', text: t('bericht.ganz.text', { n: zahl(seiten.length) }) })));
             zeichneGanz(quer);
-            bericht = baueBericht(kopf, nachrichten, { name: nameFeld.value.trim(), lage, ekg, massstab, eigeneGrenze: app.einstellungen.berichtGrenze, schlafmodell });
+            bericht = baueBericht(kopf, nachrichten, { name: nameFeld.value.trim(), lage, ekg, massstab, eigeneGrenze: app.einstellungen.berichtGrenze, schlafmodell, schlafphasen });
             const punkte = nachrichten.filter((n) => n.puls > 0).map((n) => ({ t: n.t, w: n.puls }));
             const ende = kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn, spanne = Math.max(60_000, ende - kopf.beginn), raster = zeitRaster(spanne);
             const streifen = el('div', { class: 'streifen verlauf' });

@@ -45,7 +45,7 @@ export function pulsVerlauf(nachrichten, beginn, rasterMs) {
  * @param {{name?:string, jetzt?:number, lage?:Array}} [o]  lage = Einträge des Lagesensors (liesLage), ekg = EKG-Blöcke (liesEkg) – jeweils wenn aufgezeichnet
  * @returns {{titel:string, hinweis:string, abschnitte:Array<{titel:string, zeilen?:Array<[string,string]>, tabelle?:{kopf:string[], zeilen:string[][]}, text?:string[]}>}}
  */
-export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), lage = [], ekg = [], massstab = 'ueblich', eigeneGrenze = null, schlafmodell = null } = {}) {
+export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), lage = [], ekg = [], massstab = 'ueblich', eigeneGrenze = null, schlafmodell = null, schlafphasen = null } = {}) {
     const z = kopf.zusammenfassung ?? fasseZusammen(nachrichten);
     const ende = kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn;
     // Lage-Einträge mit falscher Zeit weit außerhalb der Aufzeichnung (wie beim EKG) brächten sonst leere Stunden und Haltungs-Abschnitte.
@@ -133,7 +133,7 @@ export function baueBericht(kopf, nachrichten, { name = '', jetzt = Date.now(), 
     }
 
     // Schlaf, geschätzt aus Liegen und Ruhe (Aufgabe #16) – automatisch bei Aufzeichnungen über 3 Stunden.
-    const schlaf = schlafProtokoll(kopf, nachrichten, lage, reihe, schlafmodell);
+    const schlaf = schlafProtokoll(kopf, nachrichten, lage, reihe, schlafmodell, schlafphasen);
     if (schlaf) teile.push({ titel: schlaf.titel, zeilen: schlaf.zeilen, text: schlaf.text, schlafBilder: schlaf.bilder });
 
     if (kopf.test?.art === 'stehen') {
@@ -286,12 +286,23 @@ export function meditationsProtokoll(kopf, nachrichten) {
  * Phasen als Minuten und als Bild (bilder: Daten für ui/schlaf-bild.js).
  * @returns {{titel:string, zeilen:Array<[string,string]>, text:string[], bilder:Array<{phasen:object, vier:boolean, titel:string}>}|null}
  */
-export function schlafProtokoll(kopf, nachrichten, lage, reihe = bildeSchlaege(nachrichten), modell = null) {
+const schlafBett = (kopf, lage, ende) => (!lage.length && kopf.langzeit?.nacht ? { von: kopf.beginn, bis: ende } : null);
+
+/** Die Liegezeiten, für die schlafProtokoll Schlafphasen zeigt – damit die Oberfläche sie vorher im Hintergrund rechnen kann. */
+export function schlafZeiten(kopf, nachrichten, lage, reihe = bildeSchlaege(nachrichten)) {
+    const ende = kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn;
+    if (ende - kopf.beginn <= SCHLAF_AB_MS || !reihe.t.length) return [];
+    const bett = schlafBett(kopf, lage, ende);
+    if (!lage.length && !bett) return [];
+    return schlafUebersicht(nachrichten, lage, [], bett).map((z) => ({ von: z.von, bis: z.bis }));
+}
+
+export function schlafProtokoll(kopf, nachrichten, lage, reihe = bildeSchlaege(nachrichten), modell = null, vorberechnet = null) {
     const ende = kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn;
     if (ende - kopf.beginn <= SCHLAF_AB_MS) return null;
     const titel = t('schlaf.titel');
     // „Schlaf aufzeichnen“ ohne Lagesensor (Gurte ohne Beschleunigungssensor): die ganze Aufzeichnung gilt als Zeit im Bett.
-    const bett = !lage.length && kopf.langzeit?.nacht ? { von: kopf.beginn, bis: ende } : null;
+    const bett = schlafBett(kopf, lage, ende);
     if (!lage.length && !bett) return { titel, zeilen: [[t('schlaf.titel.kurz'), t('schlaf.ohneLage')]], text: [], bilder: [] };
     const abschn = reihe.t.length ? abschnitte(reihe) : [], zeiten = schlafUebersicht(nachrichten, lage, abschn, bett);
     const text = bett ? [t('schlaf.bett.verfahren')]
@@ -308,7 +319,8 @@ export function schlafProtokoll(kopf, nachrichten, lage, reihe = bildeSchlaege(n
         zeilen.push([t('schlaf.puls'), w.pulsMittel === null ? nichts : t('schlaf.puls.wert', { mittel: rund(w.pulsMittel), tiefst: w.pulsTiefstMinute === null ? nichts : rund(w.pulsTiefstMinute), um: w.tiefstUm === null ? '–' : uhrzeit(w.tiefstUm) })]);
         if (reihe.t.length) zeilen.push([t('schlaf.rmssd'), w.rmssdMittel === null ? nichts : t('schlaf.rmssd.wert', { ms: rund(w.rmssdMittel), n: zahl(w.rmssdAbschnitte) })]);
         if (mitPhasen) {
-            const ph = phasenImZeitraum(modell, reihe, z.von, z.bis), m = ph.minuten;
+            // vorberechnet: von der Oberfläche im Hintergrund gerechnet (ui/schlafmodell.js schlafPhasen) – sonst hier
+            const ph = vorberechnet?.get(`${z.von}|${z.bis}`) ?? phasenImZeitraum(modell, reihe, z.von, z.bis), m = ph.minuten;
             if (!ph.auswertbar) zeilen.push([t('schlaf.phasen'), t('schlaf.phasen.nicht', { anteil: zahl(Math.round(100 * ph.anteilGueltig)) })]);
             else {
                 zeilen.push([t('schlaf.phasen'), vier
