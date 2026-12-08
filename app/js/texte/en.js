@@ -762,6 +762,7 @@ export default {
     'zeitraum.schlaf.puls': 'Mean heart rate',
     'zeitraum.schlaf.tiefst': 'Lowest one-minute mean (at)',
     'zeitraum.schlaf.rmssd': 'Mean RMSSD',
+    'zeitraum.schlaf.phasenFehlen': 'A dash for sleep stages: that night has not been opened yet – they are estimated the first time the single recording is opened.',
     'zeitraum.schlaf.phasen': 'Estimated sleep stages are in the report of each single recording.',
     'schlaf.name': 'Sleep',
     'schlaf.bericht.art': 'Sleep recording (overnight)',

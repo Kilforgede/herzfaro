@@ -12,6 +12,7 @@ import { blutdruckTexte, FASSUNG, haltungsAbschnitte } from './bericht.js';
 import { lageDerAufzeichnung } from './kern/lage.js';
 import { grenzenJeTag, PULS_UEBER, PULS_UNTER } from './kern/stunden.js';
 import { entpackeSchlaf, RUHE_NACHT_MG, MINDEST_MS as SCHLAF_AB_MS, UNTERBRECHUNG_MS } from './kern/schlaf.js';
+import { modellKennung, gespeichertePhasen, MINDEST_GUELTIG } from './kern/schlafphasen.js';
 
 const MARKE_NAH_MS = 5000;      // „Puls zur Zeit der Marke“: der Pulswert des Gurts, der der Marke am nächsten liegt – höchstens so weit weg
 const rund = (w) => zahl(Math.round(w));
@@ -81,7 +82,7 @@ export function pulsBei(nachrichten, zeit) {
  *        nachrichten = Rohdaten je Aufzeichnung, soweit geladen (gebraucht für Marken und geführte Messungen)
  *        wort = die Aufzeichnungen sind nach Bezeichnung oder Schlagwort ausgewählt – das steht dann im Bericht
  */
-export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', jetzt = Date.now(), nachrichten = new Map(), lage = new Map(), ekgFenster = new Map(), eigeneGrenze = null, grenzKoepfe = koepfe }) {
+export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', jetzt = Date.now(), nachrichten = new Map(), lage = new Map(), ekgFenster = new Map(), eigeneGrenze = null, grenzKoepfe = koepfe, schlafmodell = null }) {
     const teile = [], strich = '–';
     const dauerS = koepfe.reduce((s, k) => s + (k.zusammenfassung?.dauerS ?? 0), 0), tage = tagesUebersicht(koepfe).filter((x) => x.aufzeichnungen > 0);
     teile.push({ titel: t('zeitraum.abschnitt'), zeilen: [
@@ -145,17 +146,27 @@ export function baueZeitraumBericht(koepfe, { von, bis, name = '', wort = '', je
 
     // Schlaf, geschätzt aus Liegen und Ruhe (kern/schlaf.js; im Kopf jeder Aufzeichnung abgelegt) – je Liegezeit eine Zeile, auch aus
     // Aufzeichnungen, die vor dem Zeitraum begannen; gezählt wird eine Liegezeit, die im Zeitraum endet. Schlafphasen stehen nur im
-    // Einzelbericht (sie brauchen die ganze Schlagreihe).
-    const schlaf = grenzKoepfe.flatMap((k) => entpackeSchlaf(k.schlaf)).filter((s) => s.bis >= von && s.bis <= bis).sort((a, b) => a.von - b.von);
+    // Einzelbericht (sie brauchen die ganze Schlagreihe) – hier nur, wenn sie beim Öffnen der Nacht geschätzt und mit ihr gespeichert
+    // wurden (kopf.schlafphasen, gleiches Modell); nach „Aufgewacht – beenden“ öffnet die App die Nacht, dann sind sie da.
+    const kennung = schlafmodell ? modellKennung(schlafmodell) : null, vier = schlafmodell?.zeigen === 'vier';
+    const schlaf = grenzKoepfe.flatMap((k) => entpackeSchlaf(k.schlaf).map((s) => ({ ...s, phasen: kennung ? gespeichertePhasen(k, kennung, s.von, s.bis) : null })))
+        .filter((s) => s.bis >= von && s.bis <= bis).sort((a, b) => a.von - b.von);
     if (schlaf.length) {
-        const nichts = t('hrv.nichtAuswertbar'), mitRmssd = schlaf.some((s) => s.rmssdAbschnitte > 0);
+        const nichts = t('hrv.nichtAuswertbar'), mitRmssd = schlaf.some((s) => s.rmssdAbschnitte > 0), mitPhasen = schlaf.some((s) => s.phasen);
+        const dauer = (min) => dauerLang(min * 60);
+        const phasenText = (ph) => (!ph ? strich : !ph.auswertbar ? t('schlaf.phasen.nicht', { anteil: zahl(Math.round(100 * ph.anteilGueltig)) })
+            : vier ? t('schlaf.phasen.vier', { wach: dauer(ph.minuten.wach), rem: dauer(ph.minuten.rem), leicht: dauer(ph.minuten.leicht), tief: dauer(ph.minuten.tief) })
+                : t('schlaf.phasen.drei', { wach: dauer(ph.minuten.wach), rem: dauer(ph.minuten.rem), nrem: dauer(ph.minuten.leicht + ph.minuten.tief) }));
         teile.push({ titel: t('schlaf.titel'), tabelle: {
-            kopf: [t('zeitraum.spalte.nacht'), t('schlaf.zeit'), t('detail.dauer'), t('zeitraum.schlaf.aufgestanden'), t('schlaf.unruhig'), t('zeitraum.schlaf.puls'), t('zeitraum.schlaf.tiefst'), ...(mitRmssd ? [t('zeitraum.schlaf.rmssd')] : [])],
+            kopf: [t('zeitraum.spalte.nacht'), t('schlaf.zeit'), t('detail.dauer'), t('zeitraum.schlaf.aufgestanden'), t('schlaf.unruhig'), t('zeitraum.schlaf.puls'), t('zeitraum.schlaf.tiefst'), ...(mitRmssd ? [t('zeitraum.schlaf.rmssd')] : []), ...(mitPhasen ? [t('schlaf.phasen')] : [])],
             zeilen: schlaf.map((s) => [datumKurz(s.von), `${uhrzeit(s.von)}–${uhrzeit(s.bis)}${s.imBett ? ` (${t('zeitraum.schlaf.imBett')})` : ''}`, dauerLang((s.bis - s.von) / 1000),
                 !s.aufgestanden ? strich : s.aufgestanden.length ? `${zahl(s.aufgestanden.length)}× (${s.aufgestanden.map((u) => uhrzeit(u)).join(', ')})` : zahl(0),
                 s.unruhigMin === null ? strich : t('schlaf.minuten', { n: zahl(s.unruhigMin) }), s.pulsMittel === null ? nichts : rund(s.pulsMittel),
-                s.pulsTiefstMinute === null ? nichts : `${rund(s.pulsTiefstMinute)} (${uhrzeit(s.tiefstUm)})`, ...(mitRmssd ? [s.rmssdMittel === null ? nichts : `${rund(s.rmssdMittel)} ms`] : [])]),
-        }, text: [t('schlaf.verfahren', { mg: zahl(RUHE_NACHT_MG), stunden: zahl(SCHLAF_AB_MS / 3600_000), minuten: zahl(UNTERBRECHUNG_MS / 60_000) }), t('schlaf.grenzen', { stunden: zahl(SCHLAF_AB_MS / 3600_000) }), schlaf.some((s) => s.imBett) && t('zeitraum.schlaf.imBettText'), t('zeitraum.schlaf.phasen')].filter(Boolean) });
+                s.pulsTiefstMinute === null ? nichts : `${rund(s.pulsTiefstMinute)} (${uhrzeit(s.tiefstUm)})`, ...(mitRmssd ? [s.rmssdMittel === null ? nichts : `${rund(s.rmssdMittel)} ms`] : []), ...(mitPhasen ? [phasenText(s.phasen)] : [])]),
+        }, text: [t('schlaf.verfahren', { mg: zahl(RUHE_NACHT_MG), stunden: zahl(SCHLAF_AB_MS / 3600_000), minuten: zahl(UNTERBRECHUNG_MS / 60_000) }), t('schlaf.grenzen', { stunden: zahl(SCHLAF_AB_MS / 3600_000) }), schlaf.some((s) => s.imBett) && t('zeitraum.schlaf.imBettText'),
+            mitPhasen ? t('schlaf.phasen.verfahren', { naechte: zahl(schlafmodell.pruefung.naechte), kappa: zahl(vier ? schlafmodell.pruefung.kappa4 : schlafmodell.pruefung.kappa3, 2),
+                treffer: zahl(Math.round(100 * (vier ? schlafmodell.pruefung.genau4 : schlafmodell.pruefung.genau3))), stufen: t(vier ? 'schlaf.phasen.stufen.vier' : 'schlaf.phasen.stufen.drei'), gueltig: zahl(100 * MINDEST_GUELTIG) })
+                : t('zeitraum.schlaf.phasen'), mitPhasen && schlaf.some((s) => !s.phasen) && t('zeitraum.schlaf.phasenFehlen')].filter(Boolean) });
     }
 
     // Kurze geführte Messungen (kern/kurztest.js): je Messung eine Zeile – Zahlen mit Verfahren, ohne Normwert.

@@ -188,8 +188,10 @@ export function ansichtZeitraum() {
                 ekgGeladen.set(k.id, { massstab, fenster, bloecke: [...bloecke] });
             }
         }
+        // Für die gespeicherten Schlafphasen der Nächte (nur zum Abgleich, gerechnet wird hier nichts)
+        const schlafmodell = gewaehlt.some((k) => k.schlafphasen) || passend.some((k) => k.schlafphasen) ? await holeSchlafmodell() : null;
         if (!gilt || meiner !== lauf) return;
-        bericht = baueZeitraumBericht(gewaehlt, { von, bis: Math.min(bis, jetzt), name: nameFeld.value.trim(), wort: zeitraumWort, jetzt, nachrichten: geladen, lage: lageGeladen, ekgFenster: new Map([...ekgGeladen].map(([id, e]) => [id, e.fenster])), eigeneGrenze: app.einstellungen.berichtGrenze, grenzKoepfe: hineinreichend(passend, gewaehlt, von) });
+        bericht = baueZeitraumBericht(gewaehlt, { schlafmodell, von, bis: Math.min(bis, jetzt), name: nameFeld.value.trim(), wort: zeitraumWort, jetzt, nachrichten: geladen, lage: lageGeladen, ekgFenster: new Map([...ekgGeladen].map(([id, e]) => [id, e.fenster])), eigeneGrenze: app.einstellungen.berichtGrenze, grenzKoepfe: hineinreichend(passend, gewaehlt, von) });
         // Bild „Puls je Tag“ nach dem Abschnitt zum Zeitraum – nur am Bildschirm und im Druck; die Text-Fassung hat die Tabelle „Je Tag“.
         const bild = pulsJeTagBild(tagesSaeulen(tagesUebersicht(gewaehlt), von, Math.min(bis, jetzt)));
         const ekgAlle = gewaehlt.flatMap((k) => ekgGeladen.get(k.id)?.bloecke ?? []).sort((a, b) => a.t - b.t);

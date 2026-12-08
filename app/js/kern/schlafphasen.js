@@ -169,3 +169,25 @@ export function phasenImZeitraum(modell, reihe, von, bis) {
     });
     return { von, epochen, anteilGueltig, minuten, auswertbar: anteilGueltig >= MINDEST_GUELTIG };
 }
+
+// Kurzform zum Speichern mit der Aufzeichnung (kopf.schlafphasen, ui/schlafmodell.js) und zum Lesen im Bericht über einen Zeitraum:
+// je Liegezeit [von, bis, Anteil gültig, Stufen je 30 s als Base64]. Gilt nur für dasselbe Modell (modellKennung).
+export const modellKennung = (m) => `${m.fassung ?? 0}|${m.pruefung?.kappa3 ?? ''}|${m.pruefung?.luecken ?? ''}|${m.pruefung?.seed ?? ''}|${m.gewichte?.['aus.bias']?.werte?.[0] ?? ''}`;
+const zuText = (u8) => { let s = ''; for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]); return btoa(s); };
+const ausText = (b64) => { const s = atob(b64), u8 = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u8[i] = s.charCodeAt(i); return u8; };
+export const packePhasen = (von, bis, ph) => [von, bis, ph.anteilGueltig, zuText(ph.epochen)];
+
+/** Aus der Kurzform wieder dieselbe Gestalt wie phasenImZeitraum(). */
+export function phasenAusAblage([von, , anteilGueltig, text]) {
+    const epochen = ausText(text), minuten = { wach: 0, leicht: 0, tief: 0, rem: 0 };
+    for (const e of epochen) if (e !== 255 && STUFEN[e]) minuten[STUFEN[e]] += EPOCHE_S / 60;
+    return { von, epochen, anteilGueltig, minuten, auswertbar: anteilGueltig >= MINDEST_GUELTIG };
+}
+
+/** Gespeicherte Phasen einer Liegezeit aus dem Kopf (null, wenn nicht da, anderes Modell oder unlesbar). */
+export function gespeichertePhasen(kopf, kennung, von, bis) {
+    const a = kopf?.schlafphasen;
+    if (a?.v !== kennung || !Array.isArray(a.liste)) return null;
+    const z = a.liste.find((x) => Array.isArray(x) && x[0] === von && x[1] === bis && typeof x[3] === 'string');
+    try { return z ? phasenAusAblage(z) : null; } catch { return null; }
+}

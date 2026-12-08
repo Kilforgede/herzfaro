@@ -194,3 +194,30 @@ test('Schlaf: vorberechnete Phasen (Oberfläche, Hintergrund-Faden) ergeben dass
     assert.equal(mit.bilder.length, 1);
     assert.equal(mit.bilder[0].phasen, vorher.get(`${zeiten[0].von}|${zeiten[0].bis}`), 'die vorberechneten werden genommen');
 });
+
+test('Zeitraum-Bericht: gespeicherte Schlafphasen je Nacht als Spalte, fehlende Nacht mit Strich und Hinweis', async () => {
+    const { baueZeitraumBericht } = await import('../app/js/bericht-zeitraum.js');
+    const { ladeModell, modellKennung, packePhasen } = await import('../app/js/kern/schlafphasen.js');
+    const { packeSchlaf } = await import('../app/js/kern/schlaf.js');
+    const { readFileSync } = await import('node:fs');
+    const modell = ladeModell(JSON.parse(readFileSync(new URL('../app/daten/schlafmodell.json', import.meta.url))));
+    const nacht = (tag) => { const von = new Date(2026, 11, tag, 23, 0).getTime(); return { von, bis: von + 7 * 3600_000 }; };
+    const kopfMit = (tag, mitPhasen) => {
+        const { von, bis } = nacht(tag);
+        const epochen = new Uint8Array(840); epochen.fill(1, 0, 600); epochen.fill(3, 600, 780); epochen.fill(0, 780);   // 5 h leicht, 1,5 h REM, 30 min wach
+        return { id: 'n' + tag, status: 'fertig', beginn: von - 600_000, ende: bis + 600_000, marken: [], zusammenfassung: { dauerS: 8 * 3600 },
+            schlaf: packeSchlaf([{ von, bis, aufgestanden: [], unruhigMin: 0, pulsMittel: 55, pulsTiefstMinute: 48, tiefstUm: von + 3600_000, rmssdMittel: 40, rmssdAbschnitte: 80 }]),
+            ...(mitPhasen ? { schlafphasen: { v: modellKennung(modell), n: 1, liste: [packePhasen(von, bis, { anteilGueltig: 0.97, epochen })] } } : {}) };
+    };
+    const koepfe = [kopfMit(5, true), kopfMit(6, false)];
+    const b = baueZeitraumBericht(koepfe, { von: new Date(2026, 11, 5).getTime(), bis: new Date(2026, 11, 8).getTime(), jetzt: new Date(2026, 11, 8).getTime(), schlafmodell: modell });
+    const teil = b.abschnitte.find((x) => /Schlaf/.test(x.titel));
+    const spalte = teil.tabelle.kopf.indexOf('Schlafphasen (Schätzung)');
+    assert.ok(spalte > 0, 'Spalte da');
+    assert.equal(teil.tabelle.zeilen[0][spalte], 'wach 30 min · REM 1 h 30 min · Nicht-REM 5 h 00 min');
+    assert.equal(teil.tabelle.zeilen[1][spalte], '–');
+    assert.ok(teil.erklaerung.some((x) => x.includes('noch nicht geöffnet')));
+    // Ohne Modell (oder anderes Modell): keine Spalte, der alte Hinweis
+    const ohne = baueZeitraumBericht(koepfe, { von: new Date(2026, 11, 5).getTime(), bis: new Date(2026, 11, 8).getTime(), jetzt: new Date(2026, 11, 8).getTime() });
+    assert.equal(ohne.abschnitte.find((x) => /Schlaf/.test(x.titel)).tabelle.kopf.indexOf('Schlafphasen (Schätzung)'), -1);
+});

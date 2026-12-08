@@ -762,6 +762,7 @@ export default {
     'zeitraum.schlaf.puls': 'Puls Mittel',
     'zeitraum.schlaf.tiefst': 'Niedrigstes Minutenmittel (um)',
     'zeitraum.schlaf.rmssd': 'RMSSD Mittel',
+    'zeitraum.schlaf.phasenFehlen': 'Ein Strich bei den Schlafphasen: Die Nacht wurde noch nicht geöffnet – geschätzt werden sie beim ersten Öffnen der einzelnen Aufzeichnung.',
     'zeitraum.schlaf.phasen': 'Geschätzte Schlafphasen stehen im Bericht der einzelnen Aufzeichnung.',
     'schlaf.name': 'Schlaf',
     'schlaf.bericht.art': 'Schlaf-Aufzeichnung (über die Nacht)',
