@@ -11,7 +11,8 @@ import { MM_JE_S, ekgDerAufzeichnung } from '../kern/ekg.js';
 
 const PX_JE_MM = 3.2, ZEILEN = 6, RAND_MM = 9, LUECKE_MS = 2000;
 
-export function ekgBetrachter(kopf) {
+// beiFenster(von, bis): meldet den gezeigten Zeitraum – die Einzelansicht hinterlegt ihn in der Pulskurve.
+export function ekgBetrachter(kopf, { beiFenster = null } = {}) {
     const inhalt = el('div', {});
     const knoten = el('section', { class: 'block ekg-betrachter' }, el('h2', { class: 'unter', style: 'margin-bottom:10px', text: t('ekgSicht.titel') }), inhalt);
     let gilt = true, bild = 0, springe = null, geladen = null;
@@ -45,6 +46,7 @@ export function ekgBetrachter(kopf) {
         const zeichne = () => {
             const teil = reihen.slice(stelle, stelle + ZEILEN), a = teil[0].von, b = teil.at(-1).bis;
             setzeText(zeit, `${uhrzeit(a, true)} – ${uhrzeit(b, true)}`);
+            beiFenster?.(a, b);
             const knoten = [];
             for (let i = 0; i < teil.length;) {
                 let j = i;

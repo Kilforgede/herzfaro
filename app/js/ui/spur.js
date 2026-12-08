@@ -119,7 +119,8 @@ export class Spur {
         // Hinterlegte Zeiträume (z. B. der EKG-Streifen unter einer Kurve an einer Marke) in der zweiten Kurvenfarbe, blass.
         if (this.#hinterlegt.length) {
             b.fillStyle = farbe('--spur-2'); b.globalAlpha = 0.25;
-            for (const h of this.#hinterlegt) { const x1 = Math.max(0, x(h.von)), x2 = Math.min(breite, x(h.bis)); if (x2 > 0 && x1 < breite) b.fillRect(x1, 0, Math.max(2, x2 - x1), hoehe); }
+            // mindestens 5 px breit (um die Mitte), damit auch ein 30-s-Streifen auf einer Kurve über Stunden zu sehen ist
+            for (const h of this.#hinterlegt) { const x1 = Math.max(0, x(h.von)), x2 = Math.min(breite, x(h.bis)), w = Math.max(5, x2 - x1); if (x2 > 0 && x1 < breite) b.fillRect((x1 + x2) / 2 - w / 2, 0, w, hoehe); }
             b.globalAlpha = 1;
         }
 

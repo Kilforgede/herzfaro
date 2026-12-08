@@ -273,7 +273,9 @@ export function ansichtDetail(id) {
         const z = kopf.zusammenfassung, haltung = haltungsAbschnitte(lageIn, nachrichten);
         // Puls nach dem Aufrichten (kern/aufrichten.js) – nicht bei „Liegen und Stehen“, das hat sein eigenes Protokoll.
         const aufrichten = haltung.length > 1 && kopf.test?.art !== 'stehen' && kopf.test?.art !== 'ablauf' ? aufrichtenAusLage(nachrichten, lageIn) : [];
-        betrachter = kopf.hat?.ekg ? ekgBetrachter(kopf) : null;
+        // Was der EKG-Betrachter zeigt, steht in der Pulskurve oben blass hinterlegt (Nutzer 08.12.2026: EKG und Kurve genau zuordnen).
+        let ekgFenster = null, ausschnitt = null;
+        betrachter = kopf.hat?.ekg ? ekgBetrachter(kopf, { beiFenster: (a, b) => { ekgFenster = { von: a, bis: b }; if (ausschnitt) zeigeAusschnitt(...ausschnitt); } }) : null;
         const punkte = nachrichten.filter((n) => n.puls > 0).map((n) => ({ t: n.t, w: n.puls }));
         const ende = kopf.ende ?? nachrichten.at(-1)?.t ?? kopf.beginn;
         const spanne = Math.max(60_000, ende - kopf.beginn);
@@ -296,11 +298,12 @@ export function ansichtDetail(id) {
             const r = zeitRaster(bis - von);
             spur.setzeFenster(bis - von, r.fein, r.kraeftig);
             const dicht = glaette(punkte, { von, bis, spalten: Math.max(200, spur.breite - 44), lueckeMs: STILLE_MS });
-            spur.setze(dicht.punkte, bis, { luecken: dicht.luecken, marken: kopf.marken.map((m, i) => ({ ...m, nr: i + 1 })).filter((m) => m.t >= von && m.t <= bis) });
+            ausschnitt = [von, bis];
+            spur.setze(dicht.punkte, bis, { luecken: dicht.luecken, marken: kopf.marken.map((m, i) => ({ ...m, nr: i + 1 })).filter((m) => m.t >= von && m.t <= bis), hinterlegt: ekgFenster ? [ekgFenster] : [] });
             setzeText(fussVon, uhrzeit(von)); setzeText(fussBis, uhrzeit(bis));
             fuelle(bandPlatz, haltungBand(haltungKurve, von, bis, 44));
             const unterschrift = rumpf.querySelector('.kaestchen-text');
-            if (unterschrift) setzeText(unterschrift, `${t('detail.kaestchen', { zeit: dauerLang(r.fein / 1000), wert: zahl(5) })} ${(dicht.eimerMs ? t('kurve.glatt', { eimer: dauerLang(dicht.eimerMs / 1000) }) : t('kurve.roh'))}`);
+            if (unterschrift) setzeText(unterschrift, `${t('detail.kaestchen', { zeit: dauerLang(r.fein / 1000), wert: zahl(5) })} ${(dicht.eimerMs ? t('kurve.glatt', { eimer: dauerLang(dicht.eimerMs / 1000) }) : t('kurve.roh'))}${ekgFenster ? ' ' + t('detail.ekgHinterlegt') : ''}`);
         };
         const stundenWahl = [];
         if (spanne > 90 * 60_000 && punkte.length > 1) {
