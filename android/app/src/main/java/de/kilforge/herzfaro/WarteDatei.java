@@ -124,6 +124,9 @@ final class WarteDatei {
             return null;
         }
 
+        /** Alles verwerfen (die Seite braucht es nicht – es lief keine Aufzeichnung): Datei löschen, ohne sie zu lesen. */
+        synchronized void verwirf() { schliesse(); }
+
         /** Die nächste Portion als JSON-Liste (höchstens anzahl Einträge), „[]“ am Ende. */
         synchronized String portion(int anzahl) {
             StringBuilder b = new StringBuilder("[");

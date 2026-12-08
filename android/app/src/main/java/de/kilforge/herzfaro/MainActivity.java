@@ -302,6 +302,10 @@ public final class MainActivity extends Activity {
         @JavascriptInterface
         public String gerettete() { WarteDatei.Gerettet g = gerettet; return g == null ? "[]" : g.portion(2000); }
 
+        /** Gerettetes ungelesen verwerfen – die Seite ruft das, wenn keine Aufzeichnung lief (spart nach langer Nacht Sekunden beim Start). */
+        @JavascriptInterface
+        public void verwirfGerettete() { WarteDatei.Gerettet g = gerettet; if (g != null) g.verwirf(); }
+
         /** Gibt alle wartenden Ereignisse als JSON-Liste zurück und leert die Warteschlange. */
         @JavascriptInterface
         public String hole() {

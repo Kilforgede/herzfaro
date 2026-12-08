@@ -21,7 +21,7 @@ import { Stimme } from './stimme.js';
 import { oeffneLager } from './speicher/lager.js';
 import { Rekorder, schliesseOffeneAb, ergaenzeRuhe, liesNachrichten } from './speicher/rekorder.js';
 import { trageGeretteteNach } from './speicher/gerettet.js';
-import { holeGerettete } from './geraet/android-bruecke.js';
+import { holeGerettete, verwirfGerettete } from './geraet/android-bruecke.js';
 import { ladeEinstellungen, speichereEinstellungen } from './ui/einstellungen.js';
 
 export const PULS_FENSTER_MS = 120_000;
@@ -107,7 +107,7 @@ class App extends Ereignisse {
         // Aufzeichnung, die dabei lief – vor dem Abschließen, damit deren Ende stimmt (speicher/gerettet.js).
         // Dauert nach einer langen Nacht einige Sekunden – die Zeile „nachholen“ sagt, was die App gerade tut.
         const zeigeNachtragen = (e) => { if (e.von === null) return; this.nachholen = { fertig: false, anzahl: Math.round((e.bis - e.von) / 1000), gerettet: true }; this.melde('nachholen'); };
-        const gerettet = frei ? await trageGeretteteNach(this.lager, holeGerettete, { fortschritt: zeigeNachtragen }).catch(() => null) : null;
+        const gerettet = frei ? await trageGeretteteNach(this.lager, holeGerettete, { fortschritt: zeigeNachtragen, verwerfen: verwirfGerettete }).catch(() => null) : null;
         if (this.nachholen?.gerettet) { this.nachholen = null; this.melde('nachholen'); }
         const unterbrochene = frei ? await schliesseOffeneAb(this.lager).catch(() => 0) : 0;
         frei?.();

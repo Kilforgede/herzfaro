@@ -77,6 +77,17 @@ public class WarteDateiTest {
     }
 
     @Test
+    public void verwerfenLoeschtOhneZuLesen() {
+        WarteDatei d = new WarteDatei(ordner);
+        d.rette(10, 0);
+        d.schreibe(puls(1), 1);
+        WarteDatei.Gerettet g = new WarteDatei(ordner).retteInDatei(100, 0);
+        g.verwirf();
+        assertFalse(new File(ordner, WarteDatei.GERETTET).exists());
+        assertEquals("[]", g.portion(10));
+    }
+
+    @Test
     public void einAbgebrochenesNachtragenBleibtVorDemNeuenStehen() {
         WarteDatei d = new WarteDatei(ordner);
         d.rette(10, 0);

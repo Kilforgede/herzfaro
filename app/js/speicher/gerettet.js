@@ -63,9 +63,11 @@ export function pulsAusEreignissen(ereignisse) {
  * und je Art nur, was nach dem zuletzt gesicherten Stück dieser Art liegt – die App bietet auch kurz zuvor Abgeholtes noch einmal an
  * (WarteDatei.RUECKBLICK), doppelt wird nichts. Was ohne laufende Aufzeichnung ankam, gehört nirgends hin.
  * @param {Array|function():Array} quelle  Liste der Ereignisse – oder eine Funktion, die Portionen liefert ([] = fertig)
+ * @param {{etappe?:number, fortschritt?:function, verwerfen?:function():boolean}} [optionen]  verwerfen: ohne laufende Aufzeichnung alles
+ *   ungelesen wegwerfen (true = erledigt) statt abzuholen
  * @returns {Promise<{anzahl:number, ekg:number, lage:number, von:number|null, bis:number|null}>}  anzahl = Puls-Nachrichten
  */
-export async function trageGeretteteNach(lager, quelle, { etappe = ETAPPE, fortschritt = null } = {}) {
+export async function trageGeretteteNach(lager, quelle, { etappe = ETAPPE, fortschritt = null, verwerfen = null } = {}) {
     const stand = neuerStand();
     const ergebnis = { anzahl: 0, ekg: 0, lage: 0, von: null, bis: null };
     const menge = () => stand.puls.length + stand.ekg.length + stand.lage.length;
@@ -73,6 +75,7 @@ export async function trageGeretteteNach(lager, quelle, { etappe = ETAPPE, forts
     // am Handy kostet das Auswerten rund eine Sekunde je Stunde mit EKG (gemessen am Zweithandy, WebView 83).
     let laufend = (await lager.listeAufzeichnungen()).filter((k) => k.status === 'laeuft').sort((a, b) => b.beginn - a.beginn);
     if (!laufend.length) {
+        if (verwerfen?.()) return ergebnis;
         if (typeof quelle === 'function') for (let i = 0; i < 100_000; i++) { const portion = quelle(); if (!portion?.length) break; }
         return ergebnis;
     }

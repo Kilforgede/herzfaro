@@ -163,6 +163,12 @@ export function holeGerettete() {
     try { const liste = JSON.parse(nativ?.gerettete?.() ?? '[]'); return Array.isArray(liste) ? liste : []; } catch { return []; }
 }
 
+/** Gerettetes ungelesen verwerfen (es lief keine Aufzeichnung) – ältere App-Fassungen ohne diese Funktion: false, dann wird abgeholt. */
+export function verwirfGerettete() {
+    if (!nativ?.verwirfGerettete) return false;
+    try { nativ.verwirfGerettete(); return true; } catch { return false; }
+}
+
 /** Nur in der App: ist sie von der Akku-Optimierung ausgenommen (null = unbekannt/Browser), und die Systemliste dazu öffnen. */
 export const akkuFrei = () => (nativ?.akkuFrei ? nativ.akkuFrei() : null);
 export const oeffneAkku = () => nativ?.oeffneAkku?.();

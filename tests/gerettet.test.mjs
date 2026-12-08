@@ -148,6 +148,9 @@ test('Gerettet: ohne laufende Aufzeichnung wird nur geleert; mit ihr meldet jede
     const portionen = [[wert(1000)], [wert(2000)], []];
     let geholt = 0;
     const r = await trageGeretteteNach(leer, () => { geholt++; return portionen.shift() ?? []; });
+    let verworfen = 0;
+    await trageGeretteteNach(leer, () => { throw new Error('nicht abholen'); }, { verwerfen: () => { verworfen++; return true; } });
+    assert.equal(verworfen, 1, 'mit verwerfen wird nichts abgeholt');
     assert.equal(r.anzahl, 0);
     assert.equal(geholt, 3, 'bis zum Ende abgeholt (die App löscht dann ihre Datei)');
     const { lager } = await laufendeAufzeichnung(10_000, 10_000);
