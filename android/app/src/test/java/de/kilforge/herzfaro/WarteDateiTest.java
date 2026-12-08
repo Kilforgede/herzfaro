@@ -59,6 +59,40 @@ public class WarteDateiTest {
         assertEquals(puls(n - 1), mit.peekLast());
     }
 
+    @Test
+    public void weiterlesenAusDerDateiInDerRichtigenReihenfolge() {
+        WarteDatei d = new WarteDatei(ordner);
+        d.rette(100, 0);
+        for (int i = 0; i < 10; i++) d.schreibe(puls(i), i);
+        // 4 aus dem Arbeitsspeicher abgeholt (deren Bytes), dann der Rest aus der Datei – in zwei Portionen
+        long bytes = 0;
+        for (int i = 0; i < 4; i++) bytes += WarteDatei.laenge(puls(i));
+        d.abgeholt(4, bytes, false, 10_000);
+        java.util.List<String> erste = d.liesWeiter(3);
+        assertEquals(java.util.Arrays.asList(puls(4), puls(5), puls(6)), erste);
+        long b2 = 0; for (String z : erste) b2 += WarteDatei.laenge(z);
+        d.abgeholt(3, b2, false, 10_000);
+        d.schreibe(puls(10), 11);                     // kommt währenddessen dazu
+        java.util.List<String> rest = d.liesWeiter(100);
+        assertEquals(java.util.Arrays.asList(puls(7), puls(8), puls(9), puls(10)), rest);
+        long b3 = 0; for (String z : rest) b3 += WarteDatei.laenge(z);
+        d.abgeholt(4, b3, true, 10_000);
+        assertEquals(0, d.liesWeiter(100).size());
+    }
+
+    @Test
+    public void nachDemKuerzenStimmtDasWeiterlesen() {
+        WarteDatei d = new WarteDatei(ordner);
+        d.rette(100_000, 0);
+        int n = WarteDatei.KUERZEN_AB + 10;
+        long bytes = 0;
+        for (int i = 0; i < n; i++) { d.schreibe(puls(i), i); bytes += WarteDatei.laenge(puls(i)); }
+        d.abgeholt(n, bytes, true, 10_000);           // gekürzt, behält den Rückblick als abgeholt
+        assertEquals(0, d.liesWeiter(10).size());
+        d.schreibe(puls(n), n);
+        assertEquals(java.util.Arrays.asList(puls(n)), d.liesWeiter(10));
+    }
+
     @Before
     public void ordner() throws IOException { ordner = Files.createTempDirectory("wartedatei").toFile(); }
 

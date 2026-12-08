@@ -153,6 +153,7 @@ public final class MainActivity extends Activity {
         // Was ein früherer Lauf nicht mehr an die Seite geben konnte (App beendet, Akku leer): die Seite trägt es beim Start nach.
         warteDatei = new WarteDatei(getFilesDir());
         gerettet = warteDatei.rette(HOECHSTENS_WARTEND);
+        wartend = new Warteschlange(warteDatei, IM_SPEICHER, HOECHSTENS_WARTEND);
 
         // Immer frisch laden: Die App ist eine Seite, alles Wichtige liegt in ihrer Ablage (IndexedDB).
         web.loadUrl(START);
@@ -258,8 +259,10 @@ public final class MainActivity extends Activity {
     // dann direkt schickt, kamen nie an – 9 Minuten Messwerte fehlten. Die Warteschlange hält alles, bis die Seite wieder läuft;
     // jeder Wert trägt seine Ankunftszeit, die Seite ordnet ihn richtig ein. Obergrenze: rund 2 Tage bei einem Wert je Sekunde.
     private static final int HOECHSTENS_WARTEND = 200_000;
-    private final java.util.ArrayDeque<String> wartend = new java.util.ArrayDeque<>();
-    private int verworfen;
+    // Im Arbeitsspeicher höchstens so viele (rund 10 MB) – mehr bleibt nur in der WarteDatei und wird beim Abholen von dort gelesen.
+    // Grund: Mit EKG sind es gut 12 000 Ereignisse je Stunde; 200 000 Zeichenketten sprengten die 128 MB, die Android 8 der App gibt.
+    private static final int IM_SPEICHER = 20_000;
+    private volatile Warteschlange wartend = new Warteschlange(null, IM_SPEICHER, HOECHSTENS_WARTEND);
     private boolean angestossen;
     // Für das Minutenprotokoll des MessDienstes (nur Anzahlen): wie viele Ereignisse gerade auf die Seite warten und wie viele sie seit
     // dem letzten Protokoll abgeholt hat. Zeigt bei Lücken, ob die Seite nicht mehr abholt oder die Werte schon vorher fehlten.
@@ -272,12 +275,8 @@ public final class MainActivity extends Activity {
     static String uebergabe() { String text = "wartend " + wartendJetzt + ", abgeholt " + abgeholtSeither; abgeholtSeither = 0; return text; }
 
     private void sende(String ereignisJson) {
-        synchronized (wartend) {
-            if (wartend.size() >= HOECHSTENS_WARTEND) { wartend.poll(); verworfen++; if (warteDatei != null) warteDatei.abgeholt(1, false, System.currentTimeMillis()); }
-            wartend.add(ereignisJson);
-            if (warteDatei != null) warteDatei.schreibe(ereignisJson, System.currentTimeMillis());
-            wartendJetzt = wartend.size();
-        }
+        wartend.legeAb(ereignisJson, System.currentTimeMillis());
+        wartendJetzt = wartend.wartend();
         // Die Seite anstoßen, damit sie gleich abholt – geht der Anstoß verloren, holt sie beim nächsten Mal alles auf einmal.
         runOnUiThread(() -> {
             if (web == null || angestossen) return;
@@ -306,18 +305,13 @@ public final class MainActivity extends Activity {
         /** Gibt alle wartenden Ereignisse als JSON-Liste zurück und leert die Warteschlange. */
         @JavascriptInterface
         public String hole() {
-            StringBuilder b = new StringBuilder("[");
-            synchronized (wartend) {
-                boolean erstes = true;
-                int anzahl = 0;
-                // Höchstens 2000 je Aufruf (die Seite holt weiter, bis nichts mehr wartet): nach langer Pause kein riesiger Text auf einmal.
-                while (!wartend.isEmpty() && anzahl < 2000) { if (!erstes) b.append(','); b.append(wartend.poll()); erstes = false; anzahl++; }
-                abgeholtSeither += anzahl;
-                wartendJetzt = wartend.size();
-                if (anzahl > 0 && warteDatei != null) warteDatei.abgeholt(anzahl, wartend.isEmpty(), System.currentTimeMillis());
-                if (verworfen > 0) { android.util.Log.w("HerzfaroFunk", "Warteschlange voll, verworfen: " + verworfen); verworfen = 0; }
-            }
-            return b.append(']').toString();
+            // Höchstens 2000 je Aufruf (die Seite holt weiter, bis nichts mehr wartet): nach langer Pause kein riesiger Text auf einmal.
+            String liste = wartend.hole(2000, System.currentTimeMillis());
+            abgeholtSeither += wartend.zuletztGeholt();
+            wartendJetzt = wartend.wartend();
+            int v = wartend.verworfen();
+            if (v > 0) android.util.Log.w("HerzfaroFunk", "Warteschlange voll, verworfen: " + v);
+            return liste;
         }
 
         @JavascriptInterface
